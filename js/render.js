@@ -22,13 +22,13 @@ const NVGShader = {
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float time; uniform vec3 tint; uniform float gain; uniform float aspect;
     varying vec2 vUv;
-    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+    float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     void main(){
       vec3 c = texture2D(tDiffuse, vUv).rgb;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722)) * gain;
       l = l / (1.0 + l * 0.35);
-      float g = hash(vUv * vec2(913.0, 527.0) + fract(time * 7.13)) - 0.5;
-      l += g * 0.09 + (hash(vec2(time, 1.7)) - 0.5) * 0.015;
+      float g = hash(gl_FragCoord.xy + fract(time * 7.13) * 613.0) - 0.5;
+      l += g * 0.09 + (hash(vec2(floor(time * 30.0), 1.7)) - 0.5) * 0.015;
       // panoramic four-tube vignette: two wide overlapping lobes
       vec2 p = (vUv - 0.5) * vec2(aspect, 1.0);
       float dl = length(p - vec2(-0.32, 0.0)) , dr = length(p - vec2(0.32, 0.0));
@@ -41,7 +41,7 @@ const NVGShader = {
 
 const LensShader = {
   uniforms: {
-    tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.35 }, grain: { value: 0.035 },
+    tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.35 }, grain: { value: 0.02 },
     chroma: { value: 0.0015 }, flash: { value: 0 }, damage: { value: 0 }, pulse: { value: 0 },
     rain: { value: 0 }, aspect: { value: 1.5 }, red: { value: 0 }, blur: { value: 0 }
   },
@@ -49,8 +49,8 @@ const LensShader = {
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float time, vignette, grain, chroma, flash, damage, pulse, rain, aspect, red, blur;
     varying vec2 vUv;
-    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
-    vec2 hash2(vec2 p){ return fract(sin(vec2(dot(p,vec2(127.1,311.7)), dot(p,vec2(269.5,183.3)))) * 43758.5453); }
+    float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+    vec2 hash2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
     void main(){
       vec2 uv = vUv;
       vec2 d = uv - 0.5;
@@ -87,7 +87,7 @@ const LensShader = {
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(col, vec3(lum), damage * edge * 0.85);
       col = mix(col, vec3(0.35, 0.0, 0.0) * (0.6 + 0.4 * pulse), (damage * 0.55 + red) * edge * (0.5 + 0.5 * pulse));
-      col += (hash(vUv * vec2(1931.0, 1427.0) + fract(time * 3.1)) - 0.5) * grain;
+      col += (hash(gl_FragCoord.xy + fract(time * 3.1) * 517.0) - 0.5) * grain;
       col = mix(col, vec3(6.0), clamp(flash, 0.0, 1.0));
       gl_FragColor = vec4(max(col, 0.0), 1.0);
     }`

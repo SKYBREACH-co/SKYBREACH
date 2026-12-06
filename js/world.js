@@ -9,6 +9,8 @@ import { Renderer } from './render.js';
 import { CameraRig } from './camera.js';
 import { TouchControls } from './ui/touch.js';
 import { buildEnvironment } from './models/environment.js';
+import { buildAirliner } from './models/airliner.js';
+import { buildTransport } from './models/transport.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -37,11 +39,26 @@ export async function buildWorld(progress) {
   G.world.env = env;
   await yieldFrame();
 
+  progress(0.3, 'Building aircraft…');
+  const airliner = buildAirliner(G.quality);
+  render.scene.add(airliner.group);
+  G.world.airliner = airliner;
+  airliner.setHaze(G.qualityCfg.fx >= 2);
+  await yieldFrame();
+
+  progress(0.4, 'Building the transport…');
+  const transport = buildTransport();
+  render.scene.add(transport.group);
+  G.world.transport = transport;
+  await yieldFrame();
+
   // Core per-step and per-frame plumbing.
   addSystem({
     step(dt) {
       if (input.pressed('debug')) toggleFps();
       G.rig.step(dt);
+      airliner.update(dt);
+      transport.update(dt);
       env.update(dt, G.rig.camera.position);
     },
     pausedStep() { if (input.pressed('debug')) toggleFps(); },
@@ -53,7 +70,10 @@ export async function buildWorld(progress) {
 
   if (params.get('debug') === 'fly') {
     G.rig.setMode('debug');
-    G.rig.localPos.set(0, 20, 60);
+    const p = (params.get('pos') || '0,20,60').split(',').map(Number);
+    G.rig.localPos.set(p[0], p[1], p[2]);
+    if (params.get('look')) { const l = params.get('look').split(',').map(Number); G.rig.yaw = l[0] * Math.PI / 180; G.rig.pitch = l[1] * Math.PI / 180; }
+    if (params.get('ramp')) { transport.setRamp(+params.get('ramp')); transport.setDoor(+params.get('ramp')); }
   } else {
     G.rig.setMode('orbit');
     G.rig.target.set(0, 0, 0);

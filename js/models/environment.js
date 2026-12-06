@@ -34,7 +34,7 @@ export function buildEnvironment(qualityName, weather) {
   const domeMat = new THREE.ShaderMaterial({
     uniforms: {
       zenith: { value: new THREE.Color(E.ZENITH) }, horizon: { value: new THREE.Color(E.HORIZON) },
-      below: { value: new THREE.Color('#070B14') }, moonDir: { value: moonDir }, flash: { value: 0 },
+      below: { value: new THREE.Color('#0E1424') }, moonDir: { value: moonDir }, flash: { value: 0 },
       dawn: { value: 0 }, storm: { value: storm ? 1 : 0 }, sunDir: { value: sunDir }, opacity: { value: 1 }
     },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
@@ -336,7 +336,7 @@ export function buildEnvironment(qualityName, weather) {
       const r = Math.pow(rng(), 1.8) * c[2];
       const a = rng() * Math.PI * 2;
       let u = c[0] + Math.cos(a) * r, v = c[1] + Math.sin(a) * r;
-      if (rng() < 0.45) { // roads radiating out
+      if (rng() < 0.22) { // roads radiating out
         const ra = Math.floor(rng() * 6) * (Math.PI / 3) + c[3];
         const d = rng() * c[2] * 3;
         u = c[0] + Math.cos(ra) * d; v = c[1] + Math.sin(ra) * d;

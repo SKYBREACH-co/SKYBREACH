@@ -172,9 +172,10 @@ export function buildTransport() {
   floor.position.set(0, -0.1, 0); floor.receiveShadow = true;
   bay.add(floor);
   // inner lining box (back faces visible from inside)
-  const lining = new THREE.Mesh(new THREE.BoxGeometry(5.7, 4.1, 20.4), mats.lining);
+  // open towards the ramp: the +Z face (group 4) gets an invisible material (groups only apply with a material array)
+  const noFace = new THREE.MeshBasicMaterial({ visible: false });
+  const lining = new THREE.Mesh(new THREE.BoxGeometry(5.7, 4.1, 20.4), [mats.lining, mats.lining, mats.lining, mats.lining, noFace, mats.lining]);
   lining.position.set(0, 2.05, -0.15);
-  lining.geometry.groups.forEach((gr) => { if (gr.materialIndex === 5) gr.count = 0; }); // open towards the ramp (+Z face removed)
   lining.receiveShadow = true;
   bay.add(lining);
   // instanced fuselage frames every 0.5 m
@@ -369,7 +370,7 @@ export function buildTransport() {
   group.add(door);
 
   // ---------------- State and API
-  const state = { ramp: 0, door: 0, jump: 'off', t: 0, lightning: 0 };
+  const state = { ramp: 0, door: 0, jump: 'off', t: 0, lightning: 0, drift: 0, drifting: false };
   const transport = {
     group, bay, mats, seatSpots, lockers, table, holo, markers, ramp, door, redLights, navs, fans, state,
     readyPos: new THREE.Vector3(T.READY_MARKER[0], 0, T.READY_MARKER[2]),
@@ -387,19 +388,24 @@ export function buildTransport() {
       state.jump = s;
       for (const r of jump.red) r.material = s === 'red' ? mats.red : mats.lampOff;
       for (const g of jump.green) g.material = s === 'green' ? mats.green : mats.lampOff;
-      for (const l of jump.lights) { l.color.set(s === 'green' ? 0x22FF44 : 0xFF1010); l.intensity = s === 'off' ? 0 : 14; }
+      for (const l of jump.lights) { l.color.set(s === 'green' ? 0x22FF44 : 0xFF1010); l.intensity = s === 'off' ? 0 : 10; }
     },
     setMarkers(kind, on, count) {
       const list = markers[kind];
       if (!list) return;
       list.forEach((m, i) => { m.material.opacity = on && (count === undefined || i < count) ? 1 : 0; });
     },
+    /** Start or reset the slow pull-ahead that begins at the green light. */
+    setDrift(on) { state.drifting = on; if (!on) state.drift = 0; },
+    driftVelocity(out) { return out.set(0, 0, state.drifting ? -T.DRIFT_SPEED : 0); },
     setInteriorLights(k) { for (const l of redLights) l.intensity = 7 * k; mats.redStrip.color.setRGB(1.6 * k, 0.05 * k, 0.03 * k); },
     worldPos(local, out) { return out.copy(local).applyMatrix4(group.matrixWorld); },
     toLocal(world, out) { return out.copy(world).applyMatrix4(_inv.copy(group.matrixWorld).invert()); },
     update(dt) {
       state.t += dt;
-      group.position.set(T.POS[0], T.POS[1] + Math.sin(state.t * T.BOB_FREQ * Math.PI * 2) * T.BOB, T.POS[2]);
+      // after the green light the transport slowly pulls ahead, so a late jump meets the airliner lower
+      if (state.drifting) state.drift += T.DRIFT_SPEED * dt;
+      group.position.set(T.POS[0], T.POS[1] + Math.sin(state.t * T.BOB_FREQ * Math.PI * 2) * T.BOB, T.POS[2] - state.drift);
       group.rotation.set(Math.sin(state.t * 0.31) * 0.004, 0, Math.sin(state.t * 0.23) * 0.01);
       group.updateMatrixWorld(true);
       holo.rotation.y += dt * 0.35;

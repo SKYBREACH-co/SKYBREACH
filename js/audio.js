@@ -725,6 +725,7 @@ const LOOPS = {
       noiseChain(a, L, 'pink', [['bandpass', 1200, 0.6]], 0.08);
     }
   },
+  get airliner2() { return this.airliner; }, // the second engine: the same sound, placed at the other nacelle
   cabin: {
     level: 0.5, tc: 0.4,
     build(a, L) {

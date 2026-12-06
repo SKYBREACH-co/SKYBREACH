@@ -123,6 +123,7 @@ function loop(now) {
 // ---------- Boot ----------
 export async function boot() {
   G.bus = new EventBus();
+  if (new URLSearchParams(location.search).has('dev')) window.G = G; // console access for testing
   G.save = Save.load();
   G.settings = G.save.settings;
   G.isIPad = isIPad();

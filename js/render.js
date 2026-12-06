@@ -43,11 +43,11 @@ const LensShader = {
   uniforms: {
     tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.35 }, grain: { value: 0.02 },
     chroma: { value: 0.0015 }, flash: { value: 0 }, damage: { value: 0 }, pulse: { value: 0 },
-    rain: { value: 0 }, aspect: { value: 1.5 }, red: { value: 0 }, blur: { value: 0 }
+    rain: { value: 0 }, aspect: { value: 1.5 }, red: { value: 0 }, blur: { value: 0 }, streak: { value: 0 }
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float time, vignette, grain, chroma, flash, damage, pulse, rain, aspect, red, blur;
+    uniform sampler2D tDiffuse; uniform float time, vignette, grain, chroma, flash, damage, pulse, rain, aspect, red, blur, streak;
     varying vec2 vUv;
     float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     vec2 hash2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
@@ -78,6 +78,17 @@ const LensShader = {
         col.r = texture2D(tDiffuse, uv + d * ca).r;
         col.g = texture2D(tDiffuse, uv).g;
         col.b = texture2D(tDiffuse, uv - d * ca).b;
+      }
+      // speed streaks: thin radial lines rushing outward at the frame edges (freefall, tow, roof wind)
+      if (streak > 0.0) {
+        float ang = atan(d.y, d.x * aspect) * 0.15915 + 0.5;
+        float rad = length(d * vec2(aspect, 1.0));
+        float u = ang * 140.0;
+        float h = hash(vec2(floor(u), 7.0));
+        float thin = smoothstep(0.12, 0.0, abs(fract(u) - 0.5));
+        float flow = fract(rad * 1.3 - time * (1.6 + h * 2.2) + h * 9.0);
+        float line = thin * smoothstep(0.7, 1.0, flow) * step(0.72, h) * smoothstep(0.3, 0.8, rad);
+        col += vec3(0.6, 0.66, 0.74) * line * streak * 0.22;
       }
       float r2 = dot(d * vec2(aspect, 1.0), d * vec2(aspect, 1.0));
       float vig = 1.0 - vignette * smoothstep(0.15, 0.9, r2);

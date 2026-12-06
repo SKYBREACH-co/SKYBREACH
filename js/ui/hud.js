@@ -1,0 +1,294 @@
+// The in-game HUD: a DOM overlay that shows only what each phase needs. Exterior: wrist altimeter, target box (range,
+// closure, height above the roof), anchor heads, line tension gauge, hazard and line warnings, gust icon, tether and
+// hatch distance, the override dial, catch banners and the out screen. Interior elements join from the cabin milestone.
+import { G } from '../state.js';
+import { CONFIG, ROLES } from '../config.js';
+import { el, clamp } from '../utils.js';
+
+const H = CONFIG.hud, GR = CONFIG.grapple, A = CONFIG.airliner;
+const M_TO_FT = 3.28084;
+
+const OUT_TEXT = {
+  tooLow: 'You fell too far below the airliner.',
+  noHeads: 'No anchor heads left to catch it with.',
+  passed: 'The airliner got away from you.',
+  ingested: 'Ingested by the number {e} engine.',
+  flungClear: 'The intake spat you clear. Barely.',
+  slip: 'The anchor slipped and you had no heads left.',
+  lineIntake: 'Your line went through an engine.',
+  lineChafe: 'Your line chafed through on the tail.',
+  fell: 'You slid off the roof.',
+  ripped: 'You stood up. The wind took you.',
+  impact: 'Too badly hurt to hold on.',
+  injured: 'Too badly hurt to hold on.'
+};
+
+/** Text setter that only touches the DOM when the value changes. */
+function setText(node, text) { if (node._t !== text) { node._t = text; node.textContent = text; } }
+function setHTML(node, html) { if (node._h !== html) { node._h = html; node.innerHTML = html; } }
+function show(node, on) { if (node._on !== on) { node._on = on; node.classList.toggle('on', on); } }
+
+export class HUD {
+  constructor(root) {
+    this.root = root;
+    root.innerHTML = '';
+    this.toasts = [];
+    this.bannerT = 0;
+    this.build();
+    G.bus.on('phase:enter', () => this.onPhase());
+    G.bus.on('player:ingested', (d) => { this.lastEngine = d.engine + 1; });
+  }
+
+  build() {
+    const r = this.root;
+    const mk = (cls, parent = r, text) => { const e = el('div', 'hx ' + cls, text); parent.appendChild(e); return e; };
+
+    // context prompts
+    this.prompt = mk('h-prompt');
+    this.p1 = el('div', 'h-p'); this.p2 = el('div', 'h-p');
+    this.prompt.append(this.p1, this.p2);
+    this.hint = mk('h-hint');
+
+    // warning banner and gust icon
+    this.warn = mk('h-warn');
+    this.gust = mk('h-gust');
+    this.gust.innerHTML = '<svg viewBox="0 0 64 64"><path d="M6 22h34a8 8 0 1 0-8-8" /><path d="M6 34h46a7 7 0 1 1-7 7" /><path d="M6 46h22" /></svg><div class="h-gust-l">GUST</div>';
+
+    // toasts and the catch banner
+    this.toastBox = mk('h-toasts'); show(this.toastBox, true);
+    this.bannerEl = mk('h-banner');
+    this.bannerTitle = el('div', 'h-banner-t'); this.bannerSub = el('div', 'h-banner-s');
+    this.bannerEl.append(this.bannerTitle, this.bannerSub);
+
+    // jump light status and the squad list (lobby, ramp)
+    this.jump = mk('h-jump panel');
+    this.team = mk('h-team');
+
+    // health (exterior)
+    this.health = mk('h-health');
+    this.health.innerHTML = '<div class="label">HEALTH</div><div class="h-bar"><i></i></div>';
+    this.healthFill = this.health.querySelector('i');
+
+    // wrist altimeter: long hand = hundreds of feet (1 turn per 1,000 ft), short hand = thousands (1 turn per 10,000 ft)
+    this.alt = mk('h-alt');
+    let ticks = '';
+    for (let i = 0; i < 50; i++) {
+      const a = i / 50 * Math.PI * 2, big = i % 5 === 0;
+      const r1 = big ? 58 : 63, r2 = 68;
+      ticks += `<line x1="${75 + Math.sin(a) * r1}" y1="${75 - Math.cos(a) * r1}" x2="${75 + Math.sin(a) * r2}" y2="${75 - Math.cos(a) * r2}" class="${big ? 'tk big' : 'tk'}"/>`;
+      if (big) ticks += `<text x="${75 + Math.sin(a) * 47}" y="${75 - Math.cos(a) * 47 + 4}" class="num">${i / 5}</text>`;
+    }
+    this.alt.innerHTML = `<svg viewBox="0 0 150 150"><circle cx="75" cy="75" r="72" class="face"/>${ticks}
+      <text x="75" y="102" class="unit">FT ×1000</text>
+      <g class="hand-k"><line x1="75" y1="80" x2="75" y2="42"/></g>
+      <g class="hand-h"><line x1="75" y1="84" x2="75" y2="14"/></g>
+      <circle cx="75" cy="75" r="4" class="pin"/></svg><div class="h-alt-d"></div>`;
+    this.handK = this.alt.querySelector('.hand-k'); this.handH = this.alt.querySelector('.hand-h'); this.altD = this.alt.querySelector('.h-alt-d');
+
+    // target box: range, closure, height above the roof; then heads, then the tension gauge
+    this.target = mk('h-target panel');
+    this.target.innerHTML = `<div class="label">TARGET — AURORA 917</div>
+      <div class="h-row"><span>RANGE</span><b class="t-range"></b></div>
+      <div class="h-row"><span>CLOSURE</span><b class="t-closure"></b></div>
+      <div class="h-row"><span class="t-hl">ABOVE ROOF</span><b class="t-height"></b></div>
+      <div class="h-heads"><span>HEADS</span><i></i><i></i><i></i></div>`;
+    this.tRange = this.target.querySelector('.t-range'); this.tClosure = this.target.querySelector('.t-closure');
+    this.tHeight = this.target.querySelector('.t-height'); this.tHL = this.target.querySelector('.t-hl');
+    this.heads = [...this.target.querySelectorAll('.h-heads i')];
+    this.tension = mk('h-tension');
+    this.tension.innerHTML = `<div class="h-tlab"><span class="label">LINE TENSION</span><span class="t-line"></span></div>
+      <div class="h-gauge"><i class="fill"></i><s style="left:${2300 / 4600 * 100}%"></s><s style="left:${3500 / 4600 * 100}%"></s><s class="red" style="left:${4000 / 4600 * 100}%"></s></div>
+      <div class="h-tstate"></div>`;
+    this.tFill = this.tension.querySelector('.fill'); this.tLine = this.tension.querySelector('.t-line'); this.tState = this.tension.querySelector('.h-tstate');
+
+    // traverse panel: wind, tether, hatch distance
+    this.roof = mk('h-roofp panel');
+    this.roof.innerHTML = `<div class="label">ROOF</div>
+      <div class="h-row"><span>WIND</span><b class="r-wind"></b></div>
+      <div class="h-row"><span>TETHER</span><b class="r-tether"></b></div>
+      <div class="h-row"><span>HATCH</span><b class="r-hatch"></b></div>`;
+    this.rWind = this.roof.querySelector('.r-wind'); this.rTether = this.roof.querySelector('.r-tether'); this.rHatch = this.roof.querySelector('.r-hatch');
+
+    // aim reticle (freefall ADS)
+    this.reticle = mk('h-reticle');
+    this.reticle.innerHTML = '<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="18"/><line x1="30" y1="4" x2="30" y2="14"/><line x1="30" y1="46" x2="30" y2="56"/><line x1="4" y1="30" x2="14" y2="30"/><line x1="46" y1="30" x2="56" y2="30"/></svg><div class="h-ret-l"></div>';
+    this.retL = this.reticle.querySelector('.h-ret-l');
+
+    // hatch override dial
+    this.ovr = mk('h-ovr');
+    this.ovr.innerHTML = `<svg viewBox="0 0 220 220"><circle cx="110" cy="110" r="92" class="ring"/>
+      <path class="zone" d=""/><line class="needle" x1="110" y1="110" x2="110" y2="24"/><circle cx="110" cy="110" r="6" class="pin"/></svg>
+      <div class="h-ovr-l label">HATCH OVERRIDE</div><div class="h-pips"></div>`;
+    this.ovrZone = this.ovr.querySelector('.zone'); this.ovrNeedle = this.ovr.querySelector('.needle'); this.ovrPips = this.ovr.querySelector('.h-pips');
+    this.ovrSvg = this.ovr.querySelector('svg');
+
+    // out screen
+    this.out = mk('h-out');
+    this.outT = el('div', 'h-out-t stencil'); this.outR = el('div', 'h-out-r'); this.outS = el('div', 'h-out-s');
+    this.out.append(this.outT, this.outR, this.outS);
+  }
+
+  onPhase() { /* every element decides its own visibility from the phase each frame */ }
+
+  // ---------------------------------------------------------------- public
+  toast(text, colour = H.AMBER, time = 2.2) {
+    const t = el('div', 'h-toast', text);
+    t.style.color = colour; t.style.borderColor = colour;
+    this.toastBox.prepend(t);
+    const item = { node: t, left: time };
+    this.toasts.push(item);
+    while (this.toasts.length > 4) { const o = this.toasts.shift(); o.node.remove(); }
+  }
+  banner(title, sub, colour = H.AMBER) {
+    setText(this.bannerTitle, title); setText(this.bannerSub, sub || '');
+    this.bannerTitle.style.color = colour;
+    this.bannerEl.classList.remove('pop'); void this.bannerEl.offsetWidth; this.bannerEl.classList.add('pop');
+    show(this.bannerEl, true);
+    this.bannerT = 2.4;
+  }
+
+  // ---------------------------------------------------------------- per frame
+  update(realDt) {
+    for (let i = this.toasts.length - 1; i >= 0; i--) {
+      const t = this.toasts[i];
+      t.left -= realDt;
+      if (t.left < 0.25) t.node.style.opacity = String(Math.max(0, t.left / 0.25));
+      if (t.left <= 0) { t.node.remove(); this.toasts.splice(i, 1); }
+    }
+    if (this.bannerT > 0) { this.bannerT -= realDt; if (this.bannerT <= 0) { show(this.bannerEl, false); this.bannerEl.classList.remove('pop'); } }
+
+    const p = G.local;
+    const ph = G.phase;
+    const playing = !!p && ph !== 'MENU' && ph !== 'DEBRIEF' && !G.cinematic;
+    this.root.classList.toggle('active', playing);
+    if (!playing) return;
+    const ui = p.ui, info = ui.info, st = p.state;
+
+    // prompts
+    const pr = (node, d) => {
+      if (!d) { node.style.display = 'none'; return; }
+      node.style.display = '';
+      setHTML(node, G.input.glyphHTML(d[0]) + '<span>' + d[1] + '</span>');
+    };
+    pr(this.p1, ui.prompt); pr(this.p2, ui.prompt2);
+    show(this.prompt, !!ui.prompt);
+    setText(this.hint, info.hint || ''); show(this.hint, !!info.hint && !ui.prompt);
+    info.hint = null;
+
+    // warnings
+    show(this.warn, !!ui.warn);
+    if (ui.warn) {
+      setText(this.warn, ui.warn);
+      this.warn.className = 'hx on h-warn lvl' + ui.warnLevel;
+    }
+    const ext = st === 'freefall' || st === 'tow' || st === 'roof' || st === 'peek' || st === 'override';
+    const gust = G.events && G.events.gust;
+    show(this.gust, ext && !!gust && (gust.phase === 'warn' || gust.active > 0.05) && st !== 'freefall');
+
+    // lobby and ramp: jump light and squad list
+    const bay = st === 'lobby' || st === 'ramp';
+    show(this.jump, bay);
+    if (bay) {
+      const j = G.world.transport.state.jump;
+      setHTML(this.jump, '<span class="label">JUMP LIGHT</span> <b class="jl ' + j + '">' + (j === 'off' ? 'STANDBY' : j.toUpperCase()) + '</b>');
+    }
+    show(this.team, bay);
+    if (bay) {
+      let html = '';
+      for (const q of G.players.values()) {
+        const ready = q.ready || q.state === 'ramp';
+        html += `<div class="h-tm"><i style="background:${q.stripe}"></i><b>${escapeHTML(q.name)}</b><span>${(ROLES[q.role] || ROLES.breacher).icon} ${(ROLES[q.role] || ROLES.breacher).name}</span><em class="${ready ? 'rd' : ''}">${ready ? 'READY' : '—'}</em></div>`;
+      }
+      setHTML(this.team, html);
+    }
+
+    // health (exterior)
+    show(this.health, ext);
+    if (ext) {
+      this.healthFill.style.width = clamp(p.health, 0, 100) + '%';
+      this.healthFill.style.background = p.health < CONFIG.player.LOW_HEALTH ? H.RED : H.CYAN;
+    }
+
+    // flight: altimeter, target box, heads, tension
+    const flight = st === 'freefall' || st === 'tow';
+    show(this.alt, flight);
+    show(this.target, flight);
+    if (flight) {
+      const ft = (A.ALTITUDE_FT / M_TO_FT + p.body.pos.y) * M_TO_FT;
+      this.handH.style.transform = 'rotate(' + ((ft % 1000) / 1000 * 360) + 'deg)';
+      this.handK.style.transform = 'rotate(' + ((ft % 10000) / 10000 * 360) + 'deg)';
+      setText(this.altD, Math.round(ft).toLocaleString('en-GB') + ' ft');
+      const range = st === 'tow' ? info.dist : info.dist;
+      setText(this.tRange, (range !== undefined ? range.toFixed(0) : '—') + ' m');
+      this.tRange.classList.toggle('good', st === 'freefall' && range < GR.RANGE);
+      setText(this.tClosure, info.closure !== undefined ? (info.closure >= 0 ? '+' : '') + info.closure.toFixed(1) + ' m/s' : '—');
+      const above = info.aboveRoof;
+      setText(this.tHL, 'ABOVE ROOF');
+      setText(this.tHeight, above !== undefined ? above.toFixed(0) + ' m' : '—');
+      this.tHeight.classList.toggle('bad', above !== undefined && above < 10);
+      for (let i = 0; i < 3; i++) this.heads[i].classList.toggle('on', i < p.heads);
+    }
+    show(this.tension, st === 'tow');
+    if (st === 'tow') {
+      const T = info.tension || 0;
+      this.tFill.style.width = clamp(T / 4600 * 100, 0, 100) + '%';
+      this.tFill.style.background = T > GR.SLIP_T ? H.RED : T > GR.WINCH_STALL ? '#FF8A3D' : T > GR.BRAKE_T ? H.AMBER : H.CYAN;
+      setText(this.tLine, 'LINE ' + (info.lineL || 0).toFixed(1) + ' m');
+      setText(this.tState, info.snatching ? 'BRAKE PAYING OUT ' + (info.payout || 0).toFixed(0) + ' m' : info.stalled ? 'WINCH STALLED' : info.reeling ? 'REELING IN' : 'HOLDING');
+    }
+
+    // roof
+    const onRoof = st === 'roof' || st === 'peek' || st === 'override';
+    show(this.roof, onRoof);
+    if (onRoof) {
+      setText(this.rWind, (info.wind || 85).toFixed(0) + ' m/s');
+      this.rWind.classList.toggle('bad', (info.gust || 0) > 0.2);
+      setText(this.rTether, info.clipped ? 'CLIPPED' : 'FREE');
+      this.rTether.classList.toggle('good', !!info.clipped);
+      setText(this.rHatch, p.flags.hatchDone ? 'OPEN' : info.hatchDist !== undefined ? info.hatchDist.toFixed(1) + ' m' : '—');
+    }
+
+    // aim reticle
+    const aiming = st === 'freefall' && p.aiming;
+    show(this.reticle, aiming);
+    if (aiming) {
+      this.reticle.classList.toggle('good', !!info.aimGood);
+      setText(this.retL, info.aimGood ? (info.aimAssist ? 'LOCK ASSIST' : 'ANCHOR') : 'NO GRIP');
+    }
+
+    // override dial
+    const o = st === 'override' ? info.override : null;
+    show(this.ovr, !!o);
+    if (o) {
+      const r = 92, c = 110;
+      const a0 = o.zone - o.width / 2, a1 = o.zone + o.width / 2;
+      const P = (a) => (c + Math.sin(a) * r).toFixed(1) + ' ' + (c - Math.cos(a) * r).toFixed(1);
+      this.ovrZone.setAttribute('d', 'M ' + P(a0) + ' A ' + r + ' ' + r + ' 0 0 1 ' + P(a1));
+      this.ovrNeedle.setAttribute('transform', 'rotate(' + (o.angle * 180 / Math.PI).toFixed(1) + ' 110 110)');
+      this.ovrSvg.classList.toggle('flash', o.flash > 0);
+      this.ovrSvg.classList.toggle('miss', o.miss > 0);
+      let pips = '';
+      for (let i = 0; i < o.need; i++) pips += '<i class="' + (i < o.step ? 'on' : '') + '"></i>';
+      setHTML(this.ovrPips, pips);
+    }
+
+    // out
+    const isOut = st === 'out';
+    show(this.out, isOut);
+    if (isOut) {
+      const reason = info.outReason || p.outReason;
+      setText(this.outT, reason === 'ingested' ? 'KIA' : 'RESERVE DEPLOYED');
+      setText(this.outR, (OUT_TEXT[reason] || 'You are out.').replace('{e}', this.lastEngine || 1));
+      setText(this.outS, G.mode === 'solo' ? 'Restarting from the ' + (G.mission.checkpoint || 'ramp').toUpperCase() + ' checkpoint…' : 'Spectating until the next checkpoint');
+    }
+
+    // lens: hurt flash and low health
+    if (G.render) {
+      const low = p.health < CONFIG.player.LOW_HEALTH ? (1 - p.health / CONFIG.player.LOW_HEALTH) * 0.6 : 0;
+      G.render.lens.damage.value = Math.max(low, p.hurtFlash);
+      G.render.lens.pulse.value = low > 0 ? 0.5 + 0.5 * Math.sin(G.realTime * 7) : 0;
+    }
+  }
+}
+
+function escapeHTML(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

@@ -499,7 +499,7 @@ export function buildAirliner(qualityName = 'medium') {
     // Transform helpers (AF world <-> airliner local)
     toLocal(v, out) { return out.copy(v).applyMatrix4(_inv.copy(group.matrixWorld).invert()); },
     toWorld(v, out) { return out.copy(v).applyMatrix4(group.matrixWorld); },
-    dirToWorld(v, out) { return out.copy(v).transformDirection(group.matrixWorld); },
+    dirToWorld(v, out) { group.getWorldQuaternion(_q); return out.copy(v).applyQuaternion(_q); }, // keeps the length (forces, not just normals)
     dirToLocal(v, out) { group.getWorldQuaternion(_q).invert(); return out.copy(v).applyQuaternion(_q); }
   };
   airliner.update(0);

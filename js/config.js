@@ -70,7 +70,9 @@ export const CONFIG = {
     READY_MARKER: [0, 0, 9.2],
     TABLE: [0, 0, -2],
     LOCKERS: [[-2.3, -8.6], [2.3, -8.6]],
-    PUSH_TIME: 20
+    PUSH_TIME: 20,
+    DRIFT_SPEED: 2.5,         // m/s the transport pulls ahead after the green light (late jumpers meet the airliner lower)
+    EXIT_Z: 16.0              // the ramp's end in transport-local Z
   },
 
   freefall: {
@@ -89,7 +91,7 @@ export const CONFIG = {
     RANGE: 60,
     LINE_MAX: 100,
     HEADS: 3,
-    HOOK_DRAG: 0.004,
+    HOOK_DRAG: 0.0015,       // light drag on the hook (per metre), so the arc bends gently
     MISS_REEL: 1.5,
     K: 2000,
     C: 500,
@@ -107,6 +109,8 @@ export const CONFIG = {
     LIFT_SPREAD: 1.2,
     LIFT_STREAM: 0.4,
     ASSIST_HEIGHT: 8,
+    ASSIST_FIN_OFFSET: 2.5,   // sideways offset the assist holds when the anchor is ahead of the fin, so the line clears it
+    ASSIST_ACCEL_UP: 22, ASSIST_ACCEL_DOWN: 8, ASSIST_ACCEL_X: 10, ASSIST_CARRY: 4,
     ARRIVE_DIST: 1.5,
     SNATCH_SLOWMO: 0.5,
     SNATCH_SLOWMO_TIME: 1.0,

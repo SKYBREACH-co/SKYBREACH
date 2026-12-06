@@ -140,7 +140,7 @@ export const CLIPS = {
     spine:[[0,-4,0,0]], head:[[0,-20,0,0]],
     thighL:[[0,10,0,-8]], thighR:[[0,10,0,8]], shinL:[[0,-35,0,0]], shinR:[[0,-35,0,0]],
     upperArmL:[[0,10,0,-50]], upperArmR:[[0,10,0,50]], foreArmL:[[0,30,0,-20]], foreArmR:[[0,30,0,20]] } },
-  grappleAim: { duration: 2.0, loop: true, layer: 'upper', flight: true, keys: {
+  grappleAim: { duration: 2.0, loop: true, layer: 'upper', flight: true, armed: true, keys: {
     chest:[[0,-4,0,0]], head:[[0,25,0,0]],
     upperArmR:[[0,95,0,12]], foreArmR:[[0,15,0,0]], handR:[[0,-10,0,0]],
     upperArmL:[[0,40,0,-55]], foreArmL:[[0,30,0,-20]] } },

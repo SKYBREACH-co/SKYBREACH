@@ -12,6 +12,10 @@ import { buildEnvironment } from './models/environment.js';
 import { buildAirliner } from './models/airliner.js';
 import { buildTransport } from './models/transport.js';
 import { Audio } from './audio.js';
+import { PhaseMachine } from './mission/phases.js';
+import { HUD } from './ui/hud.js';
+import { Mercer } from './entities/crew.js';
+import './entities/exterior.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -56,7 +60,13 @@ export async function buildWorld(progress) {
   G.world.transport = transport;
   await yieldFrame();
 
-  // Core per-step and per-frame plumbing.
+  progress(0.6, 'Briefing the crew…');
+  G.world.mercer = new Mercer(transport);
+  G.hud = new HUD($('hud'));
+  G.phases = new PhaseMachine();
+  await yieldFrame();
+
+  // Systems run in this order every fixed step and every frame: the world, then gameplay, then the camera and render.
   addSystem({
     step(dt) {
       if (input.pressed('debug')) toggleFps();
@@ -65,11 +75,26 @@ export async function buildWorld(progress) {
       transport.update(dt);
       env.update(dt, G.rig.camera.position);
     },
-    pausedStep() { if (input.pressed('debug')) toggleFps(); },
+    pausedStep() { if (input.pressed('debug')) toggleFps(); }
+  });
+  addSystem({
+    step(dt) {
+      G.phases.step(dt);
+      const p = G.local;
+      if (p) { p.step(dt); p.a.update(dt); }
+      G.world.mercer.step(dt);
+    },
+    frame(realDt) {
+      const p = G.local;
+      if (p) p.frame(realDt);
+    }
+  });
+  addSystem({
     frame(realDt) {
       G.rig.frame(realDt);
       render.render(realDt);
       Audio.update(realDt, G.rig.camera);
+      G.hud.update(realDt);
     }
   });
 
@@ -94,9 +119,42 @@ export async function buildWorld(progress) {
   } else {
     G.rig.setMode('orbit');
     G.rig.target.set(0, 0, 0);
+    // Until the title menu exists the splash goes straight into a solo mission; ?phase= jumps ahead for testing.
+    G.bus.on('splash:done', () => {
+      G.phases.startSolo({ difficulty: params.get('difficulty') || undefined, seed: params.get('seed') ? +params.get('seed') : undefined });
+      const ph = params.get('phase');
+      if (ph) devJump(ph.toUpperCase());
+    });
   }
   progress(0.95, 'Finishing…');
   await yieldFrame();
+}
+
+/** Test shortcuts: ?phase=RAMP | FREEFALL | TOW | TRAVERSE | HATCH */
+function devJump(ph) {
+  const p = G.local, tr = G.world.transport, al = G.world.airliner;
+  if (ph === 'LOBBY') return;
+  G.phases.greenLight();
+  if (ph === 'RAMP') return;
+  if (ph === 'FREEFALL') { p.walker.pos.set(0, 0, CONFIG.transport.EXIT_Z + 0.1); p.setState('freefall', { fromRamp: true }); return; }
+  if (ph === 'TOW') {
+    // falling just behind and above the tail with a hook already in the roof
+    p.setState('freefall', {});
+    p.body.pos.set(0, 22, 55); p.body.vel.set(0, -8, 40);
+    const h = p.hook;
+    h.state = 'locked'; h.grip = 'vacuum'; h.part = 'fuselage';
+    h.local.set(0, al.colliders.fuselage(4).cy + al.colliders.fuselage(4).r, 4); h.normal.set(0, 1, 0);
+    al.toWorld(h.local, h.pos);
+    p.catch.hooksFired = 1; p.catch.firstShotHit = true; p.heads = 2;
+    p.setState('tow');
+    return;
+  }
+  if (ph === 'TRAVERSE' || ph === 'HATCH') {
+    p.catch.hooksFired = 1; p.catch.firstShotHit = true; p.heads = 2;
+    p.body.pos.set(0, 4, 2);
+    p.setState('roof', { fromTow: true });
+    if (ph === 'HATCH') { p.roof.placeAt(new THREE.Vector3(0, 3, CONFIG.airliner.HATCH_Z + 1.2)); }
+  }
 }
 
 export function showSplash() {

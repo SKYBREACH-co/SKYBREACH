@@ -340,8 +340,13 @@ export const CONFIG = {
       hijacker: { pitch: 0.95, rate: 1.05, colour: '#FF8A6B', name: 'HIJACKER' },
       passenger: { pitch: 1.15, rate: 1.1, colour: '#D9D9D9', name: 'PASSENGER' },
       pilot: { pitch: 1.0, rate: 1.0, colour: '#C8E1FF', name: 'CAPTAIN HALE' },
-      attendant: { pitch: 1.2, rate: 1.0, colour: '#E7C6FF', name: 'CABIN CREW' }
-    }
+      attendant: { pitch: 1.2, rate: 1.0, colour: '#E7C6FF', name: 'CABIN CREW' },
+      gpws: { pitch: 0.6, rate: 1.05, colour: '#FFD24A', name: 'GPWS' }
+    },
+    VOICE_QUEUE: 3,          // pending radio lines kept before the oldest low-priority one is dropped
+    CHARS_PER_SEC: 14,       // speech-length estimate when no voice can be played
+    WIND_REF: 90,            // airspeed (m/s) at which the wind reaches full level
+    LOOP_IDLE_STOP: 3        // seconds at zero gain before a loop's oscillators are stopped
   },
 
   render: {

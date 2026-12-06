@@ -11,6 +11,7 @@ import { TouchControls } from './ui/touch.js';
 import { buildEnvironment } from './models/environment.js';
 import { buildAirliner } from './models/airliner.js';
 import { buildTransport } from './models/transport.js';
+import { Audio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -18,6 +19,9 @@ export const params = new URLSearchParams(location.search);
 export async function buildWorld(progress) {
   progress(0.05, 'Preparing systems…');
   const input = initInput();
+  G.audio = Audio;
+  // Audio must start inside the first user gesture (iPad Safari): the splash tap or key press.
+  G.bus.on('splash:done', () => Audio.init());
   G.touch = new TouchControls($('touch'));
   await yieldFrame();
 
@@ -65,6 +69,7 @@ export async function buildWorld(progress) {
     frame(realDt) {
       G.rig.frame(realDt);
       render.render(realDt);
+      Audio.update(realDt, G.rig.camera);
     }
   });
 
@@ -76,6 +81,10 @@ export async function buildWorld(progress) {
     G.rig.localPos.set(p[0], p[1], p[2]);
     const l = (params.get('look') || '180,-8').split(',').map(Number);
     G.rig.yaw = l[0] * Math.PI / 180; G.rig.pitch = l[1] * Math.PI / 180;
+  } else if (params.get('debug') === 'audio') {
+    const { soundBoard } = await import('./audio.js');
+    G.bus.on('splash:done', () => soundBoard());
+    G.rig.setMode('orbit');
   } else if (params.get('debug') === 'fly') {
     G.rig.setMode('debug');
     const p = (params.get('pos') || '0,20,60').split(',').map(Number);

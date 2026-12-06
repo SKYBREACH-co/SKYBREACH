@@ -119,3 +119,17 @@ button { font-family: var(--sans); }
 .panel::before { left: -1px; top: -1px; border-width: 1px 0 0 1px; }
 .panel::after { right: -1px; bottom: -1px; border-width: 0 1px 1px 0; }
 .label { font-family: var(--mono); font-size: calc(11px * var(--s)); letter-spacing: 0.18em; color: var(--amber); text-transform: uppercase; font-variant: small-caps; }
+
+/* Touch fallback */
+#touch { position: absolute; inset: 0; z-index: 15; display: none; }
+#touch.active { display: block; }
+.tc-stick { position: absolute; width: calc(120px * var(--s)); height: calc(120px * var(--s)); min-width: 110px; min-height: 110px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.06); transform: translate(-50%, -50%); pointer-events: none; }
+.tc-knob { position: absolute; left: 50%; top: 50%; width: 46%; height: 46%; border-radius: 50%; background: rgba(255,255,255,0.4); transform: translate(-50%, -50%); }
+.tc-buttons { position: absolute; right: calc(18px + var(--sar)); bottom: calc(18px + var(--sab)); display: grid; grid-template-columns: repeat(4, auto); gap: 10px; direction: rtl; }
+#touch.lefty .tc-buttons { right: auto; left: calc(18px + var(--sal)); direction: ltr; }
+.tc-btn { min-width: 64px; min-height: 64px; width: calc(74px * var(--s)); height: calc(74px * var(--s)); border-radius: 50%; border: 1px solid rgba(255,255,255,0.45);
+  background: rgba(10,14,20,0.55); color: #fff; font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; direction: ltr; padding: 0; }
+.tc-btn.big { min-width: 88px; min-height: 88px; width: calc(96px * var(--s)); height: calc(96px * var(--s)); border-color: var(--amber); color: var(--amber); font-size: 13px; }
+.tc-btn.on { background: rgba(255,181,71,0.45); }
+.tc-pause { position: absolute; top: calc(14px + var(--sat)); right: calc(50% - 32px); min-width: 64px; min-height: 44px; background: rgba(10,14,20,0.55); border: 1px solid rgba(255,255,255,0.4); color: #fff; font-family: var(--mono); }

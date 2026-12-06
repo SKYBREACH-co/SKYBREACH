@@ -1,0 +1,22 @@
+{
+  "rules": {
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && data.child('meta/host').val() === auth.uid && !newData.exists()",
+        "meta": {
+          ".write": "auth != null && (!data.exists() || data.child('host').val() === auth.uid || !root.child('rooms/' + $code + '/players/' + data.child('host').val()).exists())"
+        },
+        "players": {
+          "$uid": { ".write": "auth != null && auth.uid === $uid" }
+        },
+        "npcs": {
+          ".write": "auth != null && root.child('rooms/' + $code + '/meta/host').val() === auth.uid"
+        },
+        "events": {
+          "$e": { ".write": "auth != null && !data.exists() && newData.child('by').val() === auth.uid" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SKYBREACH">
+<meta name="theme-color" content="#0B0F14">
+<title>SKYBREACH</title>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="game"></canvas>
+  <canvas id="lensfx"></canvas>
+  <div id="letterbox"><div class="lb-top"></div><div class="lb-bottom"></div></div>
+  <div id="hud"></div>
+  <div id="cine"></div>
+  <div id="subtitles"></div>
+  <div id="touch"></div>
+  <div id="menus"></div>
+  <div id="fade"></div>
+  <div id="loading">
+    <div class="load-inner">
+      <div class="logo">SKY<span>BREACH</span></div>
+      <div class="load-label" id="load-label">Building aircraft…</div>
+      <div class="load-bar"><div id="load-fill"></div></div>
+    </div>
+  </div>
+  <div id="splash" class="hidden">
+    <div class="logo big">SKY<span>BREACH</span></div>
+    <div class="splash-sub">OPERATION NIGHTJAR</div>
+    <div class="splash-prompt">TAP OR PRESS ANY KEY</div>
+  </div>
+  <div id="rotate"><div class="rotate-icon"></div><div>Rotate your iPad to landscape</div></div>
+  <div id="contextlost" class="hidden"><div>The graphics context was lost.</div><button id="reload-btn">Reload</button></div>
+  <div id="fps" class="hidden"></div>
+  <div id="error" class="hidden"><div class="err-title">ERROR</div><pre id="error-text"></pre><div class="err-buttons"><button id="error-copy">Copy</button><button id="error-close">Close</button></div></div>
+</div>
+<script>
+  // Block pinch and double-tap zoom before any module loads.
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+  document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

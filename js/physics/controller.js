@@ -217,20 +217,51 @@ export class CharacterController {
       if (Math.floor(prev) !== Math.floor(this.stepPhase) && this.onStep) this.onStep(this.running, crouched);
     }
   }
-  /** Move by (dx, dz) with axis-separated collision against the grid. */
+  /** Move by (dx, dz) in small sub-steps, pushing the body out of blocked cells after each (slides along walls). */
   slide(dx, dz) {
-    const sub = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / 0.1));
+    const sub = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.06));
     for (let i = 0; i < sub; i++) {
-      const nx = this.pos.x + dx / sub;
-      if (!this.blocked(nx, this.pos.z)) this.pos.x = nx;
-      const nz = this.pos.z + dz / sub;
-      if (!this.blocked(this.pos.x, nz)) this.pos.z = nz;
+      this.pos.x += dx / sub; this.pos.z += dz / sub;
+      this.resolve();
     }
     if (this.bounds) { this.pos.x = clamp(this.pos.x, this.bounds.min.x, this.bounds.max.x); this.pos.z = clamp(this.pos.z, this.bounds.min.z, this.bounds.max.z); }
   }
+  /**
+   * Circle (CONFIG.cabin.COLLIDE_RADIUS) against every blocked cell nearby: push out along the separation from the
+   * cell's nearest point. Neighbouring cells of one wall give the same face normal, so there are no snags on seams.
+   */
+  resolve() {
+    const g = this.grid;
+    if (!g) return;
+    const rad = CONFIG.cabin.COLLIDE_RADIUS, cell = g.cell;
+    for (let iter = 0; iter < 4; iter++) {
+      let moved = false;
+      const c0 = g.col(this.pos.x - rad - 0.01), c1 = g.col(this.pos.x + rad + 0.01), r0 = g.row(this.pos.z - rad - 0.01), r1 = g.row(this.pos.z + rad + 0.01);
+      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+        if (g.walkable(c, r)) continue;
+        const bx0 = g.x0 + c * cell, bz0 = g.z0 + r * cell;
+        const nx = clamp(this.pos.x, bx0, bx0 + cell), nz = clamp(this.pos.z, bz0, bz0 + cell);
+        let ox = this.pos.x - nx, oz = this.pos.z - nz;
+        const d2 = ox * ox + oz * oz;
+        if (d2 >= rad * rad) continue;
+        if (d2 < 1e-10) {
+          // centre inside the cell: leave by the nearest face
+          const l = this.pos.x - bx0, rr = bx0 + cell - this.pos.x, b = this.pos.z - bz0, f = bz0 + cell - this.pos.z;
+          const m = Math.min(l, rr, b, f);
+          if (m === l) this.pos.x = bx0 - rad; else if (m === rr) this.pos.x = bx0 + cell + rad; else if (m === b) this.pos.z = bz0 - rad; else this.pos.z = bz0 + cell + rad;
+        } else {
+          const d = Math.sqrt(d2), push = rad - d + 1e-4;
+          this.pos.x += (ox / d) * push; this.pos.z += (oz / d) * push;
+        }
+        moved = true;
+      }
+      if (!moved) break;
+    }
+  }
+  /** Would a body centred at (x, z) overlap a blocked cell? (AI and spawn checks.) */
   blocked(x, z) {
     if (!this.grid) return false;
-    const r = PL.RADIUS * 0.92, g = this.grid;
+    const r = CONFIG.cabin.COLLIDE_RADIUS, g = this.grid;
     for (const ox of [-r, 0, r]) for (const oz of [-r, 0, r]) {
       if (ox !== 0 && oz !== 0 && Math.hypot(ox, oz) > r) {
         const k = r / Math.hypot(ox, oz);

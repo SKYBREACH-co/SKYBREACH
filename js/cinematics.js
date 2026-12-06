@@ -7,6 +7,7 @@ import { G } from './state.js';
 import { CONFIG, ROLES, DIFFICULTY } from './config.js';
 import { clamp, lerp, easeInOut, easeOut, easeIn, el, DEG } from './utils.js';
 import { buildCharacter } from './models/characters.js';
+import { COCKPIT } from './models/cockpit.js';
 import { Animator } from './anim/animator.js';
 import { registerStates } from './entities/player.js';
 import { makeGlow } from './textures.js';
@@ -179,80 +180,32 @@ function buildWindowSilhouette(al) {
   return { mesh, draw };
 }
 
-/** Shot 3: a close-up set in the airliner's nose (pilot, yoke, panel, altimeter, Voss behind). */
-function buildCockpitInsert(al) {
+/**
+ * Shot 3's cast in the real cockpit: the captain at the controls (moved so his hands rest on the yoke grips) and Voss
+ * standing behind the seats. Hidden except during the shot; the altimeter is the captain's own PFD.
+ */
+function buildCockpitCast(cab) {
+  const ck = cab.cockpit, FY = CONFIG.cabin.FLOOR_Y, seat = COCKPIT.SEATS[0];
   const g = new THREE.Group();
   g.visible = false;
-  const floorY = 0.15;
-  const dark = new THREE.MeshStandardMaterial({ color: '#1A1D22', roughness: 0.85 });
-  const panel = new THREE.MeshStandardMaterial({ color: '#202429', roughness: 0.6, emissive: new THREE.Color('#06131A'), emissiveIntensity: 1 });
-  const seatM = new THREE.MeshStandardMaterial({ color: '#2B2620', roughness: 0.9 });
-  const glowRed = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.35, 0.12) });
-  const B = (w, h, d, x, y, z, m, rx = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.rotation.x = rx; g.add(b); return b; };
-  B(2.6, 0.05, 3.6, 0, floorY - 0.025, -26.1, dark);
-  B(2.6, 0.05, 2.8, 0, 2.3, -25.7, dark);
-  for (const s of [-1, 1]) B(0.05, 2.2, 3.2, s * 1.3, 1.25, -25.9, dark);
-  // back bulkhead with a red-lit doorway: Voss stands in front of it as a silhouette
-  B(0.9, 2.2, 0.06, -0.85, 1.25, -24.4, dark); B(0.9, 2.2, 0.06, 0.85, 1.25, -24.4, dark); B(0.8, 0.3, 0.06, 0, 2.2, -24.4, dark);
-  const door = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.95), glowRed); door.position.set(0, 1.12, -24.32); door.rotation.y = Math.PI; g.add(door);
-  // instrument panel, glare shield, screens
-  B(2.1, 0.55, 0.12, 0, 1.0, -27.66, panel, -0.22);
-  B(2.2, 0.06, 0.42, 0, 1.32, -27.55, dark);
-  const scr = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.08, 0.3, 0.38) });
-  for (const x of [-0.75, 0.15, 0.55]) { const s = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.17), scr); s.position.set(x, 1.04, -27.585); s.rotation.x = -0.22; g.add(s); }
-  // the altimeter (a canvas dial redrawn as it unwinds)
-  const alt = canvasTex(256, 256);
-  const altMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), new THREE.MeshBasicMaterial({ map: alt.t, color: new THREE.Color(1.3, 1.3, 1.3) }));
-  altMesh.position.set(-0.36, 1.04, -27.585); altMesh.rotation.x = -0.22;
-  g.add(altMesh);
-  const drawAlt = (ft) => {
-    const c = alt.g;
-    c.fillStyle = '#05080B'; c.fillRect(0, 0, 256, 256);
-    c.strokeStyle = '#7FB8C8'; c.lineWidth = 3; c.beginPath(); c.arc(128, 128, 118, 0, Math.PI * 2); c.stroke();
-    c.fillStyle = '#E8F4F8'; c.font = '700 22px monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    for (let i = 0; i < 10; i++) {
-      const a = i / 10 * Math.PI * 2 - Math.PI / 2;
-      c.fillText(String(i), 128 + Math.cos(a) * 96, 128 + Math.sin(a) * 96);
-      c.beginPath(); c.moveTo(128 + Math.cos(a) * 108, 128 + Math.sin(a) * 108); c.lineTo(128 + Math.cos(a) * 116, 128 + Math.sin(a) * 116); c.stroke();
-    }
-    c.fillStyle = '#000'; c.fillRect(70, 150, 116, 40);
-    c.strokeStyle = '#7FB8C8'; c.strokeRect(70, 150, 116, 40);
-    c.fillStyle = ft <= 10005 ? '#FFB547' : '#FFFFFF'; c.font = '700 26px monospace';
-    c.fillText(Math.round(ft).toLocaleString('en-GB'), 128, 171);
-    c.fillStyle = '#9FB5BF'; c.font = '700 14px monospace'; c.fillText('FT', 128, 82);
-    const a = ((ft % 1000) / 1000) * Math.PI * 2 - Math.PI / 2;
-    c.strokeStyle = '#FFFFFF'; c.lineWidth = 6; c.beginPath(); c.moveTo(128, 128); c.lineTo(128 + Math.cos(a) * 92, 128 + Math.sin(a) * 92); c.stroke();
-    c.fillStyle = '#FFFFFF'; c.beginPath(); c.arc(128, 128, 8, 0, Math.PI * 2); c.fill();
-    alt.t.needsUpdate = true;
-  };
-  drawAlt(10420);
-  // seats
-  for (const x of [-0.55, 0.55]) {
-    B(0.5, 0.1, 0.5, x, floorY + 0.42, -26.3, seatM);
-    B(0.5, 0.75, 0.1, x, floorY + 0.85, -26.0, seatM, 0.12);
-  }
   const pilot = buildCharacter('pilot', { seed: 11 });
   const pa = new Animator(pilot, { seed: 11 });
   pa.setBase('pilotSeated', { fade: 0 });
-  pilot.root.position.set(-0.55, floorY + 0.02, -26.38);
+  pilot.root.position.set(seat.x, FY + 0.07, seat.z - 0.08);
   g.add(pilot.root);
   const voss = buildCharacter('voss', { seed: 5 });
   const va = new Animator(voss, { seed: 5 });
-  voss.root.position.set(0.18, floorY, -25.05); voss.root.rotation.y = 0.3;
+  voss.root.position.set(COCKPIT.VOSS[0] + 0.14, FY, COCKPIT.VOSS[1]); voss.root.rotation.y = 0.25;
   g.add(voss.root);
-  al.group.add(g);
-  // the yokes go where the pilot's hands rest, so his hands are on the controls
-  pa.update(1 / 60); g.updateMatrixWorld(true);
-  const hL = g.worldToLocal(pilot.joints.handL.getWorldPosition(new THREE.Vector3()));
-  const hR = g.worldToLocal(pilot.joints.handR.getWorldPosition(new THREE.Vector3()));
-  const grip = hL.add(hR).multiplyScalar(0.5); grip.y -= 0.07;
-  for (const x of [grip.x, -grip.x]) {
-    const h = grip.y - floorY;
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, h, 8), dark); col.position.set(x, floorY + h / 2, grip.z - 0.06); g.add(col);
-    B(0.34, 0.05, 0.04, x, grip.y, grip.z - 0.02, dark);
-    for (const sd of [-1, 1]) B(0.04, 0.12, 0.04, x + sd * 0.16, grip.y + 0.05, grip.z - 0.02, dark);
-  }
-  return { group: g, pilot, pa, voss, va, drawAlt, vossJaw: 0 };
+  ck.group.add(g);
+  pa.update(1 / 60);
+  ck.group.updateWorldMatrix(true, true);
+  const hL = ck.group.worldToLocal(pilot.joints.handL.getWorldPosition(new THREE.Vector3()));
+  const hR = ck.group.worldToLocal(pilot.joints.handR.getWorldPosition(new THREE.Vector3()));
+  const grip = hL.add(hR).multiplyScalar(0.5);
+  pilot.root.position.y += clamp(FY + 0.88 - grip.y, -0.06, 0.06);
+  pilot.root.position.z += clamp(-30.12 - grip.z, -0.3, 0.3);
+  return { group: g, pilot, pa, voss, va, vossJaw: 0 };
 }
 
 // ---------------------------------------------------------------- the cinematic system
@@ -311,7 +264,7 @@ export class Cinematics {
       s.visible = false; G.world.scene.add(s);
       breath.push({ s, life: 0, vel: new THREE.Vector3() });
     }
-    this.props = { sil: buildWindowSilhouette(al), cockpit: buildCockpitInsert(al), breath };
+    this.props = { sil: buildWindowSilhouette(al), cockpit: buildCockpitCast(G.world.cabin), breath };
     return this.props;
   }
   buildCast() {
@@ -368,10 +321,9 @@ export class Cinematics {
     G.rig.handheld = 0;
     this.cur = null;
     this.root.innerHTML = '';
-    this.props.cockpit.group.visible = false;
+    this.showCockpit(false);
     this.props.sil.mesh.visible = false;
     this.silAnim = null; this.altAnim = null;
-    this.borrowLights(null);
     this.wispBoost = 0; this.applyWisps();
     const tr = G.world.transport;
     for (const k of ['hijackers', 'cockpit', 'hatch', 'grapple']) tr.setMarkers(k, false);
@@ -398,11 +350,10 @@ export class Cinematics {
     a.stopVoices();
     this.overlay.innerHTML = '';
     this.freeze(false);
-    this.props.cockpit.group.visible = false;
+    this.showCockpit(false);
     this.props.sil.mesh.visible = false; this.silAnim = null;
     this.wispBoost = 0; this.applyWisps();
     this.stepHooks.length = 0;
-    this.borrowLights(null);
     const tr = G.world.transport;
     for (const k of ['hijackers', 'cockpit', 'hatch', 'grapple']) tr.setMarkers(k, false);
     a.musicMode('briefing'); a.cue('drone'); a.cue('build');
@@ -581,8 +532,7 @@ export class Cinematics {
         const a = this.altAnim;
         a.t += dt;
         const k = clamp(a.t / a.dur, 0, 1);
-        a.acc += dt;
-        if (a.acc > 0.05 || k >= 1) { a.acc = 0; ck.drawAlt(lerp(a.from, a.to, easeOut(k))); }
+        G.world.cockpit.setAltOverride(lerp(a.from, a.to, easeOut(k)));
         if (k >= 1) this.altAnim = null;
       }
       const sp = G.audio.speaking;
@@ -703,21 +653,25 @@ export class Cinematics {
 
     // 3 — 18-24 s: cockpit close-up: the altimeter unwinding to 10,000, the pilot's hands on the yoke, Voss behind
     P.sil.mesh.visible = false; this.silAnim = null;
-    P.cockpit.group.visible = true;
-    this.borrowLights('cockpit');
+    this.showCockpit(true);
     A.loop('airliner', { gain: 0.35 }); A.loop('wind', { gain: 0.12, speed: 85, muffled: true });
     A.cue('clock');
-    this.altAnim = { t: 0, dur: 2.5, from: 10420, to: 10000, acc: 1 };
-    this.shot({ space: 'airliner', dur: 2.6, pos: [[-0.37, 1.13, -27.13], [-0.36, 1.08, -27.28]], look: [[-0.36, 1.04, -27.585]], fov: 40, dof: 'look', handheld: 0.12, ease: 'out' });
-    await this.wait(2.6);
-    this.shot({ space: 'airliner', dur: 4.2, pos: [[0.42, 1.22, -27.32], [0.36, 1.2, -27.26]], look: [[-0.42, 1.1, -26.5], [-0.3, 1.32, -26.0]], fov: 52, dof: 'look', handheld: 0.18 });
+    this.altAnim = { t: 0, dur: 2.5, from: 10420, to: 10000 };
+    {
+      // push in on the captain's altitude tape, then from beside the first officer's yoke up to Voss
+      const ck = G.world.cockpit, v3 = (u, v, lift) => ck.displayPoint('pfdL', u, v, lift, new THREE.Vector3()).toArray();
+      this.shot({ space: 'airliner', dur: 2.6, pos: [v3(0.0, 0.04, 0.42), v3(0.03, 0.02, 0.3)], look: [v3(0.06, 0.005, 0)], fov: 40, dof: 'look', handheld: 0.12, ease: 'out' });
+      await this.wait(2.6);
+      const FY = CONFIG.cabin.FLOOR_Y, V = COCKPIT.VOSS;
+      this.shot({ space: 'airliner', dur: 4.2, pos: [[-0.12, FY + 1.12, -30.25], [-0.08, FY + 1.1, -30.2]],
+        look: [[-0.52, FY + 0.9, -30.08], [V[0], FY + 1.6, V[1]]], fov: 50, dof: 'look', handheld: 0.18 });
+    }
     await this.wait(0.6);
     await this.voice('brief_voss_01', {}, 2.2);
     await this.until(24);
 
     // 4 — 24-32 s: the C-190 breaks out of the clouds above, formation lights glowing; the camera sweeps beneath its tail
-    P.cockpit.group.visible = false;
-    this.borrowLights(null);
+    this.showCockpit(false);
     A.cue('braam');
     A.loop('airliner', { gain: 0 }); A.loop('transport', { gain: 1.0 }); A.loop('wind', { gain: 0.45, speed: 85 });
     this.wispBoost = 0.7; this.wispDecay = 0.2; this.applyWisps();
@@ -918,7 +872,7 @@ export class Cinematics {
     this.breathOn = true;
     A.musicMode('briefing');
     A.setSpace('bay'); A.loop('transport', { gain: 1 }); A.loop('airliner', { gain: 0 });
-    this.props.cockpit.group.visible = false; this.props.sil.mesh.visible = false;
+    this.showCockpit(false); this.props.sil.mesh.visible = false;
     for (const k of ['hijackers', 'cockpit', 'hatch', 'grapple']) tr.setMarkers(k, false);
     this.borrowLights(null);
     tr.setInteriorLights(C.BAY_LIGHT); tr.setJumpLight('off'); tr.setRamp(0); tr.setDoor(0);
@@ -971,6 +925,22 @@ export class Cinematics {
     if (pos) { b.position.copy(pos); b.intensity = intensity; b.distance = 3.2; b.color.set(colour); }
     else { b.position.set(-1.2, 3.2, 1.4); b.color.set('#9DB4FF'); b.intensity = 3.0; b.distance = 5.5; }
   }
+  /** Shot 3 plays in the real cockpit: show the cabin's cockpit zone alone with its cast, or put everything back. */
+  showCockpit(on) {
+    const P = this.props, cab = G.world.cabin;
+    if (!P || P.cockpit.group.visible === on) return;
+    P.cockpit.group.visible = on;
+    if (on) {
+      cab.setActive(true); cab.focusOnly('cockpit');
+      G.world.cockpit.setAltOverride(10420); G.world.cockpit.redrawAll();
+      this.borrowLights('cockpit');
+    } else {
+      this.borrowLights(null);
+      G.world.cockpit.setAltOverride(null);
+      cab.focusOnly(null);
+      if (G.phase !== 'INTERIOR' && G.phase !== 'COCKPIT' && G.phase !== 'RECOVERY') cab.setActive(false);
+    }
+  }
   /**
    * The cutscene borrows the two jump-light point lights (always in the scene, so no shader recompiles):
    * 'cockpit' lights the shot-3 set, 'bay' is a cyan holo-table glow and a cool fill on the squad, null hands them back.
@@ -981,10 +951,11 @@ export class Cinematics {
     if (mode === this.lightMode) return;
     this.lightMode = mode;
     if (mode === 'cockpit') {
-      const ck = this.props.cockpit.group;
+      const ck = this.props.cockpit.group, FY = CONFIG.cabin.FLOOR_Y;
       ck.add(a); ck.add(b);
-      a.position.set(-0.4, 1.12, -27.25); a.color.set('#5FC8E8'); a.intensity = 2.2; a.distance = 2.2;
-      b.position.set(0.3, 1.9, -24.6); b.color.set('#FF5A28'); b.intensity = 5; b.distance = 3.5;
+      // display glow on the captain, and a red rim on Voss from the cabin behind him
+      a.position.set(-0.55, FY + 1.0, -30.05); a.color.set('#5FC8E8'); a.intensity = 0.7; a.distance = 1.4;
+      b.position.set(0.3, FY + 1.9, -27.9); b.color.set('#FF5A28'); b.intensity = 4; b.distance = 3.2;
     } else if (mode === 'bay') {
       tr.bay.add(a); tr.bay.add(b);
       a.position.set(0, 1.05, -2.3); a.color.set('#56D8FF'); a.intensity = 2.2; a.distance = 3.5;

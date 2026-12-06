@@ -46,6 +46,9 @@ export const CONFIG = {
     RADOME: [0, 3.2, -4],
     HATCH_Z: 14,
     HATCH_SIZE: 0.8,
+    // Cockpit windows: [theta from the top (deg, towards -X), theta end, z start, z end], mirrored to the right side.
+    // Placed so a seated pilot (eye 1.17 m above the -0.70 floor) looks out through the windscreen.
+    COCKPIT_WINDOWS: [[8, 50, -31.85, -31.05], [52, 78, -30.95, -30.25], [55, 80, -30.1, -29.35]],
     WINDOW_PEEKS: [
       { z: 2, side: -1, reveal: [-3, 7] }, { z: 2, side: 1, reveal: [-3, 7] },
       { z: 8, side: -1, reveal: [4, 16] }, { z: 8, side: 1, reveal: [4, 16] }
@@ -173,7 +176,21 @@ export const CONFIG = {
     WINDOW_W: 0.25, WINDOW_H: 0.35,
     SEAT_BACK_H: 1.1,
     PASSENGER_FILL: 0.77,
-    STAIR_TIME: 1.1
+    STAIR_TIME: 1.1,
+    COLLIDE_RADIUS: 0.22,     // body radius against the cabin grid (the 0.48 m aisles must stay walkable)
+    CREW_REST_EYE: 0.78,      // hunched eye height under the 1.0 m crew-rest ceiling
+    STAIR_DOOR_Z: 13.4,       // crew-rest stair door, facing forward; 0.7 m aft of the listed 12.7 to leave a cross aisle
+    VIS_DIST: 18,             // zones within this distance of the camera are drawn (bulkheads act as portals)
+    LIGHT_SPACING: 2.6,
+    LIGHT_DECAY: 1.3,           // softer than physical (2) so lights near trim don't burn out       // the 6 zone PointLights sit on this lattice around the camera
+    LED_LERP: 0.4,            // seconds for the LED strips to change colour
+    MODES: {
+      silent: { led: '#6A5ACD', light: '#7466E0', intensity: 1.5, ambient: 0.16, sky: '#3A3466', ground: '#0B0A14', path: 0.7, spot: 1.5 },
+      alarm: { led: '#FFFFFF', light: '#F2F5FF', intensity: 6, ambient: 0.55, sky: '#C8D0E0', ground: '#2A2D33', path: 0.5, spot: 6 },
+      dive: { led: '#FF2A2A', light: '#FF2A18', intensity: 3, ambient: 0.18, sky: '#6A1A14', ground: '#1A0504', path: 3, spot: 2.5 },
+      dark: { led: '#2A2440', light: '#5A4E90', intensity: 0.4, ambient: 0.06, sky: '#1A1830', ground: '#050508', path: 0.5, spot: 0 }
+    },
+    CREW_REST_LIGHT: { colour: '#FF8A60', intensity: 0.55 }
   },
 
   player: {

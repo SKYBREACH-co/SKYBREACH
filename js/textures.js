@@ -26,7 +26,8 @@ function tex(c, { srgb = true, repeat = null, flipY = true, mip = true, aniso = 
 export const LIVERY = {
   windowTheta: Math.acos(0.35 / 2.95),
   doors: [-25.9, -13.7, -1.6, 14.9],
-  doorWidth: 1.07
+  doorWidth: 1.07,
+  windows: []          // filled by makeLivery: { z, lit } for every passenger window, so the cabin matches the blinds
 };
 
 export function makeLivery(size) {
@@ -71,9 +72,11 @@ export function makeLivery(size) {
   // passenger windows (dark), with warm emissive where lit and blinds down on ~30%
   const wt = LIVERY.windowTheta;
   const ww = 0.25 * pxPerM_v, wh = (0.35 / 2.95) * pxPerRad;
+  LIVERY.windows.length = 0;
   for (let z = -22; z <= 12.6; z += 0.53) {
     if (LIVERY.doors.some((d) => Math.abs(z - d) < 0.9)) continue;
     const lit = rng() > 0.3;
+    LIVERY.windows.push({ z, lit });
     for (const theta of [wt, 2 * Math.PI - wt]) {
       const cx = xOf(theta), cy = yOf(z);
       roundRect(g, cx - wh / 2, cy - ww / 2, wh, ww, Math.min(ww, wh) * 0.4);

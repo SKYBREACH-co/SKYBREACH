@@ -104,6 +104,7 @@ export class PhaseMachine {
     const tr = G.world.transport;
     tr.setRamp(0); tr.setDoor(0); tr.setJumpLight('off'); tr.setDrift(false); tr.setInteriorLights(1);
     G.world.airliner.setHatch(0);
+    if (G.world.cabin) { G.world.cabin.reset(); G.world.cabin.setActive(false); }
     if (G.world.mercer) G.world.mercer.setMode('lobby');
     G.bus.emit('mission:reset');
   }
@@ -155,6 +156,7 @@ export class PhaseMachine {
       p.health = PL.HEALTH; p.stun = 0; p.hurtFlash = 0; p.body.tumble = 0;
       p.hook.stow(); p.line.reset(); p.lineMesh.hide(); p.hookMesh.hide();
       G.mission.outPlayers.delete(p.id);
+      if ((id === 'ramp' || id === 'roof') && G.world.cabin) G.world.cabin.setActive(false);
       if (id === 'ramp') {
         p.resetForMission();
         const tr = G.world.transport;

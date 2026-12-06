@@ -342,11 +342,11 @@ export function buildAirliner(qualityName = 'medium') {
     hazes.push(h);
   }
 
-  // ---------------- Cockpit windows: 6 dark glass panels on the nose skin
+  // ---------------- Cockpit windows: 6 dark glass panels on the nose skin (FrontSide: clear from inside)
   {
     const gs = [];
     const P = new THREE.Vector3(), Nn = new THREE.Vector3();
-    const panels = [[6, 26, -30.05, -29.35], [29, 47, -29.3, -28.55], [50, 63, -28.45, -27.75]];
+    const panels = A.COCKPIT_WINDOWS; // shared with the cockpit's inner shell, so the openings line up
     for (const side of [1, -1]) {
       for (const [t0, t1, z0, z1] of panels) {
         const pos = [], idx = [];
@@ -452,13 +452,15 @@ export function buildAirliner(qualityName = 'medium') {
 
   // ---------------- Sway and update
   const state = { t: 0, pitch: 0, roll: 0, turbPitch: 0, turbRoll: 0, turbHeave: 0, fanAngle: 0, rpm: A.FAN_RPM, strobeT: 0, beaconT: 0,
-    diveExtra: 0, extraRoll: 0, hatchOpen: 0, cough: 0 };
+    diveExtra: 0, extraRoll: 0, hatchOpen: 0, cough: 0, interiorView: false };
   const airliner = {
     group, body, interior, mats, colliders, claws, engines, hatchPivot, opening, nav, strobes, beacons, strobeLight, livery, state,
     fuselage, fuselageSurface,
     hatchWorldPos: new THREE.Vector3(0, hf.cy + hf.r, A.HATCH_Z),
     setHatch(t) { state.hatchOpen = t; hatchPivot.rotation.x = -t * 115 * DEG; opening.visible = t > 0.05; },
     setHaze(on) { for (const h of hazes) h.visible = on; },
+    // Seen from the cabin: the beacon and logo lights would shine through the skin, so they go dark and the strobe dims.
+    setInteriorView(on) { state.interiorView = on; logoLight.intensity = on ? 0 : 18; },
     // Seconds of a red mist plume out of an engine (ingestion); handled by gore, but the engine coughs here.
     cough(i) { state.cough = 1.5; state.coughEngine = i; },
     update(dt) {
@@ -480,7 +482,7 @@ export function buildAirliner(qualityName = 'medium') {
       const st = state.strobeT;
       const on = (st < 0.05) || (st > 0.13 && st < 0.18);
       for (const s of strobes) s.spr.scale.setScalar(on ? 9 : 0.01);
-      strobeLight.intensity = on ? 900 : 0;
+      strobeLight.intensity = on ? (state.interiorView ? 110 : 900) : 0;
       if (on && G.rig) {
         // move the shared light to the strobe nearest the camera
         const cam = G.rig.camera.position;
@@ -492,7 +494,7 @@ export function buildAirliner(qualityName = 'medium') {
       state.beaconT = (state.beaconT + dt) % 1;
       const bk = state.beaconT < 0.14 ? 1 - state.beaconT / 0.14 : 0;
       for (const b of beacons) b.spr.scale.setScalar(0.4 + bk * 3.4);
-      beaconLight.intensity = bk * 60;
+      beaconLight.intensity = state.interiorView ? 0 : bk * 60;
       for (const n of [nav.left, nav.right, nav.tail]) n.spr.scale.setScalar(n.base * (0.95 + Math.random() * 0.05));
       airliner.strobeOn = on;
     },

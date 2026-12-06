@@ -11,12 +11,14 @@ import { TouchControls } from './ui/touch.js';
 import { buildEnvironment } from './models/environment.js';
 import { buildAirliner } from './models/airliner.js';
 import { buildTransport } from './models/transport.js';
+import { buildCabin } from './models/cabin.js';
 import { Audio } from './audio.js';
 import { PhaseMachine } from './mission/phases.js';
 import { HUD } from './ui/hud.js';
 import { Mercer } from './entities/crew.js';
 import { Cinematics } from './cinematics.js';
 import './entities/exterior.js';
+import { installInteriorRestarters } from './entities/interior.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -55,6 +57,13 @@ export async function buildWorld(progress) {
   airliner.setHaze(G.qualityCfg.fx >= 2);
   await yieldFrame();
 
+  progress(0.35, 'Fitting out the cabin…');
+  const cabin = buildCabin(airliner);
+  airliner.interior.add(cabin.group);
+  G.world.cabin = cabin;
+  G.world.cockpit = cabin.cockpit;
+  await yieldFrame();
+
   progress(0.4, 'Building the transport…');
   const transport = buildTransport();
   render.scene.add(transport.group);
@@ -66,6 +75,7 @@ export async function buildWorld(progress) {
   G.world.cine = new Cinematics();
   G.hud = new HUD($('hud'));
   G.phases = new PhaseMachine();
+  installInteriorRestarters();
   await yieldFrame();
 
   // Systems run in this order every fixed step and every frame: the world, then gameplay, then the camera and render.
@@ -76,6 +86,12 @@ export async function buildWorld(progress) {
       airliner.update(dt);
       transport.update(dt);
       env.update(dt, G.rig.camera.position);
+      if (cabin.active) {
+        airliner.toLocal(G.rig.camera.position, _camL);
+        G.rig.camera.getWorldDirection(_fwdW);
+        airliner.dirToLocal(_fwdW, _fwdL);
+        cabin.update(dt, _camL, _fwdL);
+      }
     },
     pausedStep() { if (input.pressed('debug')) toggleFps(); }
   });
@@ -132,16 +148,30 @@ export async function buildWorld(progress) {
       if (ph) devJump(ph.toUpperCase());
     });
   }
+  // Compile the interior lighting setup now, so the first step into the cabin doesn't stall on shader builds.
+  progress(0.9, 'Warming up shaders…');
+  cabin.setActive(true);
+  render.r.compile(render.scene, render.camera);
+  cabin.setActive(false);
+  render.r.compile(render.scene, render.camera);
   progress(0.95, 'Finishing…');
   await yieldFrame();
 }
+const _camL = new THREE.Vector3(), _fwdW = new THREE.Vector3(), _fwdL = new THREE.Vector3();
 
-/** Test shortcuts: ?phase=RAMP | FREEFALL | TOW | TRAVERSE | HATCH */
+/** Test shortcuts: ?phase=RAMP | FREEFALL | TOW | TRAVERSE | HATCH | CABIN (crew rest) | BUSINESS */
 function devJump(ph) {
   const p = G.local, tr = G.world.transport, al = G.world.airliner;
   if (ph === 'LOBBY') return;
   G.phases.greenLight();
   if (ph === 'RAMP') return;
+  if (ph === 'CABIN' || ph === 'BUSINESS') {
+    G.phases.go('INTERIOR');
+    G.mission.hatchOpen = true; al.setHatch(1);
+    G.phases.checkpoint(ph === 'CABIN' ? 'crewRest' : 'business', true);
+    G.phases.restarters[ph === 'CABIN' ? 'crewRest' : 'business'](p);
+    return;
+  }
   if (ph === 'FREEFALL') { p.walker.pos.set(0, 0, CONFIG.transport.EXIT_Z + 0.1); p.setState('freefall', { fromRamp: true }); return; }
   if (ph === 'TOW') {
     // falling just behind and above the tail with a hook already in the roof

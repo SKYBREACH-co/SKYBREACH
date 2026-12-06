@@ -685,6 +685,7 @@ registerStates({
       audio().sfx('hatchClunk', { gain: 0.9 }); audio().sfx('hiss');
       G.bus.emit('breach:start', { id: 'B0' });
       fx().hatch.visible = false;
+      for (const pk of fx().peeks) pk.sprite.visible = false;   // drawn on top of everything: never from inside
       p.ropeY0 = roofY(al, AL.HATCH_Z) + 1.3;
       p.ropeY1 = CONFIG.cabin.CREW_REST_FLOOR;
     },
@@ -698,6 +699,8 @@ registerStates({
         G.rig.setMode('first', { space: al.group, blend: CONFIG.roof.CAM_BLEND, yaw: 0, pitch: -20 * DEG, fov: G.settings.fov || CAM.FP_FOV });
         p.c.setLOD && p.c.setLOD(0);
       }
+      // the cabin lights up below as the head drops through the hatch (exterior lights dim to their interior levels)
+      if (r.t > 0.6 && !r.cabin) { r.cabin = true; G.world.cabin.setActive(true); }
       const k = smoothstep(0.1, RF.ROPE_TIME, r.t);
       p.ropePos = (p.ropePos || new THREE.Vector3()).set(0, lerp(p.ropeY0, p.ropeY1, k), AL.HATCH_Z);
       G.rig.target.set(0, p.ropePos.y + CONFIG.player.CROUCH_EYE, AL.HATCH_Z);

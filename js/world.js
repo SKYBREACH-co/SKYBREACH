@@ -68,7 +68,15 @@ export async function buildWorld(progress) {
     }
   });
 
-  if (params.get('debug') === 'fly') {
+  if (params.get('debug') === 'anim') {
+    const { startAnimPreview } = await import('./anim/preview.js');
+    startAnimPreview(params);
+    G.rig.setMode('debug');
+    const p = (params.get('pos') || '0,1.9,-6.2').split(',').map(Number);
+    G.rig.localPos.set(p[0], p[1], p[2]);
+    const l = (params.get('look') || '180,-8').split(',').map(Number);
+    G.rig.yaw = l[0] * Math.PI / 180; G.rig.pitch = l[1] * Math.PI / 180;
+  } else if (params.get('debug') === 'fly') {
     G.rig.setMode('debug');
     const p = (params.get('pos') || '0,20,60').split(',').map(Number);
     G.rig.localPos.set(p[0], p[1], p[2]);

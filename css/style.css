@@ -86,6 +86,7 @@ button { font-family: var(--sans); }
 #cine { position: absolute; inset: 0; pointer-events: none; z-index: 13; }
 .typewriter { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-family: var(--mono); font-size: calc(26px * var(--s)); letter-spacing: 0.3em; color: #DDE6EE; white-space: nowrap; }
 .title-slam { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(1); font-size: calc(84px * var(--s)); color: #F2F2F2; white-space: nowrap;
+  font-family: "Stencil Std", Stencil, "Saira Stencil One", Impact, "Arial Black", sans-serif; font-weight: 900; letter-spacing: 0.1em;
   text-shadow: 0 0 30px rgba(0,0,0,0.9); animation: slam 0.5s cubic-bezier(.2,1.6,.4,1) both; }
 .title-slam small { display: block; text-align: center; font-size: 0.22em; letter-spacing: 0.6em; color: var(--amber); margin-top: 8px; font-family: var(--mono); }
 @keyframes slam { from { transform: translate(-50%, -50%) scale(2.2); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
@@ -96,8 +97,12 @@ button { font-family: var(--sans); }
 .namecard .rl { font-family: var(--mono); font-size: calc(15px * var(--s)); letter-spacing: 0.2em; margin-top: 4px; }
 @keyframes cardin { from { transform: translateX(-40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .skipvote { position: absolute; right: calc(28px + var(--sar)); bottom: calc(18px + var(--sab)); font-family: var(--mono); font-size: calc(13px * var(--s)); color: var(--dim); z-index: 14; }
-.skipring { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--amber); margin-right: 8px; vertical-align: -2px; }
-.grain { position: absolute; inset: -50%; pointer-events: none; opacity: 0.06; z-index: 11;
+.skipring { display: inline-block; width: calc(18px * var(--s)); height: calc(18px * var(--s)); margin-right: 8px; vertical-align: -4px; transform: rotate(-90deg); }
+.skipring circle { fill: none; stroke: rgba(255,255,255,0.2); stroke-width: 2.4; }
+.skipring circle.arc { stroke: var(--amber); stroke-dasharray: 50.3; stroke-dashoffset: 50.3; }
+.cine-black { position: absolute; inset: 0; background: #000; opacity: 0; }
+.cine-overlay { position: absolute; inset: 0; }
+.grain { position: absolute; inset: -50%; pointer-events: none; opacity: 0.045; z-index: 11;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
   animation: grain 0.4s steps(4) infinite; }
 @keyframes grain { 0% { transform: translate(0,0); } 25% { transform: translate(-5%, 3%); } 50% { transform: translate(4%, -6%); } 75% { transform: translate(-3%, -2%); } 100% { transform: translate(0,0); } }

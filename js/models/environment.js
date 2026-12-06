@@ -399,10 +399,14 @@ export function buildEnvironment(qualityName, weather) {
   rainGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
   rainGeo.setAttribute('aEnd', new THREE.BufferAttribute(rEnd, 1));
   const rainMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3(0, -9, AIR) }, uBox: { value: new THREE.Vector3(40, 30, 60) }, uFlash: { value: 0 } },
-    vertexShader: `uniform float uTime; uniform vec3 uCam, uVel, uBox; attribute float aEnd; varying float vA;
+    uniforms: { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3(0, -9, AIR) }, uBox: { value: new THREE.Vector3(40, 30, 60) }, uFlash: { value: 0 },
+      uShelterMin: { value: new THREE.Vector3() }, uShelterMax: { value: new THREE.Vector3() }, uShelterCut: { value: 0 } },
+    vertexShader: `uniform float uTime, uShelterCut; uniform vec3 uCam, uVel, uBox, uShelterMin, uShelterMax; attribute float aEnd; varying float vA;
       void main(){ vec3 p = position + uVel * uTime; p = mod(p - uCam + uBox * 0.5, uBox) - uBox * 0.5 + uCam;
         p -= uVel * 0.014 * aEnd; vA = (1.0 - aEnd * 0.8) * (1.0 - smoothstep(12.0, 28.0, length(p - uCam))) * smoothstep(1.0, 3.0, length(p - uCam));
+        // no rain inside a shelter box (the cargo bay), except aft of the cut where it blows in through the open ramp
+        vec3 q = step(uShelterMin, p) * step(p, uShelterMax);
+        if (q.x * q.y * q.z > 0.5 && p.z < uShelterCut) vA = 0.0;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
     fragmentShader: `uniform float uFlash; varying float vA; void main(){ gl_FragColor = vec4(vec3(0.62, 0.68, 0.8) * (0.6 + uFlash * 2.0), vA * 0.35); }`,
     transparent: true, depthWrite: false
@@ -490,6 +494,10 @@ export function buildEnvironment(qualityName, weather) {
       if (G.bus) G.bus.emit('lightning', { strength, delay: 1 + rng() * 2 });
     },
     setShadowTarget(p) { state.shadowTarget.copy(p); },
+    /** A world-space box where rain does not fall, except at z >= cutZ (rain blowing in through an open ramp). */
+    setRainShelter(min, max, cutZ) {
+      rainMat.uniforms.uShelterMin.value.copy(min); rainMat.uniforms.uShelterMax.value.copy(max); rainMat.uniforms.uShelterCut.value = cutZ;
+    },
     update(dt, camPos) {
       state.time += dt;
       state.offset = (state.offset + AIR * dt) % (TILE * 1000);

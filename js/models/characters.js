@@ -217,7 +217,14 @@ export function buildCharacter(kind = 'operator', opts = {}) {
   const head = seg.head;
   const faceCol = kind === 'hijacker' ? spec.maskColour : spec.skin;
   head.push(P(SPH(1, [0, 0.11, 0], [0.11, 0.13, 0.12], 14, 10), faceCol));
-  head.push(P(RB(0.13, 0.06, 0.1, 0.03, [0, 0.02, -0.035]), kind === 'hijacker' ? spec.maskColour : (spec.mercer || spec.beard ? '#6A5040' : spec.skin)));
+  // lower face on a jaw pivot for lip-sync (masked operators keep it fixed in the head)
+  const jawCol = kind === 'hijacker' ? spec.maskColour : (spec.mercer || spec.beard ? '#6A5040' : spec.skin);
+  const hasJaw = !spec.mask;
+  const jawParts = [];
+  if (hasJaw) {
+    jawParts.push(P(RB(0.13, 0.06, 0.1, 0.03, [0, 0.02 - 0.07, -0.035 + 0.01]), jawCol));
+    head.push(P(RB(0.05, 0.008, 0.01, 0.003, [0, 0.062, -0.104]), '#3A1A18')); // mouth line; the chin drops below it as he talks
+  } else head.push(P(RB(0.13, 0.06, 0.1, 0.03, [0, 0.02, -0.035]), jawCol));
   head.push(P(SPH(0.02, [0, 0.1, -0.12], [1, 1.2, 1], 6, 4), kind === 'hijacker' ? spec.maskColour : spec.skin)); // nose
   if (kind === 'hijacker') head.push(P(RB(0.15, 0.035, 0.03, 0.01, [0, 0.135, -0.107]), spec.skin)); // eye slit
   head.push(P(RB(0.03, 0.012, 0.01, 0.004, [-0.04, 0.14, -0.118]), '#111')); head.push(P(RB(0.03, 0.012, 0.01, 0.004, [0.04, 0.14, -0.118]), '#111'));
@@ -280,6 +287,17 @@ export function buildCharacter(kind = 'operator', opts = {}) {
     segments[n] = m;
   }
 
+  // jaw pivot near the ears
+  let jaw = null;
+  if (jawParts.length) {
+    jaw = new THREE.Object3D();
+    jaw.position.set(0, 0.07, -0.01);
+    const jm = new THREE.Mesh(merge(jawParts), material);
+    jm.castShadow = true;
+    jaw.add(jm);
+    joints.head.add(jaw);
+  }
+
   // NVG (flips up/down), lenses glow green when down; helmet IR strobe visible only through NVGs
   let nvg = null, irStrobe = null, oxygen = null;
   if (spec.nvg) {
@@ -329,6 +347,8 @@ export function buildCharacter(kind = 'operator', opts = {}) {
     severed: new Set(), headless: false,
     setNVG(down) { character.nvgDown = down; },
     setOxygen(on) { if (oxygen) oxygen.visible = on; },
+    /** Lip-sync: 0 closed .. 1 fully open. */
+    setJaw(open) { if (jaw) jaw.rotation.x = -Math.max(0, Math.min(1, open)) * 0.32; },
     setLOD(level) {
       if (character.lod === level) return;
       character.lod = level;

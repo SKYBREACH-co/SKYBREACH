@@ -75,6 +75,15 @@ export const CONFIG = {
     EXIT_Z: 16.0              // the ramp's end in transport-local Z
   },
 
+  cine: {
+    SKIP_HOLD: 1.0,           // seconds holding SKIP to skip (solo)
+    SHORT_LEAD: 3,            // pre-roll seconds of the 25 s short briefing (from the ramp opening)
+    SKIP_LEAD: 0.6,           // pre-roll after a skip
+    BLEND_OUT: 0.6,           // camera blend from the last shot into gameplay
+    GRAIN: 0.035,             // lens grain during cutscenes
+    BAY_LIGHT: 1.5            // red interior light level in the bay shots (the lobby is 1)
+  },
+
   freefall: {
     OUT_BELOW: 300,           // metres below the airliner with no heads -> reserve chute
     CAM_DIST: 6,

@@ -227,8 +227,22 @@ export function buildTransport() {
     // seat frame tube
     for (const side of [-1, 1]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 14.6, 6), mats.metal); t.rotation.x = Math.PI / 2; t.position.set(side * 2.27, 0.47, -1); bay.add(t); }
   }
-  // overhead static-line cables
+  // overhead static-line cables, with loose straps hanging off them that sway with the airframe
   for (const x of [-1.1, 1.1]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 19.5, 5), mats.metal); c.rotation.x = Math.PI / 2; c.position.set(x, 3.6, 0); bay.add(c); }
+  const straps = [];
+  {
+    const sg = new THREE.BoxGeometry(0.035, 0.62, 0.006).translate(0, -0.31, 0);
+    const hook = new THREE.BoxGeometry(0.03, 0.06, 0.02).translate(0, -0.64, 0);
+    const geo = merge([sg, hook]);
+    const pts = [[-1.1, -6.5], [-1.1, -3.2], [-1.1, 0.7], [-1.1, 4.1], [1.1, -5.1], [1.1, -1.4], [1.1, 2.6], [1.1, 6.2]];
+    pts.forEach(([x, z], i) => {
+      const m = new THREE.Mesh(geo, mats.webbing);
+      m.position.set(x, 3.59, z);
+      m.userData.phase = i * 1.7; m.userData.len = 0.8 + (i % 3) * 0.2;
+      m.scale.y = m.userData.len;
+      bay.add(m); straps.push(m);
+    });
+  }
   // pallets of crates with cargo nets near the front bulkhead
   {
     const gs = [];
@@ -372,7 +386,7 @@ export function buildTransport() {
   // ---------------- State and API
   const state = { ramp: 0, door: 0, jump: 'off', t: 0, lightning: 0, drift: 0, drifting: false };
   const transport = {
-    group, bay, mats, seatSpots, lockers, table, holo, markers, ramp, door, redLights, navs, fans, state,
+    group, bay, mats, seatSpots, lockers, table, holo, markers, ramp, door, redLights, navs, fans, straps, state, jumpLights: jump.lights,
     readyPos: new THREE.Vector3(T.READY_MARKER[0], 0, T.READY_MARKER[2]),
     // t: 0 closed .. 1 open (ramp level). The door starts 1 s before the ramp: callers pass separate values.
     setRamp(t) {
@@ -408,8 +422,21 @@ export function buildTransport() {
       group.position.set(T.POS[0], T.POS[1] + Math.sin(state.t * T.BOB_FREQ * Math.PI * 2) * T.BOB, T.POS[2] - state.drift);
       group.rotation.set(Math.sin(state.t * 0.31) * 0.004, 0, Math.sin(state.t * 0.23) * 0.01);
       group.updateMatrixWorld(true);
+      // keep the rain out of the bay until the ramp opens, then let it blow in over the last few metres
+      const env = G.world.env;
+      if (env && env.setRainShelter) {
+        const p = group.position, B = T.BAY;
+        _smin.set(p.x - B.x - 0.1, p.y - 0.3, p.z + B.zMin - 0.5);
+        _smax.set(p.x + B.x + 0.1, p.y + B.h + 0.2, p.z + T.EXIT_Z + 0.5);
+        env.setRainShelter(_smin, _smax, state.ramp > 0.05 ? p.z + B.zMax - state.ramp * 5 : p.z + T.EXIT_Z + 1);
+      }
       holo.rotation.y += dt * 0.35;
       for (const f of fans) f.rotation.z += dt * 30;
+      for (const m of straps) {
+        const ph = m.userData.phase, k = 1 + state.ramp * 2.5;
+        m.rotation.x = (Math.sin(state.t * 1.3 + ph) * 0.06 + Math.sin(state.t * 3.1 + ph * 2) * 0.02) * k + state.ramp * 0.12;
+        m.rotation.z = Math.sin(state.t * 0.9 + ph * 1.3) * 0.08 * k;
+      }
       // storm lightning through the small windows
       const fl = G.world.env ? G.world.env.flashLevel : 0;
       mats.windowGlass.emissiveIntensity = 0.5 + fl * 8;
@@ -422,3 +449,4 @@ export function buildTransport() {
   return transport;
 }
 const _inv = new THREE.Matrix4();
+const _smin = new THREE.Vector3(), _smax = new THREE.Vector3();

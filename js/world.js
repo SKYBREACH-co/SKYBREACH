@@ -15,6 +15,7 @@ import { Audio } from './audio.js';
 import { PhaseMachine } from './mission/phases.js';
 import { HUD } from './ui/hud.js';
 import { Mercer } from './entities/crew.js';
+import { Cinematics } from './cinematics.js';
 import './entities/exterior.js';
 
 const $ = (id) => document.getElementById(id);
@@ -62,6 +63,7 @@ export async function buildWorld(progress) {
 
   progress(0.6, 'Briefing the crew…');
   G.world.mercer = new Mercer(transport);
+  G.world.cine = new Cinematics();
   G.hud = new HUD($('hud'));
   G.phases = new PhaseMachine();
   await yieldFrame();
@@ -88,6 +90,10 @@ export async function buildWorld(progress) {
       const p = G.local;
       if (p) p.frame(realDt);
     }
+  });
+  addSystem({
+    step(dt) { G.world.cine.step(dt); },
+    frame(realDt) { G.world.cine.frame(realDt); }
   });
   addSystem({
     frame(realDt) {

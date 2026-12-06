@@ -8,6 +8,7 @@ const LAYOUTS = {
   flight: [['GRAPPLE', 'fire', 'big'], ['AIM', 'ads'], ['REEL', 'reload'], ['PAY OUT', 'action'], ['STREAMLINE', 'run'], ['CUT', 'knife']],
   roof: [['GRIP', 'run', 'big'], ['ACTION', 'action'], ['L HAND', 'leanL'], ['R HAND', 'leanR'], ['STAND', 'crouch']],
   lobby: [['ACTION', 'action', 'big']],
+  cine: [['HOLD TO SKIP', 'skip']],
   recovery: [],
   none: null
 };

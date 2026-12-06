@@ -1,16 +1,16 @@
 // The mission state machine: MENU → LOBBY → BRIEFING → RAMP → FREEFALL → GRAPPLE → TOW → TRAVERSE → BREACH → INTERIOR →
 // COCKPIT → RECOVERY → DEBRIEF. Exterior phases follow the local player's state; the rest are driven by mission events.
-// Also owns seeding, checkpoints, slow motion, the solo ramp-opening sequence and real-time timers.
+// Also owns seeding, checkpoints, slow motion, fades and real-time timers.
 import { G } from '../state.js';
 import { CONFIG, DIFFICULTY, WEATHER, CHECKPOINTS } from '../config.js';
-import { mulberry32, dailySeed, clamp } from '../utils.js';
+import { mulberry32, dailySeed } from '../utils.js';
 import { MissionEvents } from './events.js';
 import { LocalPlayer, STATES } from '../entities/player.js';
 
 const T = CONFIG.transport, GR = CONFIG.grapple, PL = CONFIG.player, S = CONFIG.seeds;
 
 // The player's state → the phase it implies (exterior phases are per player; the local player drives the solo phase).
-const STATE_PHASE = { lobby: 'LOBBY', freefall: 'FREEFALL', tow: 'TOW', roof: 'TRAVERSE', peek: 'TRAVERSE', override: 'TRAVERSE', rope: 'BREACH' };
+const STATE_PHASE = { lobby: 'LOBBY', briefing: 'BRIEFING', freefall: 'FREEFALL', tow: 'TOW', roof: 'TRAVERSE', peek: 'TRAVERSE', override: 'TRAVERSE', rope: 'BREACH' };
 // Music for each phase (modes the score knows).
 const PHASE_MUSIC = { MENU: 'menu', LOBBY: 'lobby', BRIEFING: 'briefing', RAMP: null, FREEFALL: 'freefall', GRAPPLE: 'freefall', TOW: 'tow',
   TRAVERSE: 'traverse', BREACH: 'stealth', INTERIOR: null, COCKPIT: null, RECOVERY: 'recovery', DEBRIEF: 'sunrise' };
@@ -34,7 +34,6 @@ export class PhaseMachine {
   constructor() {
     this.timers = [];
     this.slow = null;
-    this.seq = null;          // solo ramp-opening sequence
     this.restarters = {};     // checkpoint id → fn(player) for checkpoints owned by later systems (crew rest, business)
     this.fadeEl = document.getElementById('fade');
     G.mission = freshMission();
@@ -95,13 +94,13 @@ export class PhaseMachine {
     return G.local;
   }
   resetMission() {
+    if (G.world.cine) G.world.cine.stop();
     const keepWind = G.mission && G.mission.wind;
     G.mission = freshMission();
     if (keepWind) G.mission.wind = keepWind;
     G.events.reset();
     this.timers.length = 0;
     this.endSlowMo();
-    this.seq = null;
     const tr = G.world.transport;
     tr.setRamp(0); tr.setDoor(0); tr.setJumpLight('off'); tr.setDrift(false); tr.setInteriorLights(1);
     G.world.airliner.setHatch(0);
@@ -110,36 +109,17 @@ export class PhaseMachine {
   }
 
   // ---------------------------------------------------------------- briefing and the ramp opening
-  /** From the READY marker: the briefing cinematic (when present and not skipped by settings), then the ramp opening. */
+  /** From the READY marker: the briefing cinematic (full or the 25 s short version from the ramp opening). */
   startBriefing() {
-    const p = this.ensureLocal();
+    this.ensureLocal();
     this.go('BRIEFING');
     G.mission.startedAt = G.time;
-    const cine = G.world.cine;
-    if (cine && cine.playBriefing && G.settings.briefing !== 'short') {
-      cine.playBriefing().then(() => this.greenLight());
-      return;
-    }
-    // the short version: stand on the ramp while it opens, red light, then green
-    p.setState('ramp');
-    this.rampOpening();
-  }
-  /** About 12 s: the tail door lifts, the ramp lowers over 6 s, red light, Overlord's clearance, then GREEN. */
-  rampOpening() {
-    const tr = G.world.transport, a = G.audio;
-    this.seq = { t: 0, steps: [
-      [0.0, () => { a.say('ramp_mercer_01'); a.sfx('hiss', { gain: 0.8 }); a.loop('ramp', { gain: 0.8 }); a.cue('riser'); }],
-      [1.0, () => { tr.setJumpLight('red'); a.sfx('rampClunk'); }],
-      [3.5, () => a.say('ramp_mercer_02')],
-      [7.0, () => { a.loop('ramp', { gain: 0 }); a.sfx('rampClunk', { gain: 1 }); a.say('ramp_overlord_01', { radio: true }); }],
-      [12.0, () => this.greenLight()]
-    ], i: 0 };
-    tr.setInteriorLights(0.8);
+    // the cinematic seats the squad, plays the briefing (or the short version), and calls greenLight() on the hit
+    G.world.cine.playBriefing({ short: G.settings.briefing === 'short' });
   }
   /** GREEN LIGHT: the biggest hit, control passes to the players. */
   greenLight() {
     const tr = G.world.transport, a = G.audio;
-    this.seq = null;
     tr.setRamp(1); tr.setDoor(1); tr.setJumpLight('green'); tr.setDrift(true); tr.setInteriorLights(0.5);
     a.loop('ramp', { gain: 0 });
     a.sfx('greenLight'); a.say('ramp_mercer_03', { now: true }); a.cue('greenLight');
@@ -149,16 +129,6 @@ export class PhaseMachine {
     if (p && p.state !== 'ramp') p.setState('ramp');
     this.go('RAMP');
     G.bus.emit('greenLight');
-  }
-  stepSequence(dt) {
-    const s = this.seq;
-    if (!s) return;
-    s.t += dt;
-    const tr = G.world.transport;
-    tr.setDoor(clamp(s.t / 4, 0, 1));
-    tr.setRamp(clamp((s.t - 1) / 6, 0, 1));
-    while (s.i < s.steps.length && s.t >= s.steps[s.i][0]) { const fn = s.steps[s.i][1]; s.i++; fn(); if (!this.seq) return; }
-    if (G.input.pressed('skip') && s.t > 0.5 && s.t < 11) this.greenLight();
   }
 
   // ---------------------------------------------------------------- checkpoints
@@ -248,7 +218,6 @@ export class PhaseMachine {
       t.left -= real;
       if (t.left <= 0) { this.timers.splice(i, 1); t.fn(); }
     }
-    this.stepSequence(real);
     if (G.phase !== 'MENU') G.events.step(dt);
   }
 }

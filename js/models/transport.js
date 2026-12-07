@@ -236,6 +236,7 @@ export function buildTransport() {
   }
   // red tactical lighting: emissive strips, 4 point lights, dust beams
   const redLights = [];
+  let beamMat = null;
   {
     const gs = [];
     for (const x of [-1.9, 1.9]) gs.push(box(0.06, 0.03, 18, [x, 3.92, 0]));
@@ -246,7 +247,7 @@ export function buildTransport() {
       bay.add(l); redLights.push(l);
     }
     const beamTex = makeDustBeam();
-    const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, color: new THREE.Color(0.9, 0.12, 0.06), transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    beamMat = new THREE.MeshBasicMaterial({ map: beamTex, color: new THREE.Color(0.9, 0.12, 0.06), transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     for (const z of [-7, -2, 3]) {
       const cone = new THREE.Mesh(new THREE.ConeGeometry(1.1, 3.5, 20, 1, true), beamMat);
       cone.position.set(0, 1.95, z);
@@ -329,7 +330,7 @@ export function buildTransport() {
   const hold = buildHold(bay, ramp, door, mats.redStrip);
 
   // ---------------- State and API
-  const state = { ramp: 0, door: 0, jump: 'off', t: 0, lightning: 0, drift: 0, drifting: false };
+  const state = { ramp: 0, door: 0, jump: 'off', t: 0, lightning: 0, drift: 0, drifting: false, lightK: 1, work: false };
   const transport = {
     group, bay, mats, seatSpots, lockers, table, holo, markers, ramp, door, redLights, navs, fans, straps, state, jumpLights: jump.lights,
     readyPos: new THREE.Vector3(T.READY_MARKER[0], 0, T.READY_MARKER[2]),
@@ -358,7 +359,20 @@ export function buildTransport() {
     /** Start or reset the slow pull-ahead that begins at the green light. */
     setDrift(on) { state.drifting = on; if (!on) state.drift = 0; },
     driftVelocity(out) { return out.set(0, 0, state.drifting ? -T.DRIFT_SPEED : 0); },
-    setInteriorLights(k) { for (const l of redLights) l.intensity = 7 * k; mats.redStrip.color.setRGB(1.6 * k, 0.05 * k, 0.03 * k); hold.setLight(k); },
+    setInteriorLights(k) {
+      state.lightK = k;
+      for (const l of redLights) l.intensity = 7 * k;
+      if (state.work) mats.redStrip.color.setRGB(1.6 * k, 1.45 * k, 1.3 * k); else mats.redStrip.color.setRGB(1.6 * k, 0.05 * k, 0.03 * k);
+      hold.setLight(k);
+    },
+    /** White work lights instead of the red (the Locker's kit check): only colours change, so no shader rebuilds. */
+    setWorkLight(on) {
+      state.work = on;
+      for (const l of redLights) l.color.set(on ? 0xFFE6D0 : 0xFF2A18);
+      beamMat.color.setRGB(on ? 0.5 : 0.9, on ? 0.46 : 0.12, on ? 0.42 : 0.06);
+      hold.setTint(on ? '#FFE0C8' : '#FF2A18');
+      this.setInteriorLights(state.lightK ?? 1);
+    },
     worldPos(local, out) { return out.copy(local).applyMatrix4(group.matrixWorld); },
     toLocal(world, out) { return out.copy(world).applyMatrix4(_inv.copy(group.matrixWorld).invert()); },
     update(dt) {

@@ -1,0 +1,92 @@
+// The comms wheel: hold Z, press one of the eight keys round K to choose a call, release Z to send it to the squad.
+// While the wheel is open those keys (and the look keys among them) do nothing else. In touch mode the COMMS button
+// opens the wheel and each call is a button. Sent calls play the squad voice line, show for everyone and go out as a
+// 'comms' event (the network layer forwards it to the other players).
+import { G } from '../state.js';
+import { COMMS } from '../config.js';
+import { COMMS_LINES } from '../audio.js';
+import { el } from '../utils.js';
+import { codeGlyph } from '../input.js';
+
+// the 3 x 3 block round K, row by row; K itself is the centre
+const GRID = ['KeyU', 'KeyI', 'KeyO', 'KeyJ', 'KeyK', 'KeyL', 'KeyM', 'Comma', 'Period'];
+const SUPPRESS = new Set(GRID);
+const ACTIVE = new Set(['lobby', 'ramp', 'freefall', 'tow', 'roof', 'peek', 'override', 'interior', 'pilot']);
+
+export class CommsWheel {
+  constructor(parent) {
+    this.root = el('div', 'comms hidden');
+    parent.appendChild(this.root);
+    this.open = false; this.choice = null; this.touch = false;
+    this.cells = new Map();
+    const grid = el('div', 'cw-grid');
+    for (const code of GRID) {
+      const def = COMMS.find((c) => c.code === code);
+      const cell = el('div', 'cw-cell' + (def ? '' : ' centre'));
+      if (def) {
+        cell.innerHTML = '<span class="key">' + codeGlyph(code) + '</span><b></b>';
+        cell.querySelector('b').textContent = def.text;
+        cell.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.choice = def; this.highlight(); this.send(); this.close(); });
+        this.cells.set(def.id, cell);
+      } else cell.innerHTML = '<span class="label">COMMS</span>';
+      grid.appendChild(cell);
+    }
+    this.hint = el('div', 'cw-hint');
+    this.root.append(grid, this.hint);
+    this.root.addEventListener('pointerdown', (e) => { if (e.target === this.root) this.close(); });
+    G.bus.on('phase:enter', () => this.close());
+  }
+
+  canOpen() {
+    const p = G.local;
+    return !!p && !G.paused && !G.cinematic && ACTIVE.has(p.state) && !(G.menus && G.menus.isOpen()) && !G.mission.outPlayers.has(p.id);
+  }
+
+  /** Per fixed step: open while the comms key is held, pick with the keys round K, send on release. */
+  step() {
+    const inp = G.input;
+    if (!this.open) {
+      if (inp.pressed('comms') && this.canOpen()) this.show(inp.mode === 'touch');
+      return;
+    }
+    if (!this.canOpen()) { this.close(); return; }
+    for (const def of COMMS) if (inp.rawPressed(def.code)) { this.choice = def; this.highlight(); G.audio.sfx('uiMove'); }
+    if (!this.touch && !inp.held('comms')) { if (this.choice) this.send(); this.close(); }
+    else if (this.touch && inp.pressed('comms')) this.close();
+  }
+
+  show(touch) {
+    this.open = true; this.touch = touch; this.choice = null;
+    this.highlight();
+    this.hint.innerHTML = touch ? 'Tap a call' : 'Press a key, release <span class="key">' + G.input.keyLabel('comms') + '</span> to send';
+    this.root.classList.remove('hidden');
+    this.root.classList.toggle('touch', touch);
+    G.input.suppressCodes = SUPPRESS;
+    G.input.suppressLook = true;
+  }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.root.classList.add('hidden');
+    if (G.input.suppressCodes === SUPPRESS) G.input.suppressCodes = null;
+    G.input.suppressLook = false;
+  }
+  highlight() { for (const [id, c] of this.cells) c.classList.toggle('sel', !!this.choice && this.choice.id === id); }
+
+  send() {
+    const def = this.choice, p = G.local;
+    if (!def || !p) return;
+    G.bus.emit('comms', { id: def.id, by: p.id, name: p.name, local: true });
+  }
+}
+
+/** Every call, local or from the network: the voice line and a line on everyone's screen. */
+export function wireComms() {
+  G.bus.on('comms', (d) => {
+    const def = COMMS.find((c) => c.id === d.id);
+    if (!def) return;
+    const line = COMMS_LINES[def.id];
+    if (line && G.audio) G.audio.say(line, { radio: !d.local });
+    if (G.hud) G.hud.toast((d.name || 'SQUAD').toUpperCase() + ': ' + def.text.toUpperCase(), '#56D8FF', 2.4);
+  });
+}

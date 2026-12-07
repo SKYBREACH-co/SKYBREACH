@@ -139,7 +139,56 @@ function subtreeHas(b, names) { if (names.has(b.name)) return true; for (const c
  * Put the soldier's body on a character's rig. joints: the rig's joints (in bind pose), scaleRoot: their parent.
  * Returns { root, update(), cut(joint), setVisible(on) } or null.
  */
-export function attachSoldier(kind, joints, scaleRoot, jointOrder) {
+// ---------------------------------------------------------------- camo variants (the Locker's camo picks)
+// The operator atlas's uniform tiles (tops, bottoms, helmet) are repainted in the variant's three colours as blotches,
+// keeping the cloth's shading and stitching from the original. Built on first use, then cached.
+const CAMO_TILES = [[0, 0, 1024, 1024], [1024, 0, 512, 512], [1024, 512, 512, 512]];   // in the 2048 x 1024 atlas
+const camoCache = {};
+function camoMaterial(id, colours) {
+  if (camoCache[id]) return camoCache[id];
+  const base = SOLDIER.mats.operator, img = base.map && base.map.image;
+  if (!img || !colours) return base;
+  const W = img.width, H = img.height, k = W / 2048;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0);
+  const cols = colours.map((h) => { const c = new THREE.Color(h); return [c.r * 255, c.g * 255, c.b * 255]; });
+  // value noise from a small random grid: two octaves make irregular blotches
+  const N = 64, grid = new Float32Array(N * N);
+  let seed = 0; for (const ch of id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  for (let i = 0; i < grid.length; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; grid[i] = seed / 4294967296; }
+  const vn = (u, v) => {
+    const x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = grid[((y0 & 63) * N) + (x0 & 63)], b = grid[((y0 & 63) * N) + ((x0 + 1) & 63)];
+    const c = grid[(((y0 + 1) & 63) * N) + (x0 & 63)], d = grid[(((y0 + 1) & 63) * N) + ((x0 + 1) & 63)];
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  };
+  for (const [tx, ty, tw, th] of CAMO_TILES) {
+    const x0 = Math.round(tx * k), y0 = Math.round(ty * k), w = Math.round(tw * k), h = Math.round(th * k);
+    const im = g.getImageData(x0, y0, w, h), d = im.data;
+    const scale = 9 / (1024 * k);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const l = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+      const u = (x0 + x) * scale, v = (y0 + y) * scale;
+      const n = vn(u, v) * 0.65 + vn(u * 2.4 + 17, v * 2.4 + 5) * 0.35;
+      const c = cols[n < 0.43 ? 0 : n < 0.6 ? 1 : 2];
+      const detail = Math.min(1.9, 0.6 + l * 5.5);
+      d[i] = Math.min(255, c[0] * detail); d[i + 1] = Math.min(255, c[1] * detail); d[i + 2] = Math.min(255, c[2] * detail);
+    }
+    g.putImageData(im, x0, y0);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const m = base.clone();
+  m.map = tex;
+  camoCache[id] = m;
+  return m;
+}
+
+/** opts.camo: { id, colours } for an operator's camo variant ('night' is the original atlas). */
+export function attachSoldier(kind, joints, scaleRoot, jointOrder, opts = {}) {
   const S = SOLDIER, look = LOOKS[kind];
   if (!S || !look) return null;
   // rig bind positions in the scale-root's space
@@ -155,7 +204,7 @@ export function attachSoldier(kind, joints, scaleRoot, jointOrder) {
   holder.rotation.y = Math.PI; holder.scale.setScalar(K);
   holder.add(inst);
   scaleRoot.add(holder);
-  const mat = S.mats[look.atlas];
+  const mat = kind === 'operator' && opts.camo && opts.camo.id !== 'night' ? camoMaterial(opts.camo.id, opts.camo.colours) : S.mats[look.atlas];
   inst.traverse((o) => {
     if (!o.isSkinnedMesh) return;
     o.material = mat;

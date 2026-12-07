@@ -11,6 +11,7 @@ import { fuselage } from '../models/airliner.js';
 import { buildTablet } from '../models/weapons.js';
 import { makeGlow } from '../textures.js';
 import { clamp, damp, dampAngle, lerp, smoothstep, DEG } from '../utils.js';
+const GOOD = [0.45, 1.0, 0.3], BAD = [1.0, 0.7, 0.28], CB_GOOD = [0.24, 0.62, 1.0], CB_BAD = [1.0, 0.55, 0.1];   // grapple arc colours
 
 const GR = CONFIG.grapple, FF = CONFIG.freefall, RF = CONFIG.roof, T = CONFIG.transport, AL = CONFIG.airliner, CAM = CONFIG.camera;
 const SC = CONFIG.scoring, P = CONFIG.physics;
@@ -142,14 +143,16 @@ function aimAndFire(p, dt, allowFire) {
   if (ads) {
     const r = predictHookArc(_start, p.body.vel, _aim, al, F.arcPts, 40);
     const pos = F.arc.geometry.attributes.position.array, col = F.arc.geometry.attributes.color.array;
-    const good = r.hit && r.hit.grip && (r.rangeIdx < 0);
+    const good = r.hit && r.hit.grip && (r.rangeIdx < 0), cbm = !!G.settings.colourBlind;
     for (let i = 0; i < 40; i++) {
       const pt = F.arcPts[Math.min(i, r.count - 1)];
       pos[i * 3] = pt.x; pos[i * 3 + 1] = pt.y; pos[i * 3 + 2] = pt.z;
       const dim = (r.rangeIdx >= 0 && i >= r.rangeIdx) || i >= r.count ? 0.15 : 1;
-      if (good) { col[i * 3] = 0.45 * dim; col[i * 3 + 1] = 1.0 * dim; col[i * 3 + 2] = 0.3 * dim; }
-      else { col[i * 3] = 1.0 * dim; col[i * 3 + 1] = 0.7 * dim; col[i * 3 + 2] = 0.28 * dim; }
+      const c = good ? (cbm ? CB_GOOD : GOOD) : (cbm ? CB_BAD : BAD);
+      col[i * 3] = c[0] * dim; col[i * 3 + 1] = c[1] * dim; col[i * 3 + 2] = c[2] * dim;
     }
+    // colour-blind-friendly markers: blue for a good anchor instead of green
+    if (F.cbm !== cbm) { F.cbm = cbm; for (const s of F.anchors) s.material.color.set(cbm ? '#3DB2FF' : '#38FF8A'); F.target.material.color.set(cbm ? '#7FD0FF' : '#B6FF3A'); }
     F.arc.geometry.attributes.position.needsUpdate = true; F.arc.geometry.attributes.color.needsUpdate = true;
     F.arc.visible = true;
     // anchor points within range glow

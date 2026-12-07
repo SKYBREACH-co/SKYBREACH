@@ -78,6 +78,8 @@ export class PhaseMachine {
     if (!DIFFICULTY[G.difficulty]) G.difficulty = 'operator';
     G.daily = !!(opts.daily ?? G.settings.daily);
     if (opts.weather && WEATHER[opts.weather]) G.weather = opts.weather;
+    const env = G.world.env;
+    if (env && env.state.weather !== G.weather) env.setWeather(G.weather);
     this.seedMission(opts.seed);
     this.resetMission();
     const p = this.ensureLocal();
@@ -85,6 +87,22 @@ export class PhaseMachine {
     this.go('LOBBY');
     p.setState('lobby');
     G.bus.emit('mission:setup', { seed: G.seed, difficulty: G.difficulty, weather: G.weather });
+  }
+  /** Wind the mission down for the title screen: cutscenes, sounds and the cabin stop, the operator leaves the bay. */
+  quitToTitle() {
+    G.paused = false;
+    this.resetMission();
+    G.cinematic = false;
+    const a = G.audio;
+    if (a) { a.stopVoices(); a.stopAllLoops(); a.setSpace('outside'); }
+    if (G.render) { G.render.setLetterbox(false); G.render.setNVG(false); G.render.lens.damage.value = 0; G.render.lens.pulse.value = 0; }
+    if (G.local) G.local.setState('menu');
+    if (G.combat) G.combat.setEnabled(false);
+    G.mode = 'solo';
+    this.go('MENU');
+    G.rig.setMode('orbit', { space: null });
+    G.rig.target.set(0, 0, 0);
+    if (a) a.musicMode('menu');
   }
   ensureLocal() {
     if (!G.local) {

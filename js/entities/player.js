@@ -30,10 +30,11 @@ export class LocalPlayer {
     this.id = opts.id || G.localId;
     this.local = true;
     this.slot = opts.slot || 0;
-    this.name = (opts.name || G.settings.name || 'Viper').slice(0, 16);
+    this.name = (opts.name || G.settings.name || 'Operator').slice(0, 16);
     this.role = opts.role || G.settings.role || 'breacher';
     this.stripe = opts.stripe || (this.slot === 0 ? cosmeticColour('stripe', CONFIG.hud.STRIPES[0]) : CONFIG.hud.STRIPES[this.slot % 4]);
-    this.c = buildCharacter('operator', { seed: 7 + this.slot * 31, stripe: this.stripe, camo: opts.camo || (G.save.cosmetic && G.save.cosmetic.camo) });
+    this.camo = opts.camo || (G.save.cosmetic && G.save.cosmetic.camo) || 'night';
+    this.c = buildCharacter('operator', { seed: 7 + this.slot * 31, stripe: this.stripe, camo: this.camo });
     this.a = new Animator(this.c, { seed: 7 + this.slot * 31 });
     this.c.animator = this.a;
     this.launcher = buildGrappleLauncher({ heads: GR.HEADS });
@@ -57,6 +58,26 @@ export class LocalPlayer {
   }
 
   get roleDef() { return ROLES[this.role] || ROLES.breacher; }
+
+  /** After the Locker: callsign, role, line colour, and a new body if the helmet stripe or camo changed (lobby only). */
+  applyLook() {
+    this.name = (G.settings.name || 'Operator').slice(0, 16);
+    this.role = G.settings.role || 'breacher';
+    this.lineMesh.setColour(cosmeticColour('line', '#FF7A1A'));
+    const stripe = this.slot === 0 ? cosmeticColour('stripe', CONFIG.hud.STRIPES[0]) : this.stripe;
+    const camo = (G.save.cosmetic && G.save.cosmetic.camo) || 'night';
+    if (stripe === this.stripe && camo === (this.camo || 'night')) return;
+    const old = this.c, parent = old.root.parent;
+    const c = buildCharacter('operator', { seed: 7 + this.slot * 31, stripe, camo });
+    c.root.name = 'localPlayer';
+    c.root.position.copy(old.root.position); c.root.quaternion.copy(old.root.quaternion); c.root.visible = old.root.visible;
+    if (parent) { parent.remove(old.root); parent.add(c.root); }
+    old.dispose();
+    this.c = c; this.stripe = stripe; this.camo = camo;
+    this.a = new Animator(c, { seed: 7 + this.slot * 31 });
+    c.animator = this.a;
+    if (this.handler && this.handler.enter && this.state === 'lobby') { const pos = this.walker.pos.clone(), yaw = this.walker.yaw; this.setState('lobby'); this.walker.pos.copy(pos); this.walker.yaw = yaw; }
+  }
   get diff() { return DIFFICULTY[G.difficulty] || DIFFICULTY.operator; }
   get assist() { return this.diff.towAssist && G.settings.towAssist !== false; }
   get crawlAssist() { return this.diff.crawlAssist && G.settings.towAssist !== false; }

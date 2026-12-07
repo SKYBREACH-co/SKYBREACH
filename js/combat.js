@@ -690,6 +690,7 @@ export class Combat {
     const info = p.ui.info;
     info.combat = {
       weapon: g ? g.def.name : '', mag: g ? g.mag : 0, magSize: g ? g.def.mag : 0, spares: g ? g.spares.length : 0,
+      reserve: g ? g.spares.reduce((a, b) => a + b, 0) : 0,
       flash: this.flashbangs, medkits: this.medkits, spread: g ? this.spread(p, g) : 0, ads: this.vm.ads,
       reloading: this.action && this.action.type === 'reload', magInfo: this.magInfo, hit: this.lastHit, nvg: !!this.nvg,
       cooking: this.cook ? this.cook.t / W.FLASH_FUSE : 0

@@ -308,6 +308,7 @@ export function buildHold(bay, ramp, door, redStripMat) {
     mats, seatRows,
     /** The interior light level (1 = the lobby): scales the bounce with the lamps. */
     setLight(k) { for (const [m, e] of BOUNCE) m.emissiveIntensity = e * k; },
+    setTint(c) { for (const [m] of BOUNCE) m.emissive.set(c); },
     /** Re-aim the actuators for the ramp's current angle (radians about X, at the hinge z = 10). */
     update(rampAngle) {
       const c = Math.cos(rampAngle), s = Math.sin(rampAngle);

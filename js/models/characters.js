@@ -310,7 +310,8 @@ export function buildCharacter(kind = 'operator', opts = {}) {
   for (const n in segments) segments[n].userData.seg = true;
   let skin = null;
   if (hasLook(kind) && !opts.plain) {
-    skin = attachSoldier(kind, joints, scaleRoot, JOINTS);
+    const cm = spec.camoId && UNLOCKS.camo.find((c) => c.id === spec.camoId);
+    skin = attachSoldier(kind, joints, scaleRoot, JOINTS, { camo: kind === 'operator' && cm ? { id: cm.id, colours: cm.colours } : null });
     if (skin) {
       for (const n in segments) segments[n].visible = false;
       if (jawMesh) jawMesh.visible = false;

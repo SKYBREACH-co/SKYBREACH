@@ -1,11 +1,19 @@
 // The in-game HUD: a DOM overlay that shows only what each phase needs. Exterior: wrist altimeter, target box (range,
 // closure, height above the roof), anchor heads, line tension gauge, hazard and line warnings, gust icon, tether and
-// hatch distance, the override dial, catch banners and the out screen. Interior elements join from the cabin milestone.
+// hatch distance, the override dial, catch banners and the out screen. Interior: compass strip and zone name, the alert
+// eye and Alarm clock, objective, team panel, ammo and kit, hull integrity and civilian hits, the hip-fire dot and spread
+// ring, detection chevrons, hit markers and kill popups. Tab (held) shows the scoreboard and objectives.
+// Sizes follow the HUD layout table on the 1180 x 820 reference screen, scaled by --s.
+import * as THREE from 'three';
 import { G } from '../state.js';
-import { CONFIG, ROLES } from '../config.js';
+import { CONFIG, ROLES, ZONES, DIFFICULTY } from '../config.js';
 import { el, clamp, formatTime } from '../utils.js';
 
-const H = CONFIG.hud, GR = CONFIG.grapple, A = CONFIG.airliner;
+const GR = CONFIG.grapple, A = CONFIG.airliner;
+// HUD colours go through the CSS variables, so colour-blind mode (body.cb) swaps red and green for orange and blue
+const H = Object.assign({}, CONFIG.hud, { RED: 'var(--red)', GREEN: 'var(--green)', CYAN: 'var(--cyan)', AMBER: 'var(--amber)' });
+const CV = { '#FF4D4D': H.RED, '#7CFF7A': H.GREEN, '#56D8FF': H.CYAN, '#FFB547': H.AMBER, '#FF3B3B': H.RED };
+const cv = (c) => CV[String(c).toUpperCase()] || c;
 const M_TO_FT = 3.28084;
 
 const OUT_TEXT = {
@@ -38,7 +46,10 @@ export class HUD {
     this.build();
     G.bus.on('phase:enter', () => this.onPhase());
     G.bus.on('player:ingested', (d) => { this.lastEngine = d.engine + 1; });
-    G.bus.on('civilian:hit', (d) => { if (G.local && d.by === G.local.id) this.banner('CIVILIAN HIT', '−500', H.RED); });
+    const mine = (d) => G.local && d && d.by === G.local.id;
+    G.bus.on('civilian:hit', (d) => { if (mine(d)) this.popup('CIVILIAN HIT', H.RED); });
+    G.bus.on('hijacker:down', (d) => { if (mine(d)) this.popup(d.headshot ? 'HEADSHOT' : 'NEUTRALISED', d.headshot ? H.AMBER : '#FFFFFF'); });
+    G.bus.on('hijacker:arrested', (d) => { if (mine(d)) this.popup('ARRESTED', H.CYAN); });
   }
 
   build() {
@@ -126,12 +137,13 @@ export class HUD {
 
     // interior: crosshair, hit marker, ammo and kit, health, downed
     this.cross = mk('h-cross');
-    this.cross.innerHTML = '<i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b></b>';
-    this.crossBars = [...this.cross.querySelectorAll('i')];
+    this.cross.innerHTML = '<b></b>';
     this.hitm = mk('h-hitm');
     this.hitm.innerHTML = '<svg viewBox="0 0 40 40"><line x1="6" y1="6" x2="15" y2="15"/><line x1="34" y1="6" x2="25" y2="15"/><line x1="6" y1="34" x2="15" y2="25"/><line x1="34" y1="34" x2="25" y2="25"/></svg>';
     this.ammo = mk('h-ammo');
     this.ammo.innerHTML = '<div class="h-am-w"></div><div class="h-am-n"><b></b><span></span></div><div class="h-am-m"></div><div class="h-am-k"></div>';
+    this.cross.insertAdjacentHTML('beforeend', '<s class="ring"></s>');
+    this.crossRing = this.cross.querySelector('.ring');
     this.amW = this.ammo.querySelector('.h-am-w'); this.amN = this.ammo.querySelector('.h-am-n b'); this.amS = this.ammo.querySelector('.h-am-n span');
     this.amM = this.ammo.querySelector('.h-am-m'); this.amK = this.ammo.querySelector('.h-am-k');
     this.ihealth = mk('h-ihealth');
@@ -185,13 +197,67 @@ export class HUD {
     this.out = mk('h-out');
     this.outT = el('div', 'h-out-t stencil'); this.outR = el('div', 'h-out-r'); this.outS = el('div', 'h-out-s');
     this.out.append(this.outT, this.outR, this.outS);
+
+    // interior: compass strip (120 degrees across 420 px) with the zone name under it, the Alarm clock under that
+    this.compass = mk('h-compass');
+    let tape = '';
+    for (let d = -180; d <= 540; d += 5) {
+      const x = (d + 180) * PXD, hd = ((d % 360) + 360) % 360, big = hd % 15 === 0;
+      tape += `<line x1="${x}" y1="${big ? 17 : 21}" x2="${x}" y2="27" class="${big ? 'tk big' : 'tk'}"/>`;
+      if (hd % 45 === 0) tape += `<text x="${x}" y="13" class="${hd % 90 ? 'ic' : 'card'}">${CARD[hd / 45]}</text>`;
+      else if (big) tape += `<text x="${x}" y="12" class="num">${String(hd).padStart(3, '0')}</text>`;
+    }
+    this.compass.innerHTML = `<div class="h-cp-win"><svg class="h-cp-tape" viewBox="0 0 ${720 * PXD + 2} 28" style="width:calc(${720 * PXD + 2}px * var(--s))">${tape}</svg></div><i class="h-cp-caret"></i><b class="h-cp-hd"></b>`;
+    this.cpTape = this.compass.querySelector('.h-cp-tape'); this.cpHd = this.compass.querySelector('.h-cp-hd');
+    this.zoneEl = mk('h-zone');
+    this.alarm = mk('h-alarm');
+    // objective (top left), hull integrity and civilian hits (bottom right, over the ammo)
+    this.obj = mk('h-obj');
+    this.obj.innerHTML = '<div class="label">OBJECTIVE</div><div class="h-obj-t"></div><div class="h-obj-s"></div>';
+    this.objT = this.obj.querySelector('.h-obj-t'); this.objS = this.obj.querySelector('.h-obj-s');
+    this.hull = mk('h-hull');
+    this.hull.innerHTML = '<div class="h-hull-l"><span class="label">HULL INTEGRITY</span><b></b></div><div class="h-bar"><i></i></div><div class="h-civ"></div>';
+    this.hullN = this.hull.querySelector('b'); this.hullFill = this.hull.querySelector('i'); this.civ = this.hull.querySelector('.h-civ');
+    // detection chevrons round the crosshair, pointing at whoever is spotting you
+    this.chev = mk('h-chev');
+    this.chevs = [];
+    for (let i = 0; i < 6; i++) {
+      const c = el('div', 'h-ch');
+      c.innerHTML = '<svg viewBox="0 0 24 24"><path d="M2 20 L12 4 L22 20 L12 14 Z"/></svg>';
+      this.chev.appendChild(c);
+      this.chevs.push({ node: c, path: c.querySelector('path'), on: false });
+    }
+    show(this.chev, true);
+    // kill popups under the crosshair
+    this.pop = mk('h-pop');
+    this.popT = 0;
+    // scoreboard (Tab held)
+    this.board = mk('h-board panel');
+    // tagged hijackers (window peeks, marks, intel, the drone): a diamond over each one, seen through the cabin
+    this.tagBox = mk('h-tags');
+    show(this.tagBox, true);
+    this.tagEls = [];
+    for (let i = 0; i < 10; i++) {
+      const t = el('div', 'h-tag');
+      t.innerHTML = '<i></i><span></span>';
+      this.tagBox.appendChild(t);
+      this.tagEls.push({ node: t, label: t.querySelector('span'), on: false, txt: '' });
+    }
   }
 
   onPhase() { /* every element decides its own visibility from the phase each frame */ }
 
   // ---------------------------------------------------------------- public
+  /** HEADSHOT, NEUTRALISED, ARRESTED or CIVILIAN HIT under the crosshair for 0.8 s. */
+  popup(text, colour) {
+    setText(this.pop, text);
+    this.pop.style.color = cv(colour);
+    this.pop.classList.remove('go'); void this.pop.offsetWidth; this.pop.classList.add('go');
+    this.popT = 0.8;
+  }
   toast(text, colour = H.AMBER, time = 2.2) {
     const t = el('div', 'h-toast', text);
+    colour = cv(colour);
     t.style.color = colour; t.style.borderColor = colour;
     this.toastBox.prepend(t);
     const item = { node: t, left: time };
@@ -200,7 +266,7 @@ export class HUD {
   }
   banner(title, sub, colour = H.AMBER) {
     setText(this.bannerTitle, title); setText(this.bannerSub, sub || '');
-    this.bannerTitle.style.color = colour;
+    this.bannerTitle.style.color = cv(colour);
     this.bannerEl.classList.remove('pop'); void this.bannerEl.offsetWidth; this.bannerEl.classList.add('pop');
     show(this.bannerEl, true);
     this.bannerT = 2.4;
@@ -223,6 +289,8 @@ export class HUD {
       if (t.left <= 0) { t.node.remove(); this.toasts.splice(i, 1); }
     }
     if (this.bannerT > 0) { this.bannerT -= realDt; if (this.bannerT <= 0) { show(this.bannerEl, false); this.bannerEl.classList.remove('pop'); } }
+    if (this.popT > 0) this.popT -= realDt;
+    show(this.pop, this.popT > 0);
 
     const p = G.local;
     const ph = G.phase;
@@ -259,7 +327,7 @@ export class HUD {
       const j = G.world.transport.state.jump;
       setHTML(this.jump, '<span class="label">JUMP LIGHT</span> <b class="jl ' + j + '">' + (j === 'off' ? 'STANDBY' : j.toUpperCase()) + '</b>');
     }
-    show(this.team, bay);
+    show(this.team, bay || st === 'interior' || st === 'pilot');
     if (bay) {
       let html = '';
       for (const q of G.players.values()) {
@@ -342,6 +410,8 @@ export class HUD {
     // interior combat, then the mission layer
     this.updateCombat(p, info, st, realDt);
     this.updateMission(p, info, st);
+    this.updateInterior(p, info, st, realDt);
+    this.updateBoard(p, st);
 
     // out
     const isOut = st === 'out' || st === 'kia';
@@ -366,24 +436,19 @@ HUD.prototype.updateCombat = function (p, info, st, realDt) {
   const cb = st === 'interior' ? info.combat : null;
   const dn = info.downed;
   const armed = !!cb && !dn;
-  // crosshair: four bars that open with the spread, hidden while aiming down sights or running
+  // crosshair: a 4 px dot from the hip with a ring whose radius is the spread (degrees x pixels per degree);
+  // aiming down sights hands over to the weapon's own sight reticle
   const cam = G.render.camera, h = G.render.height || window.innerHeight;
   const showCross = armed && cb.ads < 0.6 && !(p.cc && p.cc.running);
   show(this.cross, showCross);
   if (showCross) {
-    const gap = Math.max(4, Math.tan(cb.spread * Math.PI / 180) / Math.tan(cam.fov * Math.PI / 360) * h / 2);
-    const g = gap.toFixed(1) + 'px';
-    if (this.cross._g !== g) {
-      this.cross._g = g;
-      this.crossBars[0].style.transform = 'translate(-50%, calc(-100% - ' + g + '))';
-      this.crossBars[1].style.transform = 'translate(-50%, ' + g + ')';
-      this.crossBars[2].style.transform = 'translate(calc(-100% - ' + g + '), -50%)';
-      this.crossBars[3].style.transform = 'translate(' + g + ', -50%)';
-    }
+    const r = Math.max(6, cb.spread * h / cam.fov);
+    const g = (r * 2).toFixed(1) + 'px';
+    if (this.cross._g !== g) { this.cross._g = g; this.crossRing.style.width = g; this.crossRing.style.height = g; }
     this.cross.classList.toggle('dim', !!cb.reloading);
   }
-  // hit marker: white on a hit, red on a kill, 0.3 s
-  const hm = armed && cb.hit && G.realTime - cb.hit.t < 0.3;
+  // hit marker: a 14 px X for 0.15 s, white on a hit, red on a kill
+  const hm = armed && cb.hit && G.realTime - cb.hit.t < 0.15;
   show(this.hitm, !!hm);
   if (hm) { this.hitm.classList.toggle('kill', !!cb.hit.kill); this.hitm.classList.toggle('head', !!cb.hit.head); }
   // ammo and kit (Tier One hides the count: use mag checks)
@@ -392,12 +457,12 @@ HUD.prototype.updateCombat = function (p, info, st, realDt) {
     const showCount = p.diff ? p.diff.ammoHud : true;
     setText(this.amW, cb.weapon + (cb.nvg ? '  ·  NVG' : ''));
     setText(this.amN, showCount ? String(cb.mag) : '—');
-    setText(this.amS, showCount ? '/ ' + cb.magSize : '');
+    setText(this.amS, showCount ? '/ ' + cb.reserve : cb.spares + ' MAGS');
     this.amN.classList.toggle('low', showCount && cb.mag <= cb.magSize * 0.2);
-    let pips = '';
-    for (let i = 0; i < cb.spares; i++) pips += '<i></i>';
-    setHTML(this.amM, pips + (cb.reloading ? '<em>RELOADING</em>' : ''));
-    setHTML(this.amK, '<span>FLASH <b>' + cb.flash + '</b></span><span>MED <b>' + cb.medkits + '</b></span>');
+    setHTML(this.amM, cb.reloading ? '<em>RELOADING</em>' : '');
+    let kit = '';
+    for (let i = 0; i < cb.flash; i++) kit += FLASH_ICON;
+    setHTML(this.amK, kit + '<span>MED <b>' + cb.medkits + '</b></span>');
   }
   show(this.magChk, armed && !!cb.magInfo);
   if (armed && cb.magInfo) setText(this.magChk, 'MAGAZINE: ' + cb.magInfo.text + '  ·  ' + cb.magInfo.spares + ' SPARE');
@@ -436,8 +501,7 @@ HUD.prototype.updateMission = function (p, info, st) {
     const k = alarm ? 1 : clamp(d.detect.k, 0, 1);
     this.eyeFill.setAttribute('y', (36 - 36 * k).toFixed(1));
     this.eye.className = 'hx on h-eye ' + d.detect.state;
-    setText(this.eyeL, alarm ? 'ALARM  ' + (m.alarmEndsAt != null ? formatTime(m.alarmEndsAt - G.time) : '') : d.detect.state === 'suspicious' ? 'SUSPICIOUS' : '');
-    this.eye.classList.toggle('late', alarm && m.alarmEndsAt != null && m.alarmEndsAt - G.time < 60);
+    setText(this.eyeL, '');
   }
   // radio squawks waiting for an answer
   const sq = inside && d ? d.squawks : null;
@@ -484,3 +548,195 @@ const ADI_K = 2.4;   // indicator units per degree of pitch
 const _att = {};
 
 function escapeHTML(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+// ---------------------------------------------------------------- interior layer
+const PXD = 3.5;                                   // compass pixels per degree (120 degrees across the 420 px strip)
+const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const COURSE = 292;                                // Aurora 917's heading, west-north-west for home
+const FLASH_ICON = '<svg class="fb" viewBox="0 0 12 20"><rect x="2" y="5" width="8" height="14" rx="2"/><rect x="4" y="1" width="4" height="4"/><path d="M8 3 H11"/></svg>';
+const ZONE_ORDER = ['crewRest', 'aftGalley', 'aftEconomy', 'midGalley', 'fwdEconomy', 'door2Galley', 'business', 'fwdGalley', 'cockpit'];
+const ZONE_NAME = Object.fromEntries(ZONES.map((z) => [z.id, z.name]));
+
+/** Hostiles still standing, by zone (Voss counted apart). */
+function hostilesByZone(out) {
+  out.clear();
+  for (const h of G.hijackers) {
+    if (!h.hostile || h.kind === 'voss' || !h.zone) continue;
+    out.set(h.zone, (out.get(h.zone) || 0) + 1);
+  }
+  return out;
+}
+const _byZone = new Map();
+
+/** The objective line for the local operator, from the mission state. [text, sub-line] */
+export function objectiveFor(p) {
+  const m = G.mission, d = G.director;
+  if (!p) return ['', ''];
+  if (m.result) return [m.result === 'complete' ? 'Mission complete' : 'Mission failed', ''];
+  const st = p.state;
+  if (st === 'lobby') return ['Stand on the yellow READY marker by the ramp', ''];
+  if (st === 'ramp' || st === 'briefing') return [G.mission.greenAt != null ? 'Run off the ramp' : 'Wait for the green light', ''];
+  if (st === 'freefall') return ['Catch Aurora 917 with the grapple', 'Close to 60 m and fire into the roof or the fin'];
+  if (st === 'tow') return ['Reel in to the roof', 'Keep the line tension out of the red'];
+  if (st === 'roof' || st === 'peek' || st === 'override') return ['Crawl to the crew rest hatch and override it', 'Peek through windows on the way to tag hijackers'];
+  if (st === 'rope') return ['Slide into the crew rest', ''];
+  const dv = d && d.dive;
+  if (dv && dv.active) return [st === 'pilot' ? 'Pull out of the dive and hold it level' : 'Get to the right-hand seat', 'Captain Hale is hurt: you have the aircraft'];
+  if (m.vossDown) return ['Captain Hale has control', ''];
+  if (m.doorCut) return ['Take Voss down before he hurts the captain', ''];
+  const by = hostilesByZone(_byZone);
+  const here = ZONE_ORDER.indexOf(p.zone || 'crewRest');
+  let next = null;
+  for (let i = Math.max(0, here); i < ZONE_ORDER.length && !next; i++) if (by.get(ZONE_ORDER[i])) next = ZONE_ORDER[i];
+  if (!next) for (let i = here - 1; i >= 0 && !next; i--) if (by.get(ZONE_ORDER[i])) next = ZONE_ORDER[i];
+  let left = 0; for (const n of by.values()) left += n;
+  if (next) {
+    const n = by.get(next);
+    return ['Clear ' + titleCase(ZONE_NAME[next] || next), n + (n === 1 ? ' hostile' : ' hostiles') + ' here · ' + left + ' aboard'];
+  }
+  return ['Cut through the cockpit door', 'Voss and the captain are on the flight deck'];
+}
+function titleCase(s) { return s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()); }
+
+HUD.prototype.updateInterior = function (p, info, st, realDt) {
+  const inside = st === 'interior' || st === 'pilot';
+  const m = G.mission;
+  // compass and zone
+  show(this.compass, inside);
+  show(this.zoneEl, inside && !!info.zone);
+  if (inside) {
+    const yaw = G.rig.yaw * 180 / Math.PI;
+    const hd = (((COURSE - yaw) % 360) + 360) % 360;
+    this.cpTape.style.transform = 'translateX(calc(' + (210 - (hd + 180) * PXD).toFixed(1) + 'px * var(--s)))';
+    setText(this.cpHd, String(Math.round(hd) % 360).padStart(3, '0'));
+    setText(this.zoneEl, info.zone || '');
+  }
+  // the Alarm clock
+  const alarmOn = inside && m.alert === 'alarm' && m.alarmEndsAt != null && !m.vossDown && !m.result;
+  show(this.alarm, alarmOn);
+  if (alarmOn) {
+    const left = m.alarmEndsAt - G.time;
+    setText(this.alarm, 'ALARM  ' + formatTime(Math.ceil(left)));
+    this.alarm.classList.toggle('late', left < 60);
+  }
+  // objective
+  show(this.obj, inside);
+  if (inside) {
+    const [t, sub] = objectiveFor(p);
+    setText(this.objT, t); setText(this.objS, sub);
+  }
+  // team panel: callsign, role icon, health, downed timer
+  if (inside) {
+    let html = '';
+    for (const q of G.players.values()) {
+      const role = ROLES[q.role] || ROLES.breacher;
+      const dn = q === p ? info.downed : q.downedLeft != null ? { left: q.downedLeft } : null;
+      const hp = clamp(q.health, 0, 100);
+      const col = dn ? H.RED : hp < CONFIG.player.LOW_HEALTH ? H.RED : H.CYAN;
+      const out = G.mission.outPlayers.has(q.id);
+      html += `<div class="h-tm in${dn ? ' dn' : ''}${out ? ' out' : ''}"><i style="background:${q.stripe}"></i><b>${escapeHTML(q.name)} <span>${role.icon} ${role.name}</span></b>` +
+        `<em class="${dn ? 'down' : ''}">${out ? 'OUT' : dn ? formatTime(Math.ceil(dn.left)) : Math.ceil(hp)}</em>` +
+        `<u><s style="width:${hp.toFixed(0)}%;background:${col}"></s></u></div>`;
+    }
+    setHTML(this.team, html);
+  }
+  // hull and civilian hits
+  show(this.hull, inside);
+  if (inside) {
+    const hull = clamp(m.hull, 0, 100);
+    setText(this.hullN, Math.round(hull) + '%');
+    this.hullFill.style.width = hull.toFixed(1) + '%';
+    this.hullFill.style.background = hull <= 30 ? H.RED : hull <= 60 ? H.AMBER : H.CYAN;
+    const diff = DIFFICULTY[G.difficulty] || DIFFICULTY.operator;
+    setText(this.civ, 'CIVILIAN HITS ' + m.civilianHits + ' / ' + diff.civiliansFail);
+    this.civ.classList.toggle('bad', m.civilianHits > 0);
+  }
+  // detection chevrons: whoever is filling their meter on you, by bearing
+  let n = 0;
+  if (inside && st === 'interior' && p.cc && !m.vossDown) {
+    const yaw = G.rig.yaw, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const list = _watchers; list.length = 0;
+    for (const h of G.hijackers) {
+      const b = h.brain;
+      if (!b || !h.hostile || b.lastSeenId !== G.localId || G.time - b.lastSeenT > 0.4 || b.meter < 0.03) continue;
+      list.push(h);
+    }
+    list.sort((a, b) => b.brain.meter - a.brain.meter);
+    for (const h of list) {
+      if (n >= this.chevs.length) break;
+      const dx = h.pos.x - p.cc.pos.x, dz = h.pos.z - p.cc.pos.z;
+      const ang = Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz);
+      const k = clamp(h.brain.meter, 0, 1);
+      const c = this.chevs[n++];
+      c.node.style.transform = 'rotate(' + (ang * 180 / Math.PI).toFixed(1) + 'deg) translateY(calc(-90px * var(--s)))';
+      c.path.style.fill = G.settings.colourBlind ? 'rgb(255,' + Math.round(255 - 115 * k) + ',' + Math.round(255 - 229 * k) + ')'
+        : 'rgb(255,' + Math.round(255 - 178 * k) + ',' + Math.round(255 - 178 * k) + ')';
+      c.node.style.opacity = (0.45 + 0.55 * k).toFixed(2);
+      if (!c.on) { c.on = true; c.node.style.display = 'block'; }
+    }
+  }
+  for (let i = n; i < this.chevs.length; i++) { const c = this.chevs[i]; if (c.on) { c.on = false; c.node.style.display = 'none'; } }
+  this.updateTags(p, st);
+};
+const _watchers = [];
+const _tv = new THREE.Vector3(), _tl = new THREE.Vector3();
+
+/** Diamonds over tagged hijackers, with the distance, through walls; only while the cabin is in play. */
+HUD.prototype.updateTags = function (p, st) {
+  let n = 0;
+  const cab = G.world.cabin, al = G.world.airliner;
+  const live = cab && cab.active && G.mission.tags.size && (st === 'interior' || st === 'roof' || st === 'peek' || st === 'override' || st === 'rope');
+  if (live) {
+    const cam = G.render.camera, w = G.render.width || window.innerWidth, h = G.render.height || window.innerHeight;
+    const me = st === 'interior' && p.cc ? p.cc.pos : null;
+    for (const hj of G.hijackers) {
+      if (n >= this.tagEls.length) break;
+      const tag = G.mission.tags.get(hj.id);
+      if (!tag || !hj.hostile) continue;
+      _tl.set(hj.pos.x, hj.pos.y + 2.05, hj.pos.z);
+      al.toWorld(_tl, _tv);
+      _tv.project(cam);
+      if (_tv.z > 1 || Math.abs(_tv.x) > 1.1 || Math.abs(_tv.y) > 1.1) continue;
+      const e = this.tagEls[n++];
+      e.node.style.transform = 'translate(' + ((_tv.x * 0.5 + 0.5) * w).toFixed(0) + 'px,' + ((0.5 - _tv.y * 0.5) * h).toFixed(0) + 'px)';
+      const txt = me ? Math.round(Math.hypot(hj.pos.x - me.x, hj.pos.z - me.z)) + ' m' : '';
+      if (e.txt !== txt) { e.txt = txt; e.label.textContent = txt; }
+      if (!e.on) { e.on = true; e.node.style.display = 'block'; }
+    }
+  }
+  for (let i = n; i < this.tagEls.length; i++) { const e = this.tagEls[i]; if (e.on) { e.on = false; e.node.style.display = 'none'; } }
+};
+
+/** Tab (held): the scoreboard with the objectives, the squad, the zones and the mission counters. */
+HUD.prototype.updateBoard = function (p, st) {
+  const on = !!G.input && G.input.held('score') && !G.menus?.isOpen();
+  show(this.board, on);
+  if (!on) { this.boardT = 0; return; }
+  this.boardT = (this.boardT || 0) - 1;
+  if (this.boardT > 0) return;
+  this.boardT = 10;                       // refresh every 10 frames: the numbers move slowly
+  const m = G.mission, diff = DIFFICULTY[G.difficulty] || DIFFICULTY.operator;
+  const start = m.greenAt ?? m.startedAt ?? G.time;
+  const [obj, sub] = objectiveFor(p);
+  let html = `<div class="hb-head"><b class="stencil">OPERATION NIGHTJAR</b><span>${diff.name.toUpperCase()} · ${formatTime(G.time - start)} · ${m.score.toLocaleString('en-GB')} PTS</span></div>`;
+  html += `<div class="hb-obj"><span class="label">OBJECTIVE</span><b>${escapeHTML(obj)}</b>${sub ? '<em>' + escapeHTML(sub) + '</em>' : ''}</div>`;
+  html += '<div class="hb-cols"><div><div class="label">SQUAD</div>';
+  for (const q of G.players.values()) {
+    const role = ROLES[q.role] || ROLES.breacher;
+    const state = G.mission.outPlayers.has(q.id) ? 'OUT' : q.state === 'interior' || q.state === 'pilot' ? Math.ceil(clamp(q.health, 0, 100)) + ' HP' : (q.state || '').toUpperCase();
+    html += `<div class="hb-row"><i style="background:${q.stripe}"></i><b>${escapeHTML(q.name)}</b><span>${role.icon} ${role.name}</span><em>${state}</em></div>`;
+  }
+  html += '</div><div><div class="label">CABIN</div>';
+  if (!m.hatchOpen) html += '<div class="hb-row"><span>Not yet aboard</span></div>';
+  else {
+    const by = hostilesByZone(_byZone);
+    for (const id of ZONE_ORDER) {
+      if (id === 'cockpit') continue;
+      const left = by.get(id) || 0, done = m.zonesCleared.has(id) || (!left && ZONE_ORDER.indexOf(id) <= ZONE_ORDER.indexOf(p.zone || 'crewRest'));
+      html += `<div class="hb-row zone${done ? ' done' : ''}"><span>${titleCase(ZONE_NAME[id] || id)}</span><em>${done ? 'CLEAR' : left ? left + ' HOSTILE' + (left > 1 ? 'S' : '') : '—'}</em></div>`;
+    }
+  }
+  html += `</div></div><div class="hb-foot"><span>ALERT <b class="${m.alert}">${m.alert.toUpperCase()}</b></span><span>HULL <b>${Math.round(m.hull)}%</b></span>` +
+    `<span>CIVILIAN HITS <b class="${m.civilianHits ? 'silent alarm' : ''}">${m.civilianHits} / ${diff.civiliansFail}</b></span><span>CHECKPOINT <b>${(m.checkpoint || '—').toUpperCase()}</b></span></div>`;
+  setHTML(this.board, html);
+};

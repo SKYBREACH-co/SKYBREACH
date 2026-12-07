@@ -16,6 +16,8 @@ import { COCKPIT } from './models/cockpit.js';
 import { Audio } from './audio.js';
 import { PhaseMachine } from './mission/phases.js';
 import { HUD } from './ui/hud.js';
+import { Menus, applyAllSettings } from './ui/menus.js';
+import { CommsWheel, wireComms } from './ui/comms.js';
 import { Mercer, Attendant, Pilot } from './entities/crew.js';
 import { Cinematics } from './cinematics.js';
 import './entities/exterior.js';
@@ -93,6 +95,11 @@ export async function buildWorld(progress) {
   G.world.mercer = new Mercer(transport);
   G.world.cine = new Cinematics();
   G.hud = new HUD($('hud'));
+  G.menus = new Menus($('menus'));
+  G.comms = new CommsWheel($('app'));
+  wireComms();
+  applyAllSettings();
+  G.bus.on('quality:change', (name) => env.setQuality(name));
   G.phases = new PhaseMachine();
   G.combat = new Combat(render);
   installInteriorRestarters();
@@ -128,6 +135,12 @@ export async function buildWorld(progress) {
       }
     },
     pausedStep() { if (input.pressed('debug')) toggleFps(); }
+  });
+  // menus and the comms wheel read their keys before gameplay does
+  addSystem({
+    step() { G.menus.step(); G.comms.step(); },
+    pausedStep() { G.menus.pausedStep(); },
+    frame(realDt) { G.menus.frame(realDt); }
   });
   addSystem({
     step(dt) {
@@ -189,11 +202,16 @@ export async function buildWorld(progress) {
   } else {
     G.rig.setMode('orbit');
     G.rig.target.set(0, 0, 0);
-    // Until the title menu exists the splash goes straight into a solo mission; ?phase= jumps ahead for testing.
+    // After the splash: the title menu. For testing, ?solo goes straight into a solo mission and ?phase= jumps ahead.
     G.bus.on('splash:done', () => {
-      G.phases.startSolo({ difficulty: params.get('difficulty') || undefined, seed: params.get('seed') ? +params.get('seed') : undefined });
-      const ph = params.get('phase');
-      if (ph) devJump(ph.toUpperCase());
+      if (params.has('solo') || params.has('phase')) {
+        G.phases.startSolo({ difficulty: params.get('difficulty') || undefined, seed: params.get('seed') ? +params.get('seed') : undefined });
+        const ph = params.get('phase');
+        if (ph) devJump(ph.toUpperCase());
+        return;
+      }
+      G.audio.musicMode('menu');
+      G.menus.open('title');
     });
   }
   // Compile the interior lighting setup now, so the first step into the cabin doesn't stall on shader builds.

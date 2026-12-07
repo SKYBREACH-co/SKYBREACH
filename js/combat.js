@@ -527,7 +527,7 @@ export class Combat {
   mark(p) {
     const h = this.aimedHijacker(p, 40);
     if (!h) return;
-    G.mission.tags.set(h.id, { until: G.time + 30, by: p.id });
+    G.mission.tags.set(h.id, { until: G.time + CONFIG.mission.TAG_TIME, by: p.id, source: 'mark' });
     G.bus.emit('tag', { id: h.id, by: p.id, source: 'mark' });
     G.hud.toast('TARGET MARKED', '#FFB547', 1.2);
     G.audio.sfx('beep', { gain: 0.3, rate: 1.4 });
@@ -599,7 +599,8 @@ export class Combat {
 
   // ---------------------------------------------------------------- taking damage
   /**
-   * The local operator is hit. info: { part, dir (AF, travel direction), from (AF shooter position), weapon, by }.
+   * The local operator is hit. info: { part, dir (AF, travel direction), from (AF shooter position), weapon, by, shieldChecked }.
+   * amount already carries the weapon's part multiplier (head ×2 for hijacker weapons).
    * Body armour halves chest and belly; the Pointman's raised shield takes 70% off frontal hits.
    */
   damagePlayer(p, amount, info = {}) {
@@ -608,8 +609,8 @@ export class Combat {
     if (info.part === 'chest' || info.part === 'belly') dmg *= W.ARMOUR;
     const fwd = this.aimDir(_v).setY(0).normalize();
     const frontal = info.dir ? fwd.dot(_p.copy(info.dir).setY(0).normalize()) < -0.3 : false;
-    if (this.shieldUp && frontal) dmg *= 0.3;
-    if (info.part === 'head') dmg *= 1.5;
+    // the AI's hit roll already allows for the shield (shieldChecked); other sources take the 70% cut here
+    if (this.shieldUp && frontal && !info.shieldChecked) dmg *= 0.3;
     p.health = clamp(p.health - dmg, 0, PL.HEALTH);
     p.hurtFlash = 0.5;
     G.rig.addTrauma(clamp(dmg / 40, 0.15, 0.6));

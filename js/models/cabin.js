@@ -893,7 +893,7 @@ export function buildCabin(airliner) {
       const close = zones.cockpit.visible && cam.z < -20;
       if (close) {
         const s = airliner.state;
-        cockpit.updateDisplays(s.pitch / DEG, -s.roll / DEG, A.ALTITUDE_FT - (s.altLoss || 0), A.SPEED_KT + (s.diveExtra ? -s.diveExtra * 400 : 0));
+        cockpit.updateDisplays(s.pitch / DEG, -s.roll / DEG, A.ALTITUDE_FT - (s.altLoss || 0), s.speedKt || A.SPEED_KT);
       }
       cockpit.update(dt, close);
     }

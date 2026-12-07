@@ -13,6 +13,7 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _n = new THREE.Vector3
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler();
 const LIGHT_OF_MODE = { silent: 0.38, alarm: 1.0, dive: 0.6, dark: 0.2 };
 const rnd = (a, b) => a + Math.random() * (b - a);
+const DEBRIS = ['#F2F0E8', '#E6E0CF', '#D6DCE3', '#C8382E', '#FFFFFF', '#8FB4D8'];
 
 /** A random unit vector within `deg` of axis (unit), written to out. */
 export function coneDir(axis, deg, out) {
@@ -160,8 +161,19 @@ export class Effects {
       coneDir(_v.copy(dir).negate(), 70, _n).multiplyScalar(rnd(2, 6));
       this.glow.emit(pos.x, pos.y, pos.z, _n.x, _n.y, _n.z, rnd(0.25, 0.7), 0.02, 0.008, '#FFF2C0', '#FF6A10', 1, 9.81, 0.4);
     }
-    if (Math.random() < 0.2 * k) this.smoke.emit(pos.x, pos.y, pos.z, 0, 0.3, 0, 1.4, 0.08, 0.5, '#6A6A66', '#4A4A48', 0.3, -0.1, 1);
+    // a thin curl of smoke that rises away from the cutter's face
+    if (Math.random() < 0.05 * k) this.smoke.emit(pos.x, pos.y, pos.z + 0.05, rnd(-0.1, 0.1), 0.5, 0.15, 1.2, 0.06, 0.35, '#6A6A66', '#4A4A48', 0.16, -0.2, 1);
     this.flashAt(pos, 0.5);
+  }
+
+  /** Loose cabin items in the dive: paper, napkins and cup lids tumbling past pos (AF), drifting along dir. */
+  debris(pos, n = 1, dir = null) {
+    for (let i = 0; i < n; i++) {
+      const c = DEBRIS[Math.floor(Math.random() * DEBRIS.length)];
+      const dx = dir ? dir.x : 0, dz = dir ? dir.z : 0;
+      this.smoke.emit(pos.x + rnd(-1.2, 1.2), pos.y + rnd(-0.6, 0.5), pos.z + rnd(-2.2, 2.2),
+        rnd(-1.2, 1.2) + dx * 2, rnd(-0.4, 1.6), rnd(-1.2, 1.2) + dz * 2, rnd(0.9, 1.7), 0.03, 0.026, c, c, 0.95, 2.2, 1.1);
+    }
   }
 
   // ---------------------------------------------------------------- per step

@@ -845,7 +845,7 @@ function tagThroughWindow(p, pk) {
   let n = 0;
   for (const h of G.hijackers) {
     if (!h.alive || !h.pos) continue;
-    if (h.pos.z >= pk.reveal[0] && h.pos.z <= pk.reveal[1]) { G.mission.tags.set(h.id, now + RF.TAG_TIME); n++; }
+    if (h.pos.z >= pk.reveal[0] && h.pos.z <= pk.reveal[1]) { G.mission.tags.set(h.id, { until: now + RF.TAG_TIME, by: p.id, source: 'peek' }); n++; }
   }
   audio().sfx('beep');
   p.toast(n ? n + (n === 1 ? ' HOSTILE TAGGED' : ' HOSTILES TAGGED') : 'NO HOSTILES IN VIEW', n ? '#FF4D4D' : '#56D8FF', 2.2);

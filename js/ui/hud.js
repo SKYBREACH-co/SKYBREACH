@@ -3,7 +3,7 @@
 // hatch distance, the override dial, catch banners and the out screen. Interior elements join from the cabin milestone.
 import { G } from '../state.js';
 import { CONFIG, ROLES } from '../config.js';
-import { el, clamp } from '../utils.js';
+import { el, clamp, formatTime } from '../utils.js';
 
 const H = CONFIG.hud, GR = CONFIG.grapple, A = CONFIG.airliner;
 const M_TO_FT = 3.28084;
@@ -144,6 +144,43 @@ export class HUD {
     this.downT = el('div', 'h-down-t stencil', 'DOWNED'); this.downS = el('div', 'h-down-s');
     this.down.append(this.downT, this.downS);
 
+    // mission: the alert eye and the Alarm clock, radio squawks, hold progress, the dive's attitude indicator, the fail panel
+    this.eye = mk('h-eye');
+    this.eye.innerHTML = `<svg viewBox="0 0 64 36"><defs><clipPath id="h-eye-c"><path d="M2 18 Q32 -8 62 18 Q32 44 2 18 Z"/></clipPath></defs>
+      <g clip-path="url(#h-eye-c)"><rect class="e-fill" x="0" y="36" width="64" height="36"/></g>
+      <path class="e-line" d="M2 18 Q32 -8 62 18 Q32 44 2 18 Z"/><circle class="e-pupil" cx="32" cy="18" r="6"/></svg><div class="h-eye-l"></div>`;
+    this.eyeFill = this.eye.querySelector('.e-fill'); this.eyeL = this.eye.querySelector('.h-eye-l');
+    this.radio = mk('h-radio panel');
+    this.hold = mk('h-hold');
+    this.hold.innerHTML = '<div class="h-hold-l"></div><div class="h-bar"><i></i></div>';
+    this.holdL = this.hold.querySelector('.h-hold-l'); this.holdFill = this.hold.querySelector('i');
+    this.adi = mk('h-adi');
+    let ladder = '';
+    for (const d of [-30, -20, -10, -5, 5, 10, 20, 30]) {
+      const y = -d * ADI_K, w = Math.abs(d) % 10 ? 12 : 24;
+      ladder += `<line x1="${-w}" y1="${y}" x2="${w}" y2="${y}" class="lad"/>` + (Math.abs(d) % 10 ? '' : `<text x="${w + 4}" y="${y + 3}" class="lnum">${Math.abs(d)}</text>`);
+    }
+    let rollT = '';
+    for (const d of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
+      const a = d * Math.PI / 180, r1 = 86, r2 = d % 30 ? 80 : 76;
+      rollT += `<line x1="${Math.sin(a) * r1}" y1="${-Math.cos(a) * r1}" x2="${Math.sin(a) * r2}" y2="${-Math.cos(a) * r2}" class="rt${Math.abs(d) <= 10 ? ' ok' : ''}"/>`;
+    }
+    this.adi.innerHTML = `<div class="h-adi-t"><span class="label">PULL OUT</span><b class="a-time"></b></div>
+      <svg viewBox="-100 -100 200 200"><defs><clipPath id="h-adi-c"><circle r="90"/></clipPath></defs>
+      <g clip-path="url(#h-adi-c)"><g class="a-hz"><rect x="-300" y="-600" width="600" height="600" class="sky"/><rect x="-300" y="0" width="600" height="600" class="gnd"/>
+      <line x1="-300" y1="0" x2="300" y2="0" class="hzl"/>${ladder}</g>
+      <rect x="-90" y="${-5 * ADI_K}" width="180" height="${10 * ADI_K}" class="band"/></g>
+      <circle r="90" class="rim"/>${rollT}<path class="a-ptr" d="M0 -74 L-6 -64 L6 -64 Z"/>
+      <path class="plane" d="M-46 0 H-16 L-8 8 L0 0 L8 8 L16 0 H46"/><circle r="2.5" class="dot"/></svg>
+      <div class="h-adi-r"><div><span>ALT</span><b class="a-alt"></b></div><div><span>IAS</span><b class="a-spd"></b></div><div><span>V/S</span><b class="a-vs"></b></div></div>
+      <div class="h-adi-h"><div class="h-bar"><i></i></div><div class="a-msg"></div></div>`;
+    this.aHz = this.adi.querySelector('.a-hz'); this.aPtr = this.adi.querySelector('.a-ptr'); this.aTime = this.adi.querySelector('.a-time');
+    this.aAlt = this.adi.querySelector('.a-alt'); this.aSpd = this.adi.querySelector('.a-spd'); this.aVs = this.adi.querySelector('.a-vs');
+    this.aHold = this.adi.querySelector('.h-adi-h i'); this.aMsg = this.adi.querySelector('.a-msg'); this.aBand = this.adi.querySelector('.band');
+    this.fail = mk('h-fail');
+    this.failT = el('div', 'h-fail-t stencil'); this.failR = el('div', 'h-fail-r'); this.failS = el('div', 'h-fail-s');
+    this.fail.append(this.failT, this.failR, this.failS);
+
     // out screen
     this.out = mk('h-out');
     this.outT = el('div', 'h-out-t stencil'); this.outR = el('div', 'h-out-r'); this.outS = el('div', 'h-out-s');
@@ -168,6 +205,14 @@ export class HUD {
     show(this.bannerEl, true);
     this.bannerT = 2.4;
   }
+
+  /** MISSION FAILED (or another full-screen verdict) over the game until hideFail(). */
+  showFail(title, reason, sub) {
+    setText(this.failT, title); setText(this.failR, reason); setText(this.failS, sub || '');
+    this.failOn = true;
+    this.fail.classList.remove('pop'); void this.fail.offsetWidth; this.fail.classList.add('pop');
+  }
+  hideFail() { this.failOn = false; show(this.fail, false); }
 
   // ---------------------------------------------------------------- per frame
   update(realDt) {
@@ -294,8 +339,9 @@ export class HUD {
       setHTML(this.ovrPips, pips);
     }
 
-    // interior combat
+    // interior combat, then the mission layer
     this.updateCombat(p, info, st, realDt);
+    this.updateMission(p, info, st);
 
     // out
     const isOut = st === 'out' || st === 'kia';
@@ -377,5 +423,64 @@ HUD.prototype.updateCombat = function (p, info, st, realDt) {
     if (this.heartT <= 0) { this.heartT = 0.6 + p.health / CONFIG.player.LOW_HEALTH * 0.6; G.audio.sfx('heartbeat', { gain: 0.5 }); }
   }
 };
+
+HUD.prototype.updateMission = function (p, info, st) {
+  const d = G.director, m = G.mission;
+  const inside = st === 'interior' || st === 'pilot';
+  show(this.fail, !!this.failOn);
+  // the eye: fills as someone is spotting you; yellow when they are looking, red with the Alarm clock
+  const eyeOn = inside && !!d && !m.vossDown && (d.detect.state !== 'silent' || d.detect.k > 0.05);
+  show(this.eye, eyeOn);
+  if (eyeOn) {
+    const alarm = d.detect.state === 'alarm';
+    const k = alarm ? 1 : clamp(d.detect.k, 0, 1);
+    this.eyeFill.setAttribute('y', (36 - 36 * k).toFixed(1));
+    this.eye.className = 'hx on h-eye ' + d.detect.state;
+    setText(this.eyeL, alarm ? 'ALARM  ' + (m.alarmEndsAt != null ? formatTime(m.alarmEndsAt - G.time) : '') : d.detect.state === 'suspicious' ? 'SUSPICIOUS' : '');
+    this.eye.classList.toggle('late', alarm && m.alarmEndsAt != null && m.alarmEndsAt - G.time < 60);
+  }
+  // radio squawks waiting for an answer
+  const sq = inside && d ? d.squawks : null;
+  show(this.radio, !!(sq && sq.length));
+  if (sq && sq.length) {
+    let html = '';
+    for (const s of sq) {
+      const left = Math.max(0, s.until - G.time), mine = d.carried.get(s.h.id) === p.id;
+      html += `<div class="h-sq${left < 6 ? ' late' : ''}"><span>RADIO · ${s.h.slot}${mine ? ' · CARRIED' : ''}</span><b>0:${String(Math.ceil(left)).padStart(2, '0')}</b></div>`;
+    }
+    setHTML(this.radio, '<div class="label">CHECK-IN — ANSWER IT</div>' + html);
+  }
+  // hold progress (lance, radio, attendant)
+  const h = st === 'interior' ? info.hold : null;
+  show(this.hold, !!h);
+  if (h) {
+    setText(this.holdL, h.label.toUpperCase());
+    this.holdFill.style.width = (h.k * 100).toFixed(1) + '%';
+    this.hold.classList.toggle('idle', !h.active);
+  }
+  // the dive: a big attitude indicator, the clock, altitude and speed
+  const dv = d && d.dive;
+  const adi = !!dv && (dv.active || dv.done) && (st === 'pilot' || (st === 'interior' && dv.active));
+  show(this.adi, adi);
+  if (adi) {
+    // out of the seat it shrinks to the top of the screen so the way to the seat stays clear
+    this.adi.classList.toggle('mini', st !== 'pilot');
+    const att = dv.attitude(_att);
+    this.aHz.setAttribute('transform', 'rotate(' + (-att.roll).toFixed(2) + ') translate(0 ' + (clamp(att.pitch, -40, 40) * ADI_K).toFixed(2) + ')');
+    this.aPtr.setAttribute('transform', 'rotate(' + (-att.roll).toFixed(2) + ')');
+    setText(this.aTime, dv.done ? 'LEVEL' : formatTime(Math.ceil(dv.left)));
+    this.aTime.classList.toggle('bad', !dv.done && dv.left < 8);
+    setText(this.aAlt, Math.round(dv.alt).toLocaleString('en-GB') + ' FT');
+    setText(this.aSpd, Math.round(dv.speed) + ' KT');
+    setText(this.aVs, (dv.vs >= 0 ? '+' : '−') + Math.abs(Math.round(dv.vs / 100) * 100).toLocaleString('en-GB'));
+    const inBox = Math.abs(att.pitch) <= CONFIG.mission.RECOVERY_PITCH && Math.abs(att.roll) <= CONFIG.mission.RECOVERY_ROLL;
+    this.aBand.classList.toggle('ok', inBox);
+    this.aHold.style.width = (dv.done ? 100 : clamp(dv.held / CONFIG.mission.RECOVERY_HOLD, 0, 1) * 100).toFixed(1) + '%';
+    const msg = dv.done ? 'CAPTAIN HALE HAS CONTROL' : st !== 'pilot' ? 'GET TO THE RIGHT-HAND SEAT' : inBox ? 'HOLD IT THERE' : att.pitch < -5 ? 'PULL UP — HOLD S' : att.pitch > 5 ? 'EASE OFF — TAP W' : 'WINGS LEVEL — A / D';
+    setText(this.aMsg, msg);
+  }
+};
+const ADI_K = 2.4;   // indicator units per degree of pitch
+const _att = {};
 
 function escapeHTML(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

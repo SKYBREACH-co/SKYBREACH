@@ -130,6 +130,11 @@ function makeSpec(kind, opts, rng) {
       s.hair = ['short', 'long', 'bun', 'bald', 'cap'][Math.floor(rng() * 5)];
       s.hairColour = ['#2A1E16', '#5A3A22', '#1A1410', '#8A6A3A', '#B8B0A0', '#C8A060'][Math.floor(rng() * 6)];
       s.scale = 0.9 + rng() * 0.15;
+      // a passenger promoted from the instanced crowd keeps their look
+      if (opts.top) s.top = opts.top;
+      if (opts.bottom) s.bottom = opts.bottom;
+      if (opts.hair) s.hair = opts.hair;
+      if (opts.hairColour) s.hairColour = opts.hairColour;
     }
   }
   if (opts.scale) s.scale = opts.scale;

@@ -11,11 +11,12 @@ import { TouchControls } from './ui/touch.js';
 import { buildEnvironment } from './models/environment.js';
 import { buildAirliner } from './models/airliner.js';
 import { buildTransport } from './models/transport.js';
-import { buildCabin } from './models/cabin.js';
+import { buildCabin, ATTENDANTS } from './models/cabin.js';
+import { COCKPIT } from './models/cockpit.js';
 import { Audio } from './audio.js';
 import { PhaseMachine } from './mission/phases.js';
 import { HUD } from './ui/hud.js';
-import { Mercer } from './entities/crew.js';
+import { Mercer, Attendant, Pilot } from './entities/crew.js';
 import { Cinematics } from './cinematics.js';
 import './entities/exterior.js';
 import { installInteriorRestarters } from './entities/interior.js';
@@ -24,6 +25,11 @@ import { Gore } from './gore.js';
 import { Combat } from './combat.js';
 import { Hijacker } from './entities/hijacker.js';
 import { Ragdoll } from './anim/ragdoll.js';
+import { PassengerSystem } from './entities/passengers.js';
+import { HijackerBrain, AIShared } from './ai/brain.js';
+import { initPerception, refreshOps } from './ai/perception.js';
+import { Scoring } from './mission/scoring.js';
+import { Director } from './mission/objectives.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -86,6 +92,14 @@ export async function buildWorld(progress) {
   G.phases = new PhaseMachine();
   G.combat = new Combat(render);
   installInteriorRestarters();
+  // the people on board, the AI's shared data, scoring and the mission director
+  G.passengers = new PassengerSystem(cabin);
+  G.crew = ATTENDANTS.map((d, i) => new Attendant(i, d));
+  G.crew.push(new Pilot(COCKPIT.SEATS[0]));
+  initPerception();
+  AIShared.init(cabin);
+  G.scoring = new Scoring();
+  const director = new Director();
   G.bus.on('mission:reset', () => {
     for (const h of G.hijackers) h.dispose();
     G.hijackers.length = 0;
@@ -117,7 +131,14 @@ export async function buildWorld(progress) {
       const p = G.local;
       if (p) { p.step(dt); p.a.update(dt); }
       G.world.mercer.step(dt);
-      for (const h of G.hijackers) h.step(dt);
+      // the cabin's people only live while the cabin is drawn (and stop under the MISSION FAILED panel)
+      if (cabin.active && !director.frozen) {
+        refreshOps(dt);
+        for (const h of G.hijackers) h.step(dt);
+        G.passengers.step(dt);
+        for (const c of G.crew) c.step(dt);
+      }
+      director.step(dt);
       Ragdoll.update(dt);
       fx.update(dt);
       G.gore.update(dt);
@@ -126,6 +147,7 @@ export async function buildWorld(progress) {
       const p = G.local;
       if (p) p.frame(realDt);
       G.combat.frame(realDt);
+      director.frame(realDt);
       fx.frame();
     }
   });
@@ -181,7 +203,7 @@ export async function buildWorld(progress) {
 }
 const _camL = new THREE.Vector3(), _fwdW = new THREE.Vector3(), _fwdL = new THREE.Vector3();
 
-/** Test shortcuts: ?phase=RAMP | FREEFALL | TOW | TRAVERSE | HATCH | CABIN (crew rest) | BUSINESS */
+/** Test shortcuts: ?phase=RAMP | FREEFALL | TOW | TRAVERSE | HATCH | CABIN (crew rest) | BUSINESS | COCKPIT | RECOVERY | DEBRIEF */
 function devJump(ph) {
   const p = G.local, tr = G.world.transport, al = G.world.airliner;
   if (ph === 'LOBBY') return;
@@ -192,9 +214,40 @@ function devJump(ph) {
     G.mission.hatchOpen = true; al.setHatch(1);
     G.phases.checkpoint(ph === 'CABIN' ? 'crewRest' : 'business', true);
     G.phases.restarters[ph === 'CABIN' ? 'crewRest' : 'business'](p);
+    if (ph === 'BUSINESS') {
+      // as if the squad had fought its way here: the zones aft of Business are clear, and the restart rules apply
+      for (let i = G.hijackers.length - 1; i >= 0; i--) {
+        const h = G.hijackers[i];
+        if (h.kind !== 'voss' && h.zone !== 'business' && h.zone !== 'fwdGalley') { G.mission.zonesCleared.add(h.zone); h.dispose(); G.hijackers.splice(i, 1); }
+      }
+      G.director.takeSnapshot('business');
+      G.director.restore('business');
+    }
     // ?spawn=N puts N test hijackers in the aisles ahead (combat and gore testing)
     const n = +params.get('spawn') || 0;
-    for (let i = 0; i < n; i++) devSpawn(i % 2 ? 0.99 : -0.99, p.cc.pos.z - 4 - i * 2.2, Math.random() < 0.5 ? 0 : Math.PI);
+    if (n) for (const h of G.hijackers.splice(0)) h.dispose();
+    for (let i = 0; i < n; i++) devSpawn(i % 2 ? 0.99 : -0.99, p.cc.pos.z - 4 - i * 2.2, Math.random() < 0.5 ? 0 : Math.PI, { brain: params.get('brain') !== '0' });
+    return;
+  }
+  // the flight deck: everyone but Voss gone, standing at the door (COCKPIT), in the dive (RECOVERY) or at the end (DEBRIEF)
+  if (ph === 'COCKPIT' || ph === 'RECOVERY' || ph === 'DEBRIEF') {
+    G.phases.go('INTERIOR');
+    G.mission.hatchOpen = true; al.setHatch(1);
+    G.phases.checkpoint('business', true);
+    G.phases.restarters.business(p);
+    for (let i = G.hijackers.length - 1; i >= 0; i--) if (G.hijackers[i].kind !== 'voss') { G.hijackers[i].dispose(); G.hijackers.splice(i, 1); }
+    G.director.takeSnapshot('business');
+    const FY = CONFIG.cabin.FLOOR_Y;
+    if (ph === 'COCKPIT') { p.setState('interior', { pos: new THREE.Vector3(0, FY, -26.9), yaw: 0, deck: 'main' }); return; }
+    G.mission.doorCut = true; G.world.cabin.setCockpitDoor(1);
+    p.setState('interior', { pos: new THREE.Vector3(0.25, FY, -28.5), yaw: 0, deck: 'main' });
+    const v = G.director.voss;
+    if (v) { G.hijackers.splice(G.hijackers.indexOf(v), 1); v.dispose(); }
+    const pilot = G.crew.find((c) => c.role === 'pilot');
+    pilot.state = 'hostage'; pilot.releaseHostage();
+    G.mission.vossDown = false;
+    G.director.onVossDown();
+    if (ph === 'DEBRIEF') G.phases.after(1, () => { G.director.dive.reset(); G.mission.recoveredIn = 8; G.mission.endedAt = G.time; G.director.debrief(); });
     return;
   }
   if (ph === 'FREEFALL') { p.walker.pos.set(0, 0, CONFIG.transport.EXIT_Z + 0.1); p.setState('freefall', { fromRamp: true }); return; }
@@ -218,10 +271,11 @@ function devJump(ph) {
   }
 }
 
-/** Dev: a hijacker standing at (x, z) in the cabin facing yaw (no brain until the AI milestone). */
+/** Dev: a hijacker guarding (x, z) facing yaw; opts.brain === false leaves him a static target. */
 export function devSpawn(x, z, yaw = 0, opts = {}) {
   const h = new Hijacker(Object.assign({ pos: new THREE.Vector3(x, CONFIG.cabin.FLOOR_Y, z), yaw, seed: (Math.random() * 1e6) | 0 }, opts));
-  h.a.setBase(null); h.a.play('aimShoot', { loop: true });
+  if (opts.brain === false) { h.a.setBase(null); h.a.play('aimShoot', { loop: true }); }
+  else { h.brain = new HijackerBrain(h, { kind: 'guard', home: h.pos, yaw }); h.zone = G.world.cabin.zoneAt(h.pos); }
   G.hijackers.push(h);
   return h;
 }
@@ -232,6 +286,8 @@ export function showSplash() {
   splash.classList.remove('hidden');
   const go = (e) => {
     if (e && e.code === 'Backquote') return;
+    // the key that dismisses the splash is used up here: it must not reach the game as a press (Space would fire)
+    if (e && e.type === 'keydown') { e.preventDefault(); e.stopImmediatePropagation(); }
     window.removeEventListener('keydown', go, true);
     splash.removeEventListener('pointerdown', go);
     splash.classList.add('hidden');

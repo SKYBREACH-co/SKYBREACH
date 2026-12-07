@@ -56,6 +56,52 @@ function nearestLav(p) {
   return best;
 }
 
+/**
+ * Mission interactions on the context key, registered by the mission director (lance, radio, attendants, the right
+ * seat). def: { id, at(p) → label, [label, distance] or null (null: not here; the nearest wins), hold: seconds (0 = tap), getProgress(p), setProgress(p, k)
+ * (holds that keep their progress when released), onHold(p, k, dt), onRelease(p), onDone(p) }. A hold starts with a
+ * fresh press and runs while the key stays down.
+ */
+export const interactables = [];
+export function addInteractable(def) { interactables.push(def); return def; }
+
+/** The nearest interaction offered where the player stands, or null. at() gives a label, or [label, distance]. */
+function pickInteraction(p) {
+  let best = null, bestD = Infinity;
+  for (const it of interactables) {
+    const r = it.at(p);
+    if (!r) continue;
+    const arr = Array.isArray(r), d = arr ? r[1] : 1;
+    if (d < bestD) { bestD = d; best = { it, label: arr ? r[0] : r }; }
+  }
+  return best;
+}
+/** Run one interaction; true when it consumed the context key this step. */
+function stepInteraction(p, pick, dt) {
+  const inp = G.input, it = pick.it;
+  if (!it.hold) {
+    p.prompt('action', pick.label);
+    if (inp.pressed('action')) { it.onDone(p); return true; }
+    return false;
+  }
+  const keep = !!it.getProgress;
+  let k = keep ? it.getProgress(p) : (p.holdFor === it.id ? p.holdK : 0);
+  p.prompt('action', (keep && k > 0 ? 'Hold: continue — ' : 'Hold: ') + pick.label);
+  const held = inp.held('action') && (p.holdFor === it.id || inp.pressed('action'));
+  if (held) {
+    p.holdFor = it.id;
+    k = Math.min(1, k + dt / it.hold);
+    if (keep) it.setProgress(p, k); else p.holdK = k;
+    if (it.onHold) it.onHold(p, k, dt);
+    p.ui.info.hold = { label: pick.label, k, active: true };
+    if (k >= 1) { p.holdFor = null; p.holdK = 0; it.onDone(p); }
+    return true;
+  }
+  if (p.holdFor === it.id) { p.holdFor = null; p.holdK = 0; if (it.onRelease) it.onRelease(p); }
+  if (keep && k > 0) p.ui.info.hold = { label: pick.label, k, active: false };
+  return false;
+}
+
 /** Open a breach point's curtains or door. Mission code (Sync Breach) can take this over by defining G.phases.breach. */
 function breachPoint(bp, p) {
   if (G.phases.breach) { G.phases.breach(bp, p); return; }
@@ -80,6 +126,7 @@ registerStates({
       p.c.root.position.copy(p.cc.pos);
       p.a.stopAll(0.1); p.a.setBase(null); p.a.setLocomotion(0, false);
       p.ui.info = {};
+      p.holdFor = null; p.holdK = 0;
       const rig = G.rig;
       rig.lookEnabled = true;
       if (!(prev === 'rope' && rig.mode === 'first') && !d.keepCamera) {
@@ -161,18 +208,23 @@ registerStates({
         p.prompt('action', 'Up to the crew rest');
         if (act) { p.setState('stairs', { dir: 'up' }); return; }
       }
-      const cur = curtainAhead(p, fx, fz);
+      // mission interactions (the lance, a squawking radio, a tied-up attendant, the right-hand seat) come first
+      p.ui.info.hold = null;
+      const pick = pickInteraction(p);
+      if (p.holdFor && (!pick || pick.it.id !== p.holdFor)) { const it = interactables.find((x) => x.id === p.holdFor); p.holdFor = null; p.holdK = 0; if (it && it.onRelease) it.onRelease(p); }
+      if (pick && stepInteraction(p, pick, dt)) return;
+      const cur = pick ? null : curtainAhead(p, fx, fz);
       if (cur) {
         p.prompt('action', 'Breach ' + zoneName(cur.zone));
         if (act) { breachPoint(cur.bp, p); return; }
       }
       // the cockpit door (locked until the Breacher's lance cuts the hinges)
-      if (!cab.cockpitDoor.open && cc.pos.z < -26.0 && Math.abs(cc.pos.x) < 0.8 && fz < -0.3) {
+      if (!pick && !cab.cockpitDoor.open && cc.pos.z < -26.0 && Math.abs(cc.pos.x) < 0.8 && fz < -0.3) {
         p.ui.info.hint = 'Flight deck door: reinforced and locked. The Breacher\'s thermal lance cuts the hinges.';
         if (act) audio().sfx('beep', { gain: 0.5, rate: 0.6 });
       }
       // lavatory doors: open or kick
-      const lav = nearestLav(p);
+      const lav = pick ? null : nearestLav(p);
       if (lav && !cur) {
         p.prompt('action', lav.open > 0.5 ? 'Close the lavatory' : (p.role === 'breacher' ? 'Kick the lavatory door' : 'Open the lavatory'));
         if (act) {

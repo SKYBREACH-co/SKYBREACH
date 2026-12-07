@@ -63,7 +63,8 @@ export class Hijacker {
     this.weapon = buildWeapon(this.weaponId);
     this.a.setWeapon(this.weapon, this.weaponId === 'pistol' ? 'pistol' : 'rifle');
     this.a.setLocoClips('idle', 'patrolWalk', 'run');
-    G.world.airliner.group.add(this.c.root);
+    // in the cabin's group: hidden with the cabin outside, drawn with it inside
+    (G.world.cabin ? G.world.cabin.group : G.world.airliner.group).add(this.c.root);
     this.pos = (opts.pos || new THREE.Vector3(0, CB.FLOOR_Y, 0)).clone();
     this.pos.y = CB.FLOOR_Y;
     this.yaw = opts.yaw || 0;
@@ -114,7 +115,6 @@ export class Hijacker {
     const front = fwd.dot(h.dir) < 0 ? 1 : -1;
     this.a.hit(front, (Math.random() - 0.5), clamp(h.damage / 30, 0.4, 1.2));
     this.a.play(front > 0 ? 'hitReactFront' : 'hitReactBack', { fade: 0.05 });
-    if (this.health < this.maxHealth * 0.5) this.morale = Math.max(0, this.morale - (this.maxHealth * 0.5 - this.health) * 0.2);
     if (this.brain && this.brain.onHurt) this.brain.onHurt(h);
     G.bus.emit('hijacker:hurt', { id: this.id, part: h.part, damage: h.damage, by: h.by });
     return false;
@@ -305,6 +305,8 @@ export class Hijacker {
   }
 
   dispose() {
+    if (this.ragdoll) { const i = Ragdoll.active.indexOf(this.ragdoll); if (i >= 0) Ragdoll.active.splice(i, 1); }
+    if (this.brain && this.brain.hostage) this.brain.releaseHostage();
     if (this.c.root.parent) this.c.root.parent.remove(this.c.root);
     if (this.droppedWeapon && this.droppedWeapon.parent) this.droppedWeapon.parent.remove(this.droppedWeapon);
     const i = Hijacker.corpses.indexOf(this); if (i >= 0) Hijacker.corpses.splice(i, 1);

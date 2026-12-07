@@ -332,7 +332,19 @@ export const CONFIG = {
     TURBULENCE_EVERY: [40, 90], TURBULENCE_EVERY_STORM: [20, 45],
     TURBULENCE_LEN: [1.5, 3], TURBULENCE_INT: [0.3, 1.0], TURBULENCE_STAGGER: 0.6,
     LIGHTNING_EVERY: [5, 15],
-    RUSH_COUNT: { recruit: 2, operator: 3, tierOne: 4 }
+    RUSH_COUNT: { recruit: 2, operator: 3, tierOne: 4 },
+    RUSH_Z: [-11, -8],          // the rush comes up the aisles from fwd economy, out of sight of the cockpit door
+    TAG_TIME: 30,               // marks, intel and drone tags
+    CHECKPOINT_ALARM_MIN: 90,   // a checkpoint restart during the Alarm gets at least this long on the clock
+    RESTART_CLEAR: 7,           // a patrol that would start this close to a restart point starts from the far end of its beat
+    FAIL_PANEL: 4.5,            // seconds the MISSION FAILED panel shows before a solo restart
+    SPOOF_HOLD: 2.0, RADIO_PICKUP_HOLD: 0.8, RADIO_DIST: 1.5,
+    LANCE_DIST: 1.3, ATTENDANT_DIST: 1.5, SEAT_DIST: 1.3,
+    VOSS_SHOVE_DELAY: 0.6,
+    // the dive: the shove, the runaway trim and the spiral the pilot fights (degrees and degrees per second)
+    DIVE: { SHOVE: -16, SHOVE_TIME: 1.6, TRIM: -4.5, TRIM_FADE: [5, 20], PULL: 13, ROLL_RATE: 22, BANK_KICK: 10, BANK_DRIFT: 2.5, SPIRAL: 0.12,
+      PITCH_LIMIT: [-38, 25], ROLL_LIMIT: 60, PITCH_LAG: 2.5, ROLL_LAG: 3, SPEED_GAIN: 25, SPEED_MAX: 340, RECOVER_EASE: 4 },
+    FINALE: { DAWN_FROM: 0, DAWN_TIME: 16, LENGTH: 21 }
   },
 
   scoring: {
@@ -607,14 +619,14 @@ export const BREACH_POINTS = [
 ];
 
 export const SPAWN_SLOTS = {
-  H1: { zone: 'aftGalley', kind: 'guard', alts: [[0, 15.2], [-1.2, 15.0]], face: Math.PI * 0 },
+  H1: { zone: 'aftGalley', kind: 'guard', alts: [[0, 15.2], [-0.4, 14.3]], face: Math.PI },
   H2: { zone: 'aftEconomy', kind: 'patrol', route: [[0.99, 11.5], [0.99, 0.5]], phase: 0 },
   H3: { zone: 'aftEconomy', kind: 'patrol', route: [[-0.99, 0.5], [-0.99, 11.5]], phase: 0.5 },
-  H4: { zone: 'midGalley', kind: 'guard', alts: [[0, -1.6], [1.0, -2.0]] },
+  H4: { zone: 'midGalley', kind: 'guard', alts: [[0, -1.6], [1.0, -2.0]], face: 'exits' },
   H5: { zone: 'fwdEconomy', kind: 'patrol', route: [[0.99, -3.6], [0.99, -11.6], [-0.99, -11.6], [-0.99, -3.6]], loop: true },
-  H6: { zone: 'door2Galley', kind: 'guard', alts: [[-0.9, -13.7]] },
+  H6: { zone: 'door2Galley', kind: 'guard', alts: [[-0.9, -13.7]], face: 'exits' },
   H7: { zone: 'business', kind: 'patrol', route: [[1.33, -15.2], [1.33, -23.8]] },
-  H8: { zone: 'fwdGalley', kind: 'guard', alts: [[0.8, -26.0], [-0.8, -26.2]] },
+  H8: { zone: 'fwdGalley', kind: 'guard', alts: [[0.8, -26.0], [-0.8, -26.2]], face: Math.PI },
   H9: { zone: 'aftGalley', kind: 'ambush', alts: [[-2.0, 13.5]] },
   H10: { zone: 'business', kind: 'roamer', route: [[-1.33, -16], [-1.33, -23.5], [1.33, -23.5], [1.33, -15.3], [0.99, -11], [0.99, -1], [0.99, 11.5], [-0.99, 11.5], [-0.99, -1], [-0.99, -11], [-1.33, -16]], loop: true }
 };

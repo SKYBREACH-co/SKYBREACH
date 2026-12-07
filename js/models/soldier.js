@@ -1,0 +1,223 @@
+// The skinned soldier: "Rigged and Textured Mid-Poly Soldier" by DenisAlbu (CC BY-SA 4.0, adapted: see assets/soldier/).
+// The game keeps animating its own joint rig (hitboxes, IK, ragdolls and gore all live there); this module puts a
+// skinned body on top of it. Once, at load, the soldier's rest pose is calibrated against the rig's bind pose (arms
+// down, fingers closed round a grip, limbs re-lengthened to the rig's). Every frame each mapped bone takes its joint's
+// rotation, and a few bones (hips, neck, shoulders, hips sockets) are pinned to their joints so hands meet the weapon
+// and the head sits in its hitbox. If the files cannot be loaded the game falls back to the built-in characters.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+const DIR = 'assets/soldier/';
+const K = 1.045;                       // the soldier is 1.72 m; the rig is 1.80 m
+const LOOKS = {                        // atlas and which parts each look wears
+  operator: { atlas: 'operator', parts: ['core', 'helmet'] },
+  mercer: { atlas: 'operator', parts: ['core', 'hair'] },
+  hijacker: { atlas: 'hijacker', parts: ['core'] },
+  voss: { atlas: 'voss', parts: ['core', 'hair'] }
+};
+// rig joint -> soldier bone
+const MAP = { pelvis: 'Hips', spine: 'Spine', chest: 'Spine2', neck: 'Neck', head: 'Head',
+  shoulderL: 'LeftShoulder', upperArmL: 'LeftArm', foreArmL: 'LeftForeArm', handL: 'LeftHand',
+  shoulderR: 'RightShoulder', upperArmR: 'RightArm', foreArmR: 'RightForeArm', handR: 'RightHand',
+  thighL: 'LeftUpLeg', shinL: 'LeftLeg', footL: 'LeftFoot', thighR: 'RightUpLeg', shinR: 'RightLeg', footR: 'RightFoot' };
+const JOINT_OF = Object.fromEntries(Object.entries(MAP).map(([j, b]) => [b, j]));
+// bones held at their joint's position every frame (the rest hang off their parents)
+const PIN = new Set(['Hips', 'Neck', 'LeftArm', 'RightArm', 'LeftUpLeg', 'RightUpLeg']);
+// bones whose positions are reset to the rig's at calibration, so the arms are the rig's length
+const RELENGTH = ['LeftForeArm', 'LeftHand', 'RightForeArm', 'RightHand'];
+// the finger curl round a grip (degrees per phalanx); the trigger finger stays straighter
+const CURL = { Index: [22, 28, 18], Middle: [52, 62, 42], Ring: [56, 64, 44], Pinky: [60, 64, 44], Thumb: [10, 22, 18] };
+
+let SOLDIER = null;     // { scene, mats, order, offQ, pinOff, scl, parQ, parP, calibrated }
+
+/** Load the model and its atlases. Resolves true when the soldier is ready, false to fall back (never rejects). */
+export async function loadSoldier(timeoutMs = 20000) {
+  if (SOLDIER) return true;
+  if (new URLSearchParams(location.search).has('nosoldier')) return false;   // the built-in characters (testing, comparison)
+  try {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const tl = new THREE.TextureLoader();
+    const tex = (name, srgb) => tl.loadAsync(DIR + name).then((t) => {
+      t.flipY = false;                 // glTF UV convention
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.anisotropy = 4;
+      return t;
+    });
+    const work = Promise.all([loader.loadAsync(DIR + 'soldier.glb'), tex('soldier_operator.webp', true), tex('soldier_hijacker.webp', true),
+      tex('soldier_voss.webp', true), tex('soldier_normal.webp', false)]);
+    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('soldier model timed out')), timeoutMs));
+    const [gltf, op, hj, vo, nrm] = await Promise.race([work, timeout]);
+    const mat = (map) => new THREE.MeshStandardMaterial({ map, normalMap: nrm, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.04, alphaTest: 0.5 });
+    SOLDIER = { scene: gltf.scene, mats: { operator: mat(op), hijacker: mat(hj), voss: mat(vo) }, calibrated: false };
+    gltf.scene.traverse((o) => { if (o.isSkinnedMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
+    return true;
+  } catch (e) {
+    console.warn('Soldier model not loaded, using the built-in characters:', e && e.message);
+    SOLDIER = null;
+    return false;
+  }
+}
+export function soldierReady() { return !!SOLDIER; }
+export function hasLook(kind) { return !!SOLDIER && !!LOOKS[kind]; }
+
+// ---------------------------------------------------------------- calibration (once, against the first rig)
+const _v = new THREE.Vector3(), _v3 = new THREE.Vector3();
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+function bonesByName(root) { const m = {}; root.traverse((o) => { if (o.isBone) m[o.name] = o; }); return m; }
+/** Turn a bone in world space by q (its children follow). */
+function turnWorld(bone, q) {
+  bone.updateWorldMatrix(true, false);
+  const wq = bone.getWorldQuaternion(new THREE.Quaternion());
+  const pq = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+  bone.quaternion.copy(pq.invert().multiply(q.clone().multiply(wq)));
+  bone.updateMatrixWorld(true);
+}
+function dirTo(bone, child, out) { return out.subVectors(child.getWorldPosition(_v3), bone.getWorldPosition(out.clone())).normalize(); }
+function setWorldPos(bone, p) { bone.parent.updateWorldMatrix(true, false); bone.position.copy(bone.parent.worldToLocal(p.clone())); bone.updateMatrixWorld(true); }
+
+/** rigBind: joint name -> bind position in the scale-root's space (from the first character built). */
+function calibrate(rigBind) {
+  const S = SOLDIER, sroot = new THREE.Group(), holder = new THREE.Group();
+  holder.rotation.y = Math.PI; holder.scale.setScalar(K);
+  sroot.add(holder); holder.add(S.scene);
+  sroot.updateMatrixWorld(true);
+  const B = bonesByName(S.scene);
+  // fingers round a grip, while the hands are still palm-down in the T-pose
+  for (const side of ['Left', 'Right']) {
+    for (const f in CURL) {
+      for (let i = 1; i <= 3; i++) {
+        const b = B[side + 'Hand' + f + i], c = B[side + 'Hand' + f + (i + 1)];
+        if (!b || !c) continue;
+        const d = dirTo(b, c, new THREE.Vector3());
+        const axis = new THREE.Vector3().crossVectors(d, DOWN);
+        if (axis.lengthSq() < 1e-6) continue;
+        turnWorld(b, new THREE.Quaternion().setFromAxisAngle(axis.normalize(), CURL[f][i - 1] * Math.PI / 180));
+      }
+    }
+    // arms down by the sides, palms in (the rig's bind pose)
+    const chain = [[side + 'Arm', side + 'ForeArm'], [side + 'ForeArm', side + 'Hand'], [side + 'Hand', side + 'HandMiddle1']];
+    for (const [a, b] of chain) turnWorld(B[a], new THREE.Quaternion().setFromUnitVectors(dirTo(B[a], B[b], new THREE.Vector3()), DOWN));
+    // straight legs
+    for (const [a, b] of [[side + 'UpLeg', side + 'Leg'], [side + 'Leg', side + 'Foot']]) turnWorld(B[a], new THREE.Quaternion().setFromUnitVectors(dirTo(B[a], B[b], new THREE.Vector3()), DOWN));
+  }
+  // the rig's proportions where it matters: shoulder sockets and arm lengths
+  for (const n of ['LeftArm', 'RightArm', ...RELENGTH]) setWorldPos(B[n], rigBind[JOINT_OF[n]]);
+  sroot.updateMatrixWorld(true);
+  // the bones we drive, parents first: mapped bones and anything between them
+  const order = [];
+  const want = new Set(Object.values(MAP));
+  const walk = (b, parentIdx) => {
+    const needed = want.has(b.name) || b.children.some((c) => c.isBone && subtreeHas(c, want));
+    if (!needed) return;
+    const i = order.length;
+    order.push({ name: b.name, parent: parentIdx });
+    for (const c of b.children) if (c.isBone) walk(c, i);
+  };
+  walk(B.Hips, -1);
+  S.order = order;
+  S.offQ = {}; S.pinOff = {}; S.scl = {};
+  for (const o of order) {
+    const b = B[o.name];
+    S.scl[o.name] = b.getWorldScale(_v).x;
+    if (want.has(o.name)) S.offQ[o.name] = b.getWorldQuaternion(new THREE.Quaternion());
+    if (PIN.has(o.name)) S.pinOff[o.name] = b.getWorldPosition(new THREE.Vector3()).sub(rigBind[JOINT_OF[o.name]]);
+  }
+  S.parQ = B.Hips.parent.getWorldQuaternion(new THREE.Quaternion());
+  S.parP = B.Hips.parent.getWorldPosition(new THREE.Vector3());
+  S.parS = B.Hips.parent.getWorldScale(new THREE.Vector3()).x;
+  holder.remove(S.scene);
+  S.calibrated = true;
+}
+function subtreeHas(b, names) { if (names.has(b.name)) return true; for (const c of b.children) if (c.isBone && subtreeHas(c, names)) return true; return false; }
+
+// ---------------------------------------------------------------- per character
+/**
+ * Put the soldier's body on a character's rig. joints: the rig's joints (in bind pose), scaleRoot: their parent.
+ * Returns { root, update(), cut(joint), setVisible(on) } or null.
+ */
+export function attachSoldier(kind, joints, scaleRoot, jointOrder) {
+  const S = SOLDIER, look = LOOKS[kind];
+  if (!S || !look) return null;
+  // rig bind positions in the scale-root's space
+  const bind = {};
+  for (const n of jointOrder) {
+    const j = joints[n], par = j.parent;
+    bind[n] = (par === scaleRoot ? new THREE.Vector3() : bind[par.name]).clone().add(j.position);
+  }
+  if (!S.calibrated) calibrate(bind);
+  const inst = SkeletonUtils.clone(S.scene);
+  const holder = new THREE.Group();
+  holder.name = 'soldier';
+  holder.rotation.y = Math.PI; holder.scale.setScalar(K);
+  holder.add(inst);
+  scaleRoot.add(holder);
+  const mat = S.mats[look.atlas];
+  inst.traverse((o) => {
+    if (!o.isSkinnedMesh) return;
+    o.material = mat;
+    o.visible = look.parts.includes(o.name);
+    o.castShadow = true; o.frustumCulled = false;
+  });
+  const B = bonesByName(inst);
+  let core = null;
+  inst.traverse((o) => { if (o.isSkinnedMesh && o.name === 'core') core = o; });
+  const order = S.order.map((o) => ({ bone: B[o.name], name: o.name, parent: o.parent, joint: JOINT_OF[o.name] || null,
+    offQ: S.offQ[o.name] || null, pin: S.pinOff[o.name] || null, scl: S.scl[o.name] }));
+  const n = order.length;
+  const Qs = Array.from({ length: n }, () => new THREE.Quaternion()), Ps = Array.from({ length: n }, () => new THREE.Vector3());
+  const myQ = {}, myP = {};
+  for (const j of jointOrder) { myQ[j] = new THREE.Quaternion(); myP[j] = new THREE.Vector3(); }
+  const parQ = S.parQ, parP = S.parP, parS = S.parS;
+  const inv = new THREE.Quaternion();
+
+  function update() {
+    // the rig in the scale-root's space
+    for (const j of jointOrder) {
+      const jt = joints[j], par = jt.parent;
+      if (par === scaleRoot) { myQ[j].copy(jt.quaternion); myP[j].copy(jt.position); }
+      else { const pn = par.name; myQ[j].multiplyQuaternions(myQ[pn], jt.quaternion); myP[j].copy(jt.position).applyQuaternion(myQ[pn]).add(myP[pn]); }
+    }
+    for (let i = 0; i < n; i++) {
+      const o = order[i], b = o.bone;
+      const pq = o.parent < 0 ? parQ : Qs[o.parent], pp = o.parent < 0 ? parP : Ps[o.parent];
+      const ps = o.parent < 0 ? parS : order[o.parent].scl;
+      if (o.offQ) {
+        Qs[i].multiplyQuaternions(myQ[o.joint], o.offQ);
+        b.quaternion.multiplyQuaternions(inv.copy(pq).invert(), Qs[i]);
+      } else Qs[i].multiplyQuaternions(pq, b.quaternion);
+      if (o.pin) {
+        Ps[i].copy(o.pin).applyQuaternion(myQ[o.joint]).add(myP[o.joint]);
+        b.position.subVectors(Ps[i], pp).applyQuaternion(inv.copy(pq).invert()).divideScalar(ps);
+      } else Ps[i].copy(b.position).multiplyScalar(ps).applyQuaternion(pq).add(pp);
+    }
+  }
+  update();
+  const skin = {
+    root: holder, owner: scaleRoot,
+    update,
+    /** Dismemberment: the bone carrying that joint collapses into its pivot (the rig's stump and gib take over). */
+    cut(joint) { const b = B[MAP[joint]]; if (b) b.scale.setScalar(1e-4); },
+    setVisible(on) { holder.visible = on; },
+    /** Lip-sync: 0 closed .. 1 open (the jaw morph on the body). */
+    setJaw(k) { if (core && core.morphTargetInfluences) core.morphTargetInfluences[0] = k; },
+    dispose() { LIVE.delete(skin); if (holder.parent) holder.parent.remove(holder); }
+  };
+  LIVE.add(skin);
+  return skin;
+}
+
+const LIVE = new Set();
+/** Once a frame before rendering: every skin on screen follows its rig (animator, ragdoll, cutscene or IK). */
+export function updateSoldiers() {
+  for (const s of LIVE) {
+    // only the ones in the scene and showing
+    let o = s.root, shown = true;
+    while (o) { if (!o.visible) { shown = false; break; } if (!o.parent) break; o = o.parent; }
+    if (!shown || !o.isScene) continue;
+    s.update();
+  }
+}

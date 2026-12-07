@@ -10,6 +10,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { G } from './state.js';
 import { CONFIG, QUALITY } from './config.js';
 import { clamp } from './utils.js';
+import { updateSoldiers } from './models/soldier.js';
 
 const R = CONFIG.render;
 
@@ -260,6 +261,7 @@ export class Renderer {
     this.lens.time.value = G.realTime;
     this.nvg.time.value = G.realTime;
     this.r.info.reset();
+    updateSoldiers();
     this.composer.render(realDt);
     G.debug.drawCalls = this.r.info.render.calls;
     G.debug.tris = this.r.info.render.triangles;

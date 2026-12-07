@@ -212,6 +212,7 @@ export class Gore {
     const centre = _w.set(0, 0.11, 0).applyMatrix4(head.matrixWorld);
     const cAF = this.al.toLocal(centre, new THREE.Vector3());
     for (const ch of head.children) ch.visible = false;
+    if (c.skin) c.skin.cut('head');
     this.stump(c, 'head', true);
     // 6 to 8 gibs: flesh, bone and mask
     const mask = new THREE.MeshStandardMaterial({ color: c.spec.maskColour || c.spec.skin || '#222', roughness: 0.7 });
@@ -251,7 +252,8 @@ export class Gore {
     for (const jn of sub) {
       const j = c.joints[jn];
       for (const ch of j.children) {
-        if (!ch.isMesh || !ch.visible) continue;
+        // a skinned soldier's limb flies as its hidden rig segment (the skin's bone collapses below)
+        if (!ch.isMesh || !(ch.visible || (c.skin && ch.userData.seg))) continue;
         const copy = new THREE.Mesh(ch.geometry, ch.material);
         copy.castShadow = true; copy.renderOrder = ch.renderOrder;
         _m.multiplyMatrices(_mi, ch.matrixWorld);
@@ -261,6 +263,7 @@ export class Gore {
       }
       c.severed.add(jn);
     }
+    if (c.skin) c.skin.cut(cut);
     // gib root in AF
     this.group.updateMatrixWorld(true);
     _m.copy(this.group.matrixWorld).invert().multiply(cj.matrixWorld);

@@ -61,6 +61,7 @@ export function startAnimPreview(params) {
     if (d.weapon) a.setWeapon(buildWeapon(d.weapon), d.hold, d.shield ? buildShield() : null);
     return { def: d, c, a, home: new THREE.Vector3(d.x, 0, d.z) };
   });
+  if (G.debug) G.debug.animActors = actors;
 
   const list = [...LOCO.map((l) => l[0]), ...CLIP_NAMES.filter((n) => n !== 'leanLeft' && n !== 'leanRight')];
   let idx = Math.max(0, list.indexOf(params.get('clip') || 'loco:walk'));

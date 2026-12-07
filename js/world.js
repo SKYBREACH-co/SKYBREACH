@@ -30,6 +30,7 @@ import { HijackerBrain, AIShared } from './ai/brain.js';
 import { initPerception, refreshOps } from './ai/perception.js';
 import { Scoring } from './mission/scoring.js';
 import { Director } from './mission/objectives.js';
+import { loadSoldier } from './models/soldier.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -53,6 +54,9 @@ export async function buildWorld(progress) {
   G.world.vmScene = render.vmScene;
   G.rig = new CameraRig(render.camera);
   await yieldFrame();
+
+  progress(0.15, 'Kitting out the squad…');
+  await loadSoldier();
 
   progress(0.2, 'Painting the night sky…');
   G.weather = G.settings.weather || 'clear';

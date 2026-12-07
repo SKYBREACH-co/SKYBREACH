@@ -5,6 +5,7 @@ import { CONFIG, UNLOCKS } from '../config.js';
 import { roundedBox, taperedCapsule, merge, tint, xform } from './geom.js';
 import { makeCamo, makeGlow, makeLabel } from '../textures.js';
 import { mulberry32 } from '../utils.js';
+import { attachSoldier, hasLook } from './soldier.js';
 
 export const JOINTS = ['pelvis', 'spine', 'chest', 'neck', 'head', 'shoulderL', 'upperArmL', 'foreArmL', 'handL',
   'shoulderR', 'upperArmR', 'foreArmR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
@@ -293,14 +294,27 @@ export function buildCharacter(kind = 'operator', opts = {}) {
   }
 
   // jaw pivot near the ears
-  let jaw = null;
+  let jaw = null, jawMesh = null;
   if (jawParts.length) {
     jaw = new THREE.Object3D();
     jaw.position.set(0, 0.07, -0.01);
-    const jm = new THREE.Mesh(merge(jawParts), material);
-    jm.castShadow = true;
-    jaw.add(jm);
+    jawMesh = new THREE.Mesh(merge(jawParts), material);
+    jawMesh.castShadow = true;
+    jaw.add(jawMesh);
     joints.head.add(jaw);
+  }
+
+  // the skinned soldier (operators, Mercer, hijackers, Voss) wears its own body; the segment meshes are kept hidden
+  // as the pieces gore throws, and a little gear stays on the joints (the grapple launcher, role stripes, armband)
+  for (const n in segments) segments[n].userData.seg = true;
+  let skin = null;
+  if (hasLook(kind) && !opts.plain) {
+    skin = attachSoldier(kind, joints, scaleRoot, JOINTS);
+    if (skin) {
+      for (const n in segments) segments[n].visible = false;
+      if (jawMesh) jawMesh.visible = false;
+      addGear(spec, joints, M.plain);
+    }
   }
 
   // NVG (flips up/down), lenses glow green when down; helmet IR strobe visible only through NVGs
@@ -329,6 +343,11 @@ export function buildCharacter(kind = 'operator', opts = {}) {
     joints.head.add(oxygen);
   }
 
+  // the goggles and the strobe sit on the soldier's helmet, a little lower and further forward than on the built-in one
+  if (skin && nvg) { nvg.position.set(0, 0.17, -0.128); irStrobe.position.set(0, 0.228, 0.05); }
+  // stowed, the goggles fold up against the front of the helmet
+  const nvgStow = skin ? 1.95 : 1.6;
+
   // hitboxes
   const hitboxes = [];
   for (const n in HITBOX) {
@@ -347,13 +366,17 @@ export function buildCharacter(kind = 'operator', opts = {}) {
   root.add(far);
 
   const character = {
-    kind, spec, root, scaleRoot, joints, segments, hitboxes, nvg, irStrobe, oxygen, material, far, farStrobe: strobe, lod: 0,
-    nvgDown: false, nvgT: 0,
+    kind, spec, root, scaleRoot, joints, segments, hitboxes, nvg, irStrobe, oxygen, material, far, farStrobe: strobe, lod: 0, skin,
+    nvgDown: false, nvgT: 0, nvgStow,
     severed: new Set(), headless: false,
     setNVG(down) { character.nvgDown = down; },
     setOxygen(on) { if (oxygen) oxygen.visible = on; },
     /** Lip-sync: 0 closed .. 1 fully open. */
-    setJaw(open) { if (jaw) jaw.rotation.x = -Math.max(0, Math.min(1, open)) * 0.32; },
+    setJaw(open) {
+      const k = Math.max(0, Math.min(1, open));
+      if (jaw) jaw.rotation.x = -k * 0.32;
+      if (skin) skin.setJaw(k);
+    },
     setLOD(level) {
       if (character.lod === level) return;
       character.lod = level;
@@ -364,7 +387,7 @@ export function buildCharacter(kind = 'operator', opts = {}) {
       if (!nvg) return;
       const target = character.nvgDown ? 1 : 0;
       character.nvgT += Math.sign(target - character.nvgT) * Math.min(Math.abs(target - character.nvgT), dt / 0.6);
-      nvg.rotation.x = (1 - character.nvgT) * 1.6;
+      nvg.rotation.x = (1 - character.nvgT) * character.nvgStow;
       lensMat(character).emissiveIntensity = character.nvgT > 0.95 ? 2.2 : 0;
     },
     updateHitboxes() {
@@ -373,7 +396,8 @@ export function buildCharacter(kind = 'operator', opts = {}) {
     jointWorld(name, out) { return joints[name].getWorldPosition(out); },
     setColourTint(c) { material.color.set(c); },
     dispose() {
-      root.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+      if (skin) skin.dispose();
+      root.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && o.geometry) o.geometry.dispose(); });
     }
   };
   if (nvg) {
@@ -385,6 +409,32 @@ export function buildCharacter(kind = 'operator', opts = {}) {
   return character;
 }
 function lensMat(c) { return c._lens || mats().nvgLens; }
+
+/** Gear worn over the skinned soldier, on the rig's joints: what tells the squad and the bosses apart. */
+function addGear(spec, joints, material) {
+  const gear = {};
+  const add = (j, part) => (gear[j] = gear[j] || []).push(part);
+  if (spec.grapple) {
+    add('chest', P(RB(0.09, 0.09, 0.16, 0.02, [-0.09, 0.2, -0.24]), '#2A2C2F'));
+    add('chest', P(CYL(0.022, 0.022, 0.12, [-0.09, 0.2, -0.34], [Math.PI / 2, 0, 0], 8), '#1E1F21'));
+    add('chest', P(CYL(0.025, 0.025, 0.01, [-0.04, 0.24, -0.29], [Math.PI / 2, 0, 0], 8), '#D8D8D0'));
+    add('chest', P(CYL(0.08, 0.08, 0.07, [0, 0.1, 0.24], [Math.PI / 2, 0, 0], 14), '#2A2C2F'));
+  }
+  // role stripes round both upper arms (operators), the red armband (Voss), a headset for Voss
+  if (spec.stripe && spec.grapple) for (const s of ['L', 'R']) add('upperArm' + s, P(CYL(0.066, 0.063, 0.035, [0, -0.1, 0], null, 12), spec.stripe));
+  if (spec.armband) add('upperArmL', P(CYL(0.066, 0.063, 0.05, [0, -0.12, 0], null, 12), spec.armband));
+  if (spec.headset) {
+    for (const s of [-1, 1]) add('head', P(CYL(0.042, 0.042, 0.03, [s * 0.09, 0.1, 0.02], [0, 0, Math.PI / 2], 10), '#1B1D1F'));
+    add('head', P(xform(new THREE.TorusGeometry(0.1, 0.008, 4, 12, Math.PI), { pos: [0, 0.1, 0.02] }), '#1B1D1F'));
+    add('head', P(RB(0.01, 0.01, 0.09, 0.003, [-0.08, 0.05, -0.05], [0, 0.6, 0]), '#1B1D1F'));
+  }
+  for (const j in gear) {
+    const m = new THREE.Mesh(merge(gear[j]), material);
+    m.castShadow = true;
+    m.name = j + 'Gear';
+    joints[j].add(m);
+  }
+}
 
 export function callsignTag(text, colour) {
   const lbl = makeLabel(text, colour, 'rgba(0,0,0,0.45)', 40);

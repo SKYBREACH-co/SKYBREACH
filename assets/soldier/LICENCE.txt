@@ -1,0 +1,17 @@
+Soldier model and textures
+
+"Rigged and Textured Mid-Poly Soldier" by DenisAlbu
+https://sketchfab.com/DenisAlbu
+https://sketchfab.com/3d-models/rigged-and-textured-mid-poly-soldier-29883983eddd4808a4f90aec5ca57f16
+
+Licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+http://creativecommons.org/licenses/by-sa/4.0/
+
+Changes made for SKYBREACH:
+- textures packed into atlases and converted to WebP; two recoloured versions (hijacker, Voss)
+- the "SWAT" lettering on the vest painted out, and the nostrils shaded
+- the body mesh simplified to about 40% of its triangles
+- bone names simplified, unseen skin removed, parts joined into three meshes, mesh compressed
+- a jaw-open morph target and a small mouth interior added for lip-sync
+
+These adapted files (everything in this folder) are shared under the same licence, CC BY-SA 4.0.

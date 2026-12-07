@@ -43,11 +43,13 @@ const LensShader = {
   uniforms: {
     tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.35 }, grain: { value: 0.02 },
     chroma: { value: 0.0015 }, flash: { value: 0 }, damage: { value: 0 }, pulse: { value: 0 },
-    rain: { value: 0 }, aspect: { value: 1.5 }, red: { value: 0 }, blur: { value: 0 }, streak: { value: 0 }
+    rain: { value: 0 }, aspect: { value: 1.5 }, red: { value: 0 }, blur: { value: 0 }, streak: { value: 0 },
+    blood: { value: 0 }, bloodRun: { value: 0 }, drops: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float time, vignette, grain, chroma, flash, damage, pulse, rain, aspect, red, blur, streak;
+    uniform sampler2D tDiffuse; uniform float time, vignette, grain, chroma, flash, damage, pulse, rain, aspect, red, blur, streak, blood, bloodRun;
+    uniform vec4 drops[12];
     varying vec2 vUv;
     float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     vec2 hash2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
@@ -64,6 +66,23 @@ const LensShader = {
         vec2 q = g - c;
         float m = smoothstep(0.16, 0.0, length(q * vec2(1.0, 0.8))) * step(0.55, r.y);
         uv += q * m * 0.04 * rain;
+      }
+      // lens blood: droplets (x, y, radius, run speed) that slide down leaving a thinning trail, refracting the view
+      float bm = 0.0;
+      if (blood > 0.0) {
+        vec2 boff = vec2(0.0);
+        for (int i = 0; i < 12; i++) {
+          vec4 dp = drops[i];
+          if (dp.z <= 0.0) continue;
+          float run = bloodRun * dp.w;
+          vec2 q = (vUv - vec2(dp.x, dp.y - run)) * vec2(aspect, 1.0);
+          float r = dp.z * (1.0 - 0.25 * min(1.0, bloodRun));
+          float drop = smoothstep(r, r * 0.55, length(q * vec2(1.0, 0.85)));
+          float trail = smoothstep(r * 0.45, r * 0.1, abs(q.x)) * step(0.0, q.y) * step(q.y, run) * (1.0 - q.y / max(run, 0.001)) * 0.7;
+          bm = max(bm, max(drop, trail));
+          boff += q * drop;
+        }
+        uv -= boff * 0.25 * blood;
       }
       float ca = chroma * (1.0 + damage * 4.0) * length(d) * 2.0;
       vec3 col;
@@ -90,6 +109,7 @@ const LensShader = {
         float line = thin * smoothstep(0.7, 1.0, flow) * step(0.72, h) * smoothstep(0.3, 0.8, rad);
         col += vec3(0.6, 0.66, 0.74) * line * streak * 0.22;
       }
+      col = mix(col, col * vec3(0.55, 0.06, 0.05) + vec3(0.09, 0.0, 0.0), bm * blood);
       float r2 = dot(d * vec2(aspect, 1.0), d * vec2(aspect, 1.0));
       float vig = 1.0 - vignette * smoothstep(0.15, 0.9, r2);
       col *= vig;
@@ -119,6 +139,7 @@ export class Renderer {
     this.vmScene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(75, 1, R.NEAR, R.FAR);
     this.vmCamera = new THREE.PerspectiveCamera(CONFIG.camera.VM_FOV, 1, 0.01, 10);
+    this.vmCamera.layers.enable(1); // view-model weapons live on layer 1
     this.cameras = { main: this.camera, viewModel: this.vmCamera };
     this.scene.add(this.camera);
 

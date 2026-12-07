@@ -187,6 +187,7 @@ export class CharacterController {
     this.yaw = 0; this.crouch = false; this.crouchK = 0; this.lean = 0; this.speed = 0; this.running = false;
     this.grid = null; this.crewRest = false; this.bounds = null;
     this.stepPhase = 0; this.onStep = null;
+    this.runBlock = 0;                 // seconds before running is allowed again (firing stops a sprint)
   }
   setGrid(grid, opts = {}) { this.grid = grid; this.crewRest = !!opts.crewRest; this.bounds = opts.bounds || null; this.floorY = opts.floorY ?? CONFIG.cabin.FLOOR_Y; }
   /** input: { move: {x, y}, run, crouchToggle, leanL, leanR }, yaw: camera yaw. speedMult scales (stagger, carry). */
@@ -197,7 +198,8 @@ export class CharacterController {
     const crouched = this.crouch || forcedCrouch;
     this.crouchK = damp(this.crouchK, crouched ? 1 : 0, 10, dt);
     const mv = input.move, mag = Math.min(1, Math.hypot(mv.x, mv.y));
-    this.running = !!input.run && !crouched && mv.y > 0.3;
+    if (this.runBlock > 0) this.runBlock -= dt;
+    this.running = !!input.run && !crouched && mv.y > 0.3 && this.runBlock <= 0;
     const speed = (crouched ? PL.CROUCH_WALK : this.running ? PL.RUN : PL.WALK) * mag * speedMult;
     let dx = 0, dz = 0;
     if (mag > 0.05) {

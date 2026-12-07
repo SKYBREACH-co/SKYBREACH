@@ -186,7 +186,7 @@ export const CONFIG = {
     LED_LERP: 0.4,            // seconds for the LED strips to change colour
     MODES: {
       silent: { led: '#6A5ACD', light: '#7466E0', intensity: 1.5, ambient: 0.16, sky: '#3A3466', ground: '#0B0A14', path: 0.7, spot: 1.5 },
-      alarm: { led: '#FFFFFF', light: '#F2F5FF', intensity: 6, ambient: 0.55, sky: '#C8D0E0', ground: '#2A2D33', path: 0.5, spot: 6 },
+      alarm: { led: '#FFFFFF', light: '#F2F5FF', intensity: 2.4, ambient: 0.3, sky: '#C8D0E0', ground: '#2A2D33', path: 0.5, spot: 2.6 },
       dive: { led: '#FF2A2A', light: '#FF2A18', intensity: 3, ambient: 0.18, sky: '#6A1A14', ground: '#1A0504', path: 3, spot: 2.5 },
       dark: { led: '#2A2440', light: '#5A4E90', intensity: 0.4, ambient: 0.06, sky: '#1A1830', ground: '#050508', path: 0.5, spot: 0 }
     },

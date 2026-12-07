@@ -44,6 +44,7 @@ export class CameraRig {
     this.firstFollow = true;
     this.offsetLocal = new THREE.Vector3(); // extra offset (lean etc.) for first person
     this.bob = new THREE.Vector3();
+    this.kickPitch = 0; this.kickYaw = 0;    // recoil offsets (radians) added to the first-person view
   }
 
   setMode(mode, opts = {}) {
@@ -134,7 +135,7 @@ export class CameraRig {
         break;
       }
       case 'first': {
-        _e.set(this.pitch, this.yaw, this.roll, 'YXZ');
+        _e.set(this.pitch + this.kickPitch, this.yaw + this.kickYaw, this.roll, 'YXZ');
         this.localQuat.setFromEuler(_e);
         this.localPos.copy(this.target).add(this.offsetLocal).add(this.bob);
         break;
@@ -194,9 +195,9 @@ export class CameraRig {
     this.lastWorldQuat.copy(_q);
   }
 
-  // Direction the player is looking, in the rig's space.
+  // Direction the player is looking (recoil included), in the rig's space.
   lookDir(out) {
-    _e.set(this.pitch, this.yaw, 0, 'YXZ');
+    _e.set(this.pitch + this.kickPitch, this.yaw + this.kickYaw, 0, 'YXZ');
     return out.set(0, 0, -1).applyEuler(_e);
   }
   // Camera world forward

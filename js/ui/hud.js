@@ -18,6 +18,7 @@ const OUT_TEXT = {
   lineIntake: 'Your line went through an engine.',
   lineChafe: 'Your line chafed through on the tail.',
   fell: 'You slid off the roof.',
+  bledOut: 'You bled out before anyone reached you.',
   ripped: 'You stood up. The wind took you.',
   impact: 'Too badly hurt to hold on.',
   injured: 'Too badly hurt to hold on.'
@@ -37,6 +38,7 @@ export class HUD {
     this.build();
     G.bus.on('phase:enter', () => this.onPhase());
     G.bus.on('player:ingested', (d) => { this.lastEngine = d.engine + 1; });
+    G.bus.on('civilian:hit', (d) => { if (G.local && d.by === G.local.id) this.banner('CIVILIAN HIT', '−500', H.RED); });
   }
 
   build() {
@@ -121,6 +123,26 @@ export class HUD {
       <div class="h-ovr-l label">HATCH OVERRIDE</div><div class="h-pips"></div>`;
     this.ovrZone = this.ovr.querySelector('.zone'); this.ovrNeedle = this.ovr.querySelector('.needle'); this.ovrPips = this.ovr.querySelector('.h-pips');
     this.ovrSvg = this.ovr.querySelector('svg');
+
+    // interior: crosshair, hit marker, ammo and kit, health, downed
+    this.cross = mk('h-cross');
+    this.cross.innerHTML = '<i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b></b>';
+    this.crossBars = [...this.cross.querySelectorAll('i')];
+    this.hitm = mk('h-hitm');
+    this.hitm.innerHTML = '<svg viewBox="0 0 40 40"><line x1="6" y1="6" x2="15" y2="15"/><line x1="34" y1="6" x2="25" y2="15"/><line x1="6" y1="34" x2="15" y2="25"/><line x1="34" y1="34" x2="25" y2="25"/></svg>';
+    this.ammo = mk('h-ammo');
+    this.ammo.innerHTML = '<div class="h-am-w"></div><div class="h-am-n"><b></b><span></span></div><div class="h-am-m"></div><div class="h-am-k"></div>';
+    this.amW = this.ammo.querySelector('.h-am-w'); this.amN = this.ammo.querySelector('.h-am-n b'); this.amS = this.ammo.querySelector('.h-am-n span');
+    this.amM = this.ammo.querySelector('.h-am-m'); this.amK = this.ammo.querySelector('.h-am-k');
+    this.ihealth = mk('h-ihealth');
+    this.ihealth.innerHTML = '<div class="label">HEALTH</div><div class="h-ih"><div class="h-bar"><i></i></div><b></b></div>';
+    this.ihFill = this.ihealth.querySelector('i'); this.ihNum = this.ihealth.querySelector('b');
+    this.magChk = mk('h-magchk');
+    this.cookBar = mk('h-cook'); this.cookBar.innerHTML = '<div class="label">FLASHBANG</div><div class="h-bar"><i></i></div>';
+    this.cookFill = this.cookBar.querySelector('i');
+    this.down = mk('h-down');
+    this.downT = el('div', 'h-down-t stencil', 'DOWNED'); this.downS = el('div', 'h-down-s');
+    this.down.append(this.downT, this.downS);
 
     // out screen
     this.out = mk('h-out');
@@ -272,12 +294,15 @@ export class HUD {
       setHTML(this.ovrPips, pips);
     }
 
+    // interior combat
+    this.updateCombat(p, info, st, realDt);
+
     // out
-    const isOut = st === 'out';
+    const isOut = st === 'out' || st === 'kia';
     show(this.out, isOut);
     if (isOut) {
       const reason = info.outReason || p.outReason;
-      setText(this.outT, reason === 'ingested' ? 'KIA' : 'RESERVE DEPLOYED');
+      setText(this.outT, reason === 'ingested' || st === 'kia' ? 'KIA' : 'RESERVE DEPLOYED');
       setText(this.outR, (OUT_TEXT[reason] || 'You are out.').replace('{e}', this.lastEngine || 1));
       setText(this.outS, G.mode === 'solo' ? 'Restarting from the ' + (G.mission.checkpoint || 'ramp').toUpperCase() + ' checkpoint…' : 'Spectating until the next checkpoint');
     }
@@ -290,5 +315,67 @@ export class HUD {
     }
   }
 }
+
+HUD.prototype.updateCombat = function (p, info, st, realDt) {
+  const cb = st === 'interior' ? info.combat : null;
+  const dn = info.downed;
+  const armed = !!cb && !dn;
+  // crosshair: four bars that open with the spread, hidden while aiming down sights or running
+  const cam = G.render.camera, h = G.render.height || window.innerHeight;
+  const showCross = armed && cb.ads < 0.6 && !(p.cc && p.cc.running);
+  show(this.cross, showCross);
+  if (showCross) {
+    const gap = Math.max(4, Math.tan(cb.spread * Math.PI / 180) / Math.tan(cam.fov * Math.PI / 360) * h / 2);
+    const g = gap.toFixed(1) + 'px';
+    if (this.cross._g !== g) {
+      this.cross._g = g;
+      this.crossBars[0].style.transform = 'translate(-50%, calc(-100% - ' + g + '))';
+      this.crossBars[1].style.transform = 'translate(-50%, ' + g + ')';
+      this.crossBars[2].style.transform = 'translate(calc(-100% - ' + g + '), -50%)';
+      this.crossBars[3].style.transform = 'translate(' + g + ', -50%)';
+    }
+    this.cross.classList.toggle('dim', !!cb.reloading);
+  }
+  // hit marker: white on a hit, red on a kill, 0.3 s
+  const hm = armed && cb.hit && G.realTime - cb.hit.t < 0.3;
+  show(this.hitm, !!hm);
+  if (hm) { this.hitm.classList.toggle('kill', !!cb.hit.kill); this.hitm.classList.toggle('head', !!cb.hit.head); }
+  // ammo and kit (Tier One hides the count: use mag checks)
+  show(this.ammo, armed);
+  if (armed) {
+    const showCount = p.diff ? p.diff.ammoHud : true;
+    setText(this.amW, cb.weapon + (cb.nvg ? '  ·  NVG' : ''));
+    setText(this.amN, showCount ? String(cb.mag) : '—');
+    setText(this.amS, showCount ? '/ ' + cb.magSize : '');
+    this.amN.classList.toggle('low', showCount && cb.mag <= cb.magSize * 0.2);
+    let pips = '';
+    for (let i = 0; i < cb.spares; i++) pips += '<i></i>';
+    setHTML(this.amM, pips + (cb.reloading ? '<em>RELOADING</em>' : ''));
+    setHTML(this.amK, '<span>FLASH <b>' + cb.flash + '</b></span><span>MED <b>' + cb.medkits + '</b></span>');
+  }
+  show(this.magChk, armed && !!cb.magInfo);
+  if (armed && cb.magInfo) setText(this.magChk, 'MAGAZINE: ' + cb.magInfo.text + '  ·  ' + cb.magInfo.spares + ' SPARE');
+  show(this.cookBar, armed && cb.cooking > 0);
+  if (armed && cb.cooking > 0) { this.cookFill.style.width = clamp(cb.cooking * 100, 0, 100) + '%'; this.cookFill.style.background = cb.cooking > 0.75 ? H.RED : H.AMBER; }
+  // health
+  const inside = st === 'interior';
+  show(this.ihealth, inside);
+  if (inside) {
+    this.ihFill.style.width = clamp(p.health, 0, 100) + '%';
+    this.ihFill.style.background = p.health < CONFIG.player.LOW_HEALTH ? H.RED : H.CYAN;
+    setText(this.ihNum, String(Math.ceil(p.health)));
+  }
+  // downed: bleeding out
+  show(this.down, inside && !!dn);
+  if (inside && dn) {
+    const s = Math.ceil(dn.left);
+    setText(this.downS, 'BLEEDING OUT  0:' + String(s).padStart(2, '0') + (G.mode === 'solo' ? '' : '  ·  HOLD ON FOR A MEDIC'));
+  }
+  // heartbeat under 40 health
+  if (inside && !dn && p.health < CONFIG.player.LOW_HEALTH && p.health > 0) {
+    this.heartT = (this.heartT || 0) - realDt;
+    if (this.heartT <= 0) { this.heartT = 0.6 + p.health / CONFIG.player.LOW_HEALTH * 0.6; G.audio.sfx('heartbeat', { gain: 0.5 }); }
+  }
+};
 
 function escapeHTML(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

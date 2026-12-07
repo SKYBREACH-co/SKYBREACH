@@ -733,11 +733,15 @@ export function buildCabin(airliner) {
   const hemiSave = { on: false };
 
   const cabin = {
-    group, zones, grid, crewGrid, seats, curtains, curtainCells, lavs, masks, cockpit, cockpitDoor, stairDoor, points, spot, materials: M,
+    group, zones, grid, crewGrid, seats, curtains, curtainCells, lavs, masks, cockpit, cockpitDoor, stairDoor, points, spot, materials: M, windows,
+    /** Is (z, y) on the hull inside a window opening? */
+    windowAt(z, y) { return Math.abs(y - CB.WINDOW_Y) < CB.WINDOW_H / 2 && !!holeAt(z); },
     stair: { x: STAIR.x, z: STAIR.z, top: new THREE.Vector3(0.3, CR_FLOOR, STAIR.z[1] + 0.2), bottom: new THREE.Vector3((STAIR.x[0] + STAIR.x[1]) / 2, FY, STAIR.z[0] - 0.35), open: 0 },
     get mode() { return st.mode; },
     get active() { return st.active; },
     halfWidth,
+    /** Inner trim section at z: { r, cy }. */
+    section: sec,
     /** Show the cabin (lights on, moon and exterior lights off) or hide it entirely. */
     setActive(on) {
       if (st.active === on) return;

@@ -349,3 +349,162 @@ export function raycastCabinShell(ro, rd, maxT, opts) {
   if (rd.y > 1e-6 && ceilY !== undefined) { const t = (ceilY - ro.y) / rd.y; if (t > 0 && t < maxT && (!best || t < best.t)) best = { t, kind: 'ceiling', normal: new THREE.Vector3(0, -1, 0) }; }
   return best;
 }
+
+// ---------------------------------------------------------------- bullets and blasts in the cabin (Airliner Frame)
+const CB = CONFIG.cabin;
+const GALLEY_Z = [[12.6, 16.6], [-2.8, -0.4], [-14.9, -12.5], [-27.5, -24.5]];
+const SURFACE_OF_CELL = (z, v) => {
+  if (v === CELL.SEAT) return 'fabric';
+  if (v === CELL.LOW) return 'steel';
+  for (const [a, b] of GALLEY_Z) if (z > a && z < b) return 'steel';
+  return 'plastic';
+};
+const CELL_TOP = { [CELL.WALL]: CB.CEIL_Y + 0.1, [CELL.SEAT]: CB.FLOOR_Y + CB.SEAT_BACK_H, [CELL.LOW]: CB.FLOOR_Y + 0.95 };
+
+/** Shell hit: the inner trim (a circle of the section's radius about its centre line), refined in the nose taper. */
+function shellT(cab, ro, rd, maxT) {
+  let s = cab.section(ro.z), t = -1;
+  for (let k = 0; k < 3; k++) {
+    const oy = ro.y - s.cy;
+    const a = rd.x * rd.x + rd.y * rd.y;
+    if (a < 1e-9) return -1;
+    const b = 2 * (ro.x * rd.x + oy * rd.y), c = ro.x * ro.x + oy * oy - s.r * s.r;
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) return -1;
+    t = (-b + Math.sqrt(disc)) / (2 * a);
+    if (t <= 0) return -1;
+    const z = ro.z + rd.z * t;
+    const s2 = cab.section(z);
+    if (Math.abs(s2.r - s.r) < 0.005 && Math.abs(s2.cy - s.cy) < 0.005) break;
+    s = s2;
+  }
+  return t > 0 && t < maxT ? t : -1;
+}
+
+/**
+ * A round through the cabin from ro along unit rd (Airliner Frame). Tests the floor, the ceiling, the hull trim (and
+ * its windows) and the collision grid's solid cells at their heights: walls and monuments are full height, seat
+ * backs and carts low. Closed curtains let rounds through (listed in out.curtains); the closed cockpit door stops them.
+ * Returns out = { t, point, normal, surface } or null. Surfaces: carpet, ceiling, hull, window, plastic, steel, fabric, door.
+ */
+export function raycastCabin(cab, ro, rd, maxT, out = {}) {
+  const crew = ro.y > CB.CREW_REST_FLOOR - 0.05 && ro.z > 12.2 && ro.z < 17.1 && Math.abs(ro.x) < 1.7;
+  const grid = crew ? cab.crewGrid : cab.grid;
+  const floorY = crew ? CB.CREW_REST_FLOOR : CB.FLOOR_Y;
+  let bestT = maxT, surface = null;
+  if (!out.normal) out.normal = new THREE.Vector3();
+  if (!out.point) out.point = new THREE.Vector3();
+  out.curtains = out.curtains || [];
+  out.curtains.length = 0;
+  // floor and ceiling (the crew rest's ceiling is the crown shell)
+  if (rd.y < -1e-6) { const t = (floorY - ro.y) / rd.y; if (t > 0 && t < bestT) { bestT = t; surface = crew ? 'fabric' : 'carpet'; out.normal.set(0, 1, 0); } }
+  if (!crew && rd.y > 1e-6) { const t = (CB.CEIL_Y - ro.y) / rd.y; if (t > 0 && t < bestT) { bestT = t; surface = 'ceiling'; out.normal.set(0, -1, 0); } }
+  const ts = shellT(cab, ro, rd, bestT);
+  if (ts > 0) {
+    bestT = ts; const hx = ro.x + rd.x * ts, hy = ro.y + rd.y * ts, hz = ro.z + rd.z * ts;
+    const s = cab.section(hz);
+    surface = !crew && cab.windowAt(hz, hy) ? 'window' : 'hull';
+    out.normal.set(-hx, -(hy - s.cy), 0).normalize();
+  }
+  // grid cells along the ray (xz DDA) up to bestT
+  const dx = rd.x, dz = rd.z, cell = grid.cell;
+  let c = grid.col(ro.x), r = grid.row(ro.z);
+  const stepC = dx > 0 ? 1 : -1, stepR = dz > 0 ? 1 : -1;
+  const tdC = Math.abs(dx) > 1e-9 ? Math.abs(cell / dx) : Infinity, tdR = Math.abs(dz) > 1e-9 ? Math.abs(cell / dz) : Infinity;
+  let tC = Math.abs(dx) > 1e-9 ? ((dx > 0 ? grid.x0 + (c + 1) * cell : grid.x0 + c * cell) - ro.x) / dx : Infinity;
+  let tR = Math.abs(dz) > 1e-9 ? ((dz > 0 ? grid.z0 + (r + 1) * cell : grid.z0 + r * cell) - ro.z) / dz : Infinity;
+  let tIn = 0, axis = -1, guard = 0;
+  while (tIn < bestT && guard++ < 400) {
+    const tOut = Math.min(tC, tR);
+    if (tIn > 0 && grid.inside(c, r)) {
+      const v = grid.data[r * grid.cols + c];
+      let solid = false, top = 0, surf = null;
+      if (v === CELL.WALL) { solid = true; top = crew ? 9 : CELL_TOP[CELL.WALL]; surf = SURFACE_OF_CELL(ro.z + dz * tIn, v); }
+      else if (v === CELL.SEAT || v === CELL.LOW) { solid = !crew; top = CELL_TOP[v]; surf = SURFACE_OF_CELL(ro.z + dz * tIn, v); }
+      else if (v === CELL.CURTAIN) {
+        const d = grid.doors.get(r * grid.cols + c);
+        if (d && d.kind === 'door' && !d.open) { solid = true; top = CB.FLOOR_Y + 2.0; surf = 'door'; }
+        else if (d && d.curtain && !d.open && out.curtains.indexOf(d.curtain) < 0) out.curtains.push(d.curtain);
+      }
+      if (solid) {
+        const yIn = ro.y + rd.y * tIn;
+        if (yIn <= top && yIn >= floorY - 0.01) {
+          bestT = tIn; surface = surf;
+          if (axis === 0) out.normal.set(-stepC, 0, 0); else out.normal.set(0, 0, -stepR);
+          break;
+        }
+        if (rd.y < -1e-6) {
+          const tTop = (top - ro.y) / rd.y;
+          if (tTop > tIn && tTop < tOut && tTop < bestT) { bestT = tTop; surface = surf; out.normal.set(0, 1, 0); break; }
+        }
+      }
+    } else if (tIn === 0 && !grid.inside(c, r)) break;
+    if (tC < tR) { c += stepC; tIn = tC; tC += tdC; axis = 0; } else { r += stepR; tIn = tR; tR += tdR; axis = 1; }
+    if (!grid.inside(c, r)) break;
+  }
+  if (!surface) return null;
+  out.t = bestT; out.surface = surface;
+  out.point.copy(ro).addScaledVector(rd, bestT);
+  return out;
+}
+
+/**
+ * A ray (world space) against characters' hitbox capsules. targets: objects with { c (character), hittable }.
+ * Hitboxes are refreshed from the last rendered pose. Returns { target, hb, t } for the nearest, or null.
+ */
+const _hc = new THREE.Vector3();
+export function raycastTargets(targets, roW, rdW, maxT, ignore = null) {
+  let best = null, bestT = maxT;
+  for (const tg of targets) {
+    if (tg === ignore || tg.hittable === false || !tg.c || !tg.c.root.visible) continue;
+    tg.c.root.getWorldPosition(_hc);
+    // broad phase: a 1.3 m sphere about the hips
+    _hc.y += 0.9 * (tg.c.spec ? tg.c.spec.scale : 1);
+    const ox = roW.x - _hc.x, oy = roW.y - _hc.y, oz = roW.z - _hc.z;
+    const b = ox * rdW.x + oy * rdW.y + oz * rdW.z, cc = ox * ox + oy * oy + oz * oz - 1.69;
+    if (b * b - cc < 0 || (b > 0 && cc > 0)) continue;
+    tg.c.updateHitboxes();
+    for (const hb of tg.c.hitboxes) {
+      if (tg.c.severed && tg.c.severed.has(hb.seg)) continue;
+      if (hb.seg === 'head' && tg.c.headless) continue;
+      const t = rayCapsuleT(roW, rdW, hb.wa, hb.wb, hb.r);
+      if (t >= 0 && t < bestT) { bestT = t; best = { target: tg, hb, t }; }
+    }
+  }
+  return best;
+}
+
+// ray vs capsule (segment a-b, radius r): entry distance or -1 (same maths as utils.rayCapsule, kept local)
+function rayCapsuleT(ro, rd, a, b, r) {
+  const bax = b.x - a.x, bay = b.y - a.y, baz = b.z - a.z;
+  const oax = ro.x - a.x, oay = ro.y - a.y, oaz = ro.z - a.z;
+  const baba = bax * bax + bay * bay + baz * baz, bard = bax * rd.x + bay * rd.y + baz * rd.z;
+  const baoa = bax * oax + bay * oay + baz * oaz, rdoa = rd.x * oax + rd.y * oay + rd.z * oaz, oaoa = oax * oax + oay * oay + oaz * oaz;
+  const A = baba - bard * bard, B = baba * rdoa - baoa * bard, C = baba * oaoa - baoa * baoa - r * r * baba;
+  let h = B * B - A * C;
+  if (h >= 0 && A > 1e-9) {
+    const t = (-B - Math.sqrt(h)) / A, y = baoa + t * bard;
+    if (y > 0 && y < baba && t >= 0) return t;
+  }
+  // end caps
+  let best = -1;
+  for (const e of [a, b]) {
+    const ox = ro.x - e.x, oy = ro.y - e.y, oz = ro.z - e.z;
+    const bb = rd.x * ox + rd.y * oy + rd.z * oz, cc = ox * ox + oy * oy + oz * oz - r * r;
+    h = bb * bb - cc;
+    if (h > 0) { const t2 = -bb - Math.sqrt(h); if (t2 >= 0 && (best < 0 || t2 < best)) best = t2; }
+  }
+  return best;
+}
+
+/** Clear straight line between two cabin points (Airliner Frame)? Walls, monuments and closed doors block; seats only below their tops. */
+const _los = { normal: new THREE.Vector3(), point: new THREE.Vector3(), curtains: [] }, _ld = new THREE.Vector3();
+export function cabinLOS(cab, a, b, curtainsBlock = true) {
+  _ld.subVectors(b, a);
+  const L = _ld.length();
+  if (L < 1e-4) return true;
+  _ld.multiplyScalar(1 / L);
+  const hit = raycastCabin(cab, a, _ld, L - 0.02, _los);
+  if (hit) return false;
+  return !(curtainsBlock && _los.curtains.length);
+}

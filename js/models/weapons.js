@@ -15,7 +15,7 @@ function mats() {
     poly: new THREE.MeshStandardMaterial({ color: '#1E1F21', roughness: 0.7, metalness: 0, vertexColors: true }),
     blade: new THREE.MeshStandardMaterial({ color: '#9AA0A6', roughness: 0.28, metalness: 0.95 }),
     reticle: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.25, 0.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
-    glass: new THREE.MeshPhysicalMaterial({ color: '#0E1A22', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.35 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#3A6A88', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.1, depthWrite: false }),
     laser: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 3, 1.2), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }),
     led: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 3, 0.6) }),
     screen: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.9, 1.2) }),
@@ -119,13 +119,13 @@ export function buildMK7(opts = {}) {
   mag.position.set(0, 0.0, -0.075);
   g.add(mag);
   // holographic sight
-  k.add('metal', RB(0.042, 0.012, 0.075, 0.004, [0, 0.116, -0.03]));
-  k.add('metal', RB(0.006, 0.05, 0.075, 0.003, [-0.019, 0.142, -0.03]));
-  k.add('metal', RB(0.006, 0.05, 0.075, 0.003, [0.019, 0.142, -0.03]));
-  k.add('metal', RB(0.044, 0.008, 0.075, 0.003, [0, 0.168, -0.03]));
-  k.add('metal', RB(0.03, 0.02, 0.035, 0.004, [0.024, 0.13, 0.005]), '#3A3D41'); // battery box
+  k.add('metal', RB(0.05, 0.01, 0.075, 0.004, [0, 0.117, -0.03]));
+  k.add('metal', RB(0.005, 0.042, 0.06, 0.002, [-0.025, 0.141, -0.037]));
+  k.add('metal', RB(0.005, 0.042, 0.06, 0.002, [0.025, 0.141, -0.037]));
+  k.add('metal', RB(0.055, 0.005, 0.06, 0.002, [0, 0.163, -0.037]));
+  k.add('metal', RB(0.016, 0.022, 0.05, 0.004, [0.034, 0.128, -0.02]), '#3A3D41'); // battery box
   const M = mats();
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.034, 0.042), M.glass);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.039), M.glass);
   glass.position.set(0, 0.142, -0.06);
   g.add(glass);
   const reticle = new THREE.Mesh(new THREE.RingGeometry(0.0035, 0.0045, 16).toNonIndexed(), M.reticle);
@@ -201,8 +201,8 @@ export function buildP9(opts = {}) {
   g.userData = {
     kind: 'p9', magazine: mag,
     sockets: {
-      handR: socket([0.026, 0.028, 0.03], [-18, 0, 0]),
-      handL: socket([-0.004, 0.008, 0.05], [24, 0, 0]),
+      handR: socket([0.022, -0.021, 0.05], [0, 0, 0]),
+      handL: socket([-0.032, -0.05, 0.05], [0, 0, 0]),
       muzzle: socket([0, 0.05, -0.29]),
       sight: socket([0, 0.084, -0.08]),
       eye: socket([0, 0.084, 0.16]),
@@ -211,8 +211,10 @@ export function buildP9(opts = {}) {
       eject: socket([0.016, 0.065, -0.04])
     }
   };
-  // left hand wraps the right: palm faces +X (the right hand), fingers down-forward
-  g.userData.sockets.handL.quat.setFromRotationMatrix(basis([1, 0, 0], [0, 0.91, 0.41]));
+  // right hand: the back of the hand over the grip's right side, wrist behind the beavertail, forearm running back and
+  // a little down. Left hand wraps the right from below: palm up and in, forearm back and down.
+  g.userData.sockets.handR.quat.setFromRotationMatrix(basis([1, 0, 0], [0, 0.2, 0.98]));
+  g.userData.sockets.handL.quat.setFromRotationMatrix(basis([1, 0, 0], [0.1, 0.4, 0.91]));
   if (opts.viewModel) setViewModel(g);
   return g;
 }

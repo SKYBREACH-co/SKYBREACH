@@ -33,7 +33,7 @@ function placeInCabin(p, pos, yaw, deck) {
   p.setSpace(al.group);
 }
 
-function eyeHeight(p) { return p.cc.crewRest ? CB.CREW_REST_EYE : p.cc.eye(); }
+function eyeHeight(p) { return G.combat && G.combat.downed ? 0.38 : p.cc.crewRest ? CB.CREW_REST_EYE : p.cc.eye(); }
 
 /** Nearest closed curtain pair in front of the player (within reach), or null. */
 function curtainAhead(p, fx, fz) {
@@ -92,13 +92,15 @@ registerStates({
       }
       p.zone = null;
       p.bobT = 0;
+      p.locked = false;
+      if (G.combat) G.combat.setEnabled(true);
     },
     step(p, dt) {
       const cab = G.world.cabin, cc = p.cc, inp = G.input, rig = G.rig;
       const mv = inp.axis('move');
-      const stunned = p.stun > 0;
-      cc.move({ move: stunned ? { x: 0, y: 0 } : mv, run: inp.held('run'), crouchToggle: inp.pressed('crouch'), leanL: inp.held('leanL'), leanR: inp.held('leanR') },
-        rig.yaw, dt, stunned ? 0.4 : 1);
+      const stunned = p.stun > 0, downed = G.combat && G.combat.downed, still = p.locked;
+      cc.move({ move: still ? { x: 0, y: 0 } : stunned ? { x: mv.x * 0.3, y: mv.y * 0.3 } : mv, run: inp.held('run') && !downed, crouchToggle: inp.pressed('crouch') && !downed && !still,
+        leanL: inp.held('leanL') && !downed, leanR: inp.held('leanR') && !downed }, rig.yaw, dt, downed ? 0.28 : stunned ? 0.4 : 1);
       // look direction on the floor plane
       const fx = -Math.sin(rig.yaw), fz = -Math.cos(rig.yaw);
       _right.set(Math.cos(rig.yaw), 0, -Math.sin(rig.yaw));
@@ -131,6 +133,8 @@ registerStates({
         if (zone === 'business' && G.mission.checkpoint !== 'business' && G.mission.checkpoint !== 'cockpit') G.phases.checkpoint('business');
       }
       p.ui.info.zone = zoneName(zone);
+      // the fight: weapons, takedowns and zip-ties take the context key first
+      if (G.combat && G.combat.step(p, dt)) return;
       // walking through a curtain parts it for a moment
       if (p.deck === 'main') {
         for (const c of cab.curtains) {
@@ -184,7 +188,41 @@ registerStates({
       p.c.root.position.copy(p.cc.pos);
       p.c.root.rotation.set(0, G.rig.yaw, 0);
     },
-    exit(p) { G.rig.offsetLocal.set(0, 0, 0); G.rig.bob.set(0, 0, 0); G.rig.rollTarget = 0; }
+    exit(p, next) {
+      G.rig.offsetLocal.set(0, 0, 0); G.rig.bob.set(0, 0, 0); G.rig.rollTarget = 0;
+      p.locked = false;
+      if (G.combat && next !== 'interior') G.combat.setEnabled(false);
+    },
+    onDamage(p, amount, info) { if (G.combat) G.combat.damagePlayer(p, amount, info); }
+  },
+
+  // ------------------------------------------------ KIA: bled out in the cabin (solo restarts, online spectates)
+  kia: {
+    enter(p, d = {}) {
+      p.out = { t: 0, reason: d.reason || 'bledOut', done: false };
+      p.outReason = p.out.reason;
+      if (G.combat) G.combat.setEnabled(false);
+      G.rig.lookEnabled = false;
+      p.ui.panel = 'out';
+      G.audio.setMuffle(0.85);
+      G.bus.emit('player:out', { id: p.id, reason: p.out.reason });
+    },
+    step(p, dt) {
+      const o = p.out, rig = G.rig;
+      o.t += dt;
+      const k = smoothstep(0, 1.4, o.t);
+      rig.target.y = lerp(rig.target.y, p.cc.pos.y + 0.18, Math.min(1, dt * 3));
+      rig.rollTarget = 1.2 * k;
+      rig.pitch = lerp(rig.pitch, -0.2, Math.min(1, dt * 2));
+      if (G.render) { G.render.lens.red.value = 0.25 + 0.5 * k; G.render.lens.blur.value = 0.6 + 0.4 * k; }
+      if (o.t > 3.2 && !o.done) { o.done = true; G.phases.onPlayerOut(p); }
+    },
+    frame() {},
+    exit() {
+      G.rig.lookEnabled = true; G.rig.rollTarget = 0;
+      if (G.render) { G.render.lens.red.value = 0; G.render.lens.blur.value = 0; }
+      G.audio.setMuffle(0);
+    }
   },
 
   // ------------------------------------------------ STAIRS: the steep stair between the crew rest and the aft galley
@@ -241,6 +279,7 @@ export function installInteriorRestarters() {
     const cp = CHECKPOINTS[id];
     G.world.cabin.setActive(true);
     p.health = PL.HEALTH;
+    if (G.combat) { G.combat.reset(); G.combat.setup(p); }
     p.setState('interior', { pos: new THREE.Vector3(cp.pos[0], cp.pos[1], cp.pos[2]), yaw, deck: cp.pos[1] > 1 ? 'crew' : 'main' });
     ph.go('INTERIOR');
   };

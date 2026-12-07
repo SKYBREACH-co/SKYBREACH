@@ -471,6 +471,76 @@ export function makeBloodSplats(cell = 128) {
   return tex(c, { srgb: false });
 }
 
+// Bullet holes (2 x 2 atlas, colour baked in): 0 plastic trim, 1 metal, 2 fabric, 3 cracked window.
+export function makeBulletHoles(cell = 64) {
+  const c = canvas(cell * 2, cell * 2), g = c.getContext('2d');
+  const rng = mulberry32(911);
+  const cx = (i) => (i % 2) * cell + cell / 2, cy = (i) => Math.floor(i / 2) * cell + cell / 2;
+  const hole = (i, rim, ring, cracks) => {
+    const x = cx(i), y = cy(i);
+    const rg = g.createRadialGradient(x, y, 0, x, y, cell * 0.3);
+    rg.addColorStop(0, 'rgba(0,0,0,1)'); rg.addColorStop(0.22, 'rgba(8,8,8,1)'); rg.addColorStop(0.32, rim); rg.addColorStop(0.55, ring); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(x, y, cell * 0.3, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = rim; g.lineWidth = 1;
+    for (let k = 0; k < cracks; k++) {
+      const a = rng() * Math.PI * 2, L = cell * (0.12 + rng() * 0.16);
+      g.beginPath(); g.moveTo(x + Math.cos(a) * cell * 0.07, y + Math.sin(a) * cell * 0.07); g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L); g.stroke();
+    }
+  };
+  hole(0, 'rgba(120,118,112,0.9)', 'rgba(40,38,36,0.35)', 6);
+  hole(1, 'rgba(210,205,190,0.95)', 'rgba(70,64,56,0.4)', 0);
+  // fabric: ragged dark tear with lighter fluff
+  { const x = cx(2), y = cy(2); g.fillStyle = 'rgba(5,5,6,1)';
+    g.beginPath(); for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2, r = cell * (0.06 + rng() * 0.05); if (k) g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); else g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); g.fill();
+    g.fillStyle = 'rgba(190,186,176,0.5)'; for (let k = 0; k < 20; k++) { const a = rng() * Math.PI * 2, r = cell * (0.1 + rng() * 0.08); g.fillRect(x + Math.cos(a) * r, y + Math.sin(a) * r, 1.5, 1.5); } }
+  // window: a star crack with a frosted bruise
+  { const x = cx(3), y = cy(3);
+    const rg = g.createRadialGradient(x, y, 0, x, y, cell * 0.2); rg.addColorStop(0, 'rgba(230,235,240,0.85)'); rg.addColorStop(1, 'rgba(230,235,240,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(x, y, cell * 0.2, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(235,240,245,0.85)'; g.lineWidth = 1.2;
+    for (let k = 0; k < 11; k++) { const a = k / 11 * Math.PI * 2 + rng() * 0.3, L = cell * (0.28 + rng() * 0.2); g.beginPath(); g.moveTo(x, y); let px = x, py = y; for (let s = 1; s <= 4; s++) { const r = L * s / 4, j = (rng() - 0.5) * 0.25; px = x + Math.cos(a + j) * r; py = y + Math.sin(a + j) * r; g.lineTo(px, py); } g.stroke(); }
+    g.lineWidth = 0.8; for (const rr of [0.12, 0.22]) { g.beginPath(); g.arc(x, y, cell * rr, 0, Math.PI * 2); g.stroke(); }
+    g.fillStyle = 'rgba(0,0,0,0.9)'; g.beginPath(); g.arc(x, y, cell * 0.035, 0, Math.PI * 2); g.fill(); }
+  return tex(c);
+}
+
+// Body wound (colour baked in): a dark entry hole with a wet, glossy red rim, transparent outside.
+export function makeWound(size = 64) {
+  const c = canvas(size, size), g = c.getContext('2d');
+  const rng = mulberry32(313), h = size / 2;
+  const rg = g.createRadialGradient(h, h, 0, h, h, h);
+  rg.addColorStop(0, 'rgba(6,0,0,1)'); rg.addColorStop(0.2, 'rgba(20,1,1,1)'); rg.addColorStop(0.34, 'rgba(110,10,10,1)');
+  rg.addColorStop(0.5, 'rgba(84,6,6,0.9)'); rg.addColorStop(0.75, 'rgba(70,5,5,0.45)'); rg.addColorStop(1, 'rgba(60,4,4,0)');
+  g.fillStyle = rg; g.beginPath(); g.arc(h, h, h, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(96,8,8,0.8)';
+  for (let i = 0; i < 9; i++) { const a = rng() * 6.28, d = h * (0.45 + rng() * 0.4); g.beginPath(); g.arc(h + Math.cos(a) * d, h + Math.sin(a) * d, 1 + rng() * 2.5, 0, 6.28); g.fill(); }
+  return tex(c);
+}
+
+// Blood pool alpha (white): a soft, lobed blob so a growing pool never reads as a perfect disc.
+export function makePoolBlob(size = 128) {
+  const c = canvas(size, size), g = c.getContext('2d');
+  const rng = mulberry32(4242), h = size / 2;
+  g.fillStyle = '#fff';
+  g.beginPath();
+  const n = 28, ph = [rng() * 6, rng() * 6, rng() * 6];
+  for (let i = 0; i <= n; i++) {
+    const a = i / n * Math.PI * 2;
+    const r = h * (0.78 + 0.08 * Math.sin(a * 3 + ph[0]) + 0.06 * Math.sin(a * 5 + ph[1]) + 0.04 * Math.sin(a * 9 + ph[2]));
+    if (i) g.lineTo(h + Math.cos(a) * r, h + Math.sin(a) * r); else g.moveTo(h + Math.cos(a) * r, h + Math.sin(a) * r);
+  }
+  g.closePath(); g.fill();
+  for (let i = 0; i < 6; i++) { const a = rng() * 6.28, d = h * (0.75 + rng() * 0.12); g.beginPath(); g.arc(h + Math.cos(a) * d, h + Math.sin(a) * d, h * (0.06 + rng() * 0.08), 0, 6.28); g.fill(); }
+  // feather the edge
+  const d = g.getImageData(0, 0, size, size), px = d.data;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4, rr = Math.hypot(x - h, y - h) / h;
+    px[i + 3] = Math.round(px[i + 3] * Math.min(1, Math.max(0, (1.0 - rr) * 6)));
+  }
+  g.putImageData(d, 0, 0);
+  return tex(c, { srgb: false });
+}
+
 // Stencil text decal (white on transparent), e.g. SERVICE HATCH, VIPER.
 export function makeStencil(text, w = 512, h = 128, colour = '#fff', bg = null, font = '900 72px Impact, "Arial Black", sans-serif') {
   const c = canvas(w, h), g = c.getContext('2d');

@@ -19,6 +19,11 @@ import { Mercer } from './entities/crew.js';
 import { Cinematics } from './cinematics.js';
 import './entities/exterior.js';
 import { installInteriorRestarters } from './entities/interior.js';
+import { Effects } from './effects.js';
+import { Gore } from './gore.js';
+import { Combat } from './combat.js';
+import { Hijacker } from './entities/hijacker.js';
+import { Ragdoll } from './anim/ragdoll.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -62,6 +67,10 @@ export async function buildWorld(progress) {
   airliner.interior.add(cabin.group);
   G.world.cabin = cabin;
   G.world.cockpit = cabin.cockpit;
+  // combat effects, gore and the first-person fight (lights exist before the shader warm-up)
+  const fx = new Effects(airliner, cabin);
+  G.fx = fx; G.world.fx = fx;
+  G.gore = new Gore(airliner, cabin, fx);
   await yieldFrame();
 
   progress(0.4, 'Building the transport…');
@@ -75,7 +84,14 @@ export async function buildWorld(progress) {
   G.world.cine = new Cinematics();
   G.hud = new HUD($('hud'));
   G.phases = new PhaseMachine();
+  G.combat = new Combat(render);
   installInteriorRestarters();
+  G.bus.on('mission:reset', () => {
+    for (const h of G.hijackers) h.dispose();
+    G.hijackers.length = 0;
+    Ragdoll.clear();
+    fx.clear(); G.gore.clear();
+  });
   await yieldFrame();
 
   // Systems run in this order every fixed step and every frame: the world, then gameplay, then the camera and render.
@@ -101,10 +117,16 @@ export async function buildWorld(progress) {
       const p = G.local;
       if (p) { p.step(dt); p.a.update(dt); }
       G.world.mercer.step(dt);
+      for (const h of G.hijackers) h.step(dt);
+      Ragdoll.update(dt);
+      fx.update(dt);
+      G.gore.update(dt);
     },
     frame(realDt) {
       const p = G.local;
       if (p) p.frame(realDt);
+      G.combat.frame(realDt);
+      fx.frame();
     }
   });
   addSystem({
@@ -170,6 +192,9 @@ function devJump(ph) {
     G.mission.hatchOpen = true; al.setHatch(1);
     G.phases.checkpoint(ph === 'CABIN' ? 'crewRest' : 'business', true);
     G.phases.restarters[ph === 'CABIN' ? 'crewRest' : 'business'](p);
+    // ?spawn=N puts N test hijackers in the aisles ahead (combat and gore testing)
+    const n = +params.get('spawn') || 0;
+    for (let i = 0; i < n; i++) devSpawn(i % 2 ? 0.99 : -0.99, p.cc.pos.z - 4 - i * 2.2, Math.random() < 0.5 ? 0 : Math.PI);
     return;
   }
   if (ph === 'FREEFALL') { p.walker.pos.set(0, 0, CONFIG.transport.EXIT_Z + 0.1); p.setState('freefall', { fromRamp: true }); return; }
@@ -192,6 +217,15 @@ function devJump(ph) {
     if (ph === 'HATCH') { p.roof.placeAt(new THREE.Vector3(0, 3, CONFIG.airliner.HATCH_Z + 1.2)); }
   }
 }
+
+/** Dev: a hijacker standing at (x, z) in the cabin facing yaw (no brain until the AI milestone). */
+export function devSpawn(x, z, yaw = 0, opts = {}) {
+  const h = new Hijacker(Object.assign({ pos: new THREE.Vector3(x, CONFIG.cabin.FLOOR_Y, z), yaw, seed: (Math.random() * 1e6) | 0 }, opts));
+  h.a.setBase(null); h.a.play('aimShoot', { loop: true });
+  G.hijackers.push(h);
+  return h;
+}
+if (params.has('dev')) G.dev = { spawn: devSpawn, Hijacker };
 
 export function showSplash() {
   const splash = $('splash');

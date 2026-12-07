@@ -204,8 +204,9 @@ export function buildCharacter(kind = 'operator', opts = {}) {
     seg.chest.push(P(RB(0.09, 0.09, 0.16, 0.02, [-0.09, 0.2, -0.22]), '#2A2C2F'));
     seg.chest.push(P(CYL(0.022, 0.022, 0.12, [-0.09, 0.2, -0.32], [Math.PI / 2, 0, 0], 8), '#1E1F21'));
     seg.chest.push(P(CYL(0.025, 0.025, 0.01, [-0.04, 0.24, -0.27], [Math.PI / 2, 0, 0], 8), '#D8D8D0'));
-    seg.chest.push(P(CYL(0.08, 0.08, 0.07, [0, 0.1, 0.22], [Math.PI / 2, 0, 0], 14), '#2A2C2F'));
-    seg.chest.push(P(RB(0.06, 0.1, 0.06, 0.01, [0.09, 0.1, 0.21]), '#1E1F21'));
+    seg.chest.push(P(RB(0.34, 0.52, 0.16, 0.05, [0, 0.02, 0.25]), '#4B5235'));   // parachute container
+    seg.chest.push(P(CYL(0.07, 0.07, 0.05, [0, 0.0, 0.355], [Math.PI / 2, 0, 0], 14), '#2A2C2F'));
+    seg.chest.push(P(RB(0.06, 0.1, 0.06, 0.01, [0.1, 0.0, 0.34]), '#1E1F21'));
   }
   if (spec.vest) { seg.chest.push(P(RB(0.38, 0.28, 0.06, 0.02, [0, 0.1, -0.13]), '#2C2C2C')); seg.chest.push(P(RB(0.38, 0.28, 0.06, 0.02, [0, 0.1, 0.13]), '#2C2C2C')); }
   if (spec.hood) seg.chest.push(P(SPH(0.15, [0, 0.31, 0.07], [1, 0.5, 0.8], 10, 6), spec.top));
@@ -418,7 +419,12 @@ function addGear(spec, joints, material) {
     add('chest', P(RB(0.09, 0.09, 0.16, 0.02, [-0.09, 0.2, -0.24]), '#2A2C2F'));
     add('chest', P(CYL(0.022, 0.022, 0.12, [-0.09, 0.2, -0.34], [Math.PI / 2, 0, 0], 8), '#1E1F21'));
     add('chest', P(CYL(0.025, 0.025, 0.01, [-0.04, 0.24, -0.29], [Math.PI / 2, 0, 0], 8), '#D8D8D0'));
-    add('chest', P(CYL(0.08, 0.08, 0.07, [0, 0.1, 0.24], [Math.PI / 2, 0, 0], 14), '#2A2C2F'));
+    // the parachute container on the back (a HALO rig), the grapple reel on its outer face
+    add('chest', P(RB(0.36, 0.56, 0.17, 0.05, [0, 0.0, 0.29]), '#4B5235'));
+    add('chest', P(RB(0.32, 0.16, 0.02, 0.02, [0, 0.19, 0.38]), '#3C422A'));
+    add('chest', P(RB(0.05, 0.1, 0.03, 0.01, [0.15, -0.2, 0.36]), '#B8902A'));   // the ripcord handle's housing
+    add('chest', P(CYL(0.07, 0.07, 0.05, [0, -0.04, 0.4], [Math.PI / 2, 0, 0], 14), '#2A2C2F'));
+    for (const s of [-1, 1]) add('chest', P(RB(0.045, 0.34, 0.025, 0.01, [s * 0.11, 0.12, -0.2]), '#3C422A'));   // harness straps
   }
   // role stripes round both upper arms (operators), the red armband (Voss), a headset for Voss
   if (spec.stripe && spec.grapple) for (const s of ['L', 'R']) add('upperArm' + s, P(CYL(0.066, 0.063, 0.035, [0, -0.1, 0], null, 12), spec.stripe));

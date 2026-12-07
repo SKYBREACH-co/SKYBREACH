@@ -628,3 +628,117 @@ export function makeLabel(text, colour = '#fff', bg = 'rgba(0,0,0,0)', px = 48, 
   g.fillText(text, w / 2, h / 2);
   return { texture: tex(c, { mip: false }), aspect: w / h };
 }
+
+// ---------------------------------------------------------------- Transport hold (after the reference photos of C-17 and C-130 holds)
+/** A height field (Float32Array, size x size, 0..1, tiling) to a tangent-space normal map. */
+function heightNormal(h, size, strength) {
+  const c = canvas(size, size), g = c.getContext('2d');
+  const img = g.createImageData(size, size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const xl = h[y * size + ((x + size - 1) % size)], xr = h[y * size + ((x + 1) % size)];
+    const yu = h[((y + size - 1) % size) * size + x], yd = h[((y + 1) % size) * size + x];
+    let nx = (xl - xr) * strength, ny = (yd - yu) * strength, nz = 1;
+    const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+    const i = (y * size + x) * 4;
+    img.data[i] = (nx * 0.5 + 0.5) * 255; img.data[i + 1] = (ny * 0.5 + 0.5) * 255; img.data[i + 2] = (nz * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+/**
+ * Quilted insulation blankets between the frames: one tile is 1 m x 1 m holding 2 x 2 pads, each stitched into
+ * smaller puffs. Returns { map, normalMap }, both tiling; UVs are in metres (u round the wall, v along the hold).
+ */
+export function makeQuilt(base = '#5F6453', size = 256, seed = 12) {
+  const rng = mulberry32(seed), sx = new Simplex(rng);
+  const h = new Float32Array(size * size);
+  const pad = size / 2, puffU = 3, puffV = 2;
+  const c = canvas(size, size), g = c.getContext('2d');
+  const img = g.createImageData(size, size);
+  const b = new THREE.Color(base);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    // distance into the pad from its seam (0 at the seam), and into the stitched puff
+    const px = (x % pad) / pad, py = (y % pad) / pad;
+    const ex = Math.sin(px * Math.PI), ey = Math.sin(py * Math.PI);
+    const qx = Math.sin(((px * puffU) % 1) * Math.PI), qy = Math.sin(((py * puffV) % 1) * Math.PI);
+    const puff = Math.pow(ex * ey, 0.55) * (0.72 + 0.28 * Math.pow(qx * qy, 0.6));
+    const n = sx.noise2(x * 0.05, y * 0.05) * 0.5 + 0.5;
+    h[y * size + x] = puff + n * 0.04;
+    const k = 0.42 + 0.58 * puff + (n - 0.5) * 0.08;
+    const i = (y * size + x) * 4;
+    img.data[i] = clamp(b.r * k * 255, 0, 255); img.data[i + 1] = clamp(b.g * k * 255, 0, 255); img.data[i + 2] = clamp(b.b * k * 255, 0, 255); img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  // stitch lines along the seams, a stencilled panel number here and there
+  g.strokeStyle = 'rgba(30,30,26,0.6)'; g.setLineDash([4, 3]); g.lineWidth = 2;
+  for (let i = 0; i <= 2; i++) { g.beginPath(); g.moveTo(i * pad + 3, 0); g.lineTo(i * pad + 3, size); g.stroke(); g.beginPath(); g.moveTo(0, i * pad + 3); g.lineTo(size, i * pad + 3); g.stroke(); }
+  g.setLineDash([]);
+  g.fillStyle = 'rgba(25,25,22,0.5)'; g.font = '700 9px monospace';
+  g.fillText('INS-' + (100 + Math.floor(rng() * 800)), pad + 14, pad - 12);
+  return { map: tex(c, { repeat: [1, 1] }), normalMap: tex(heightNormal(h, size, 3.2), { srgb: false, repeat: [1, 1] }) };
+}
+
+/**
+ * The cargo floor: dark anti-slip panels in a grid of aluminium strips, with a recessed tie-down pocket at every
+ * crossing. One tile is 1 m x 1 m (2 x 2 panels). Returns { map, normalMap, roughnessMap }.
+ */
+export function makeCargoFloor(size = 512) {
+  const c = canvas(size, size), g = c.getContext('2d');
+  const rng = mulberry32(57);
+  const cell = size / 2, strip = Math.round(size * 0.012);
+  g.fillStyle = '#4C5157'; g.fillRect(0, 0, size, size);
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+    const x = i * cell + strip, y = j * cell + strip, w = cell - strip * 2;
+    g.fillStyle = '#262B33'; g.fillRect(x, y, w, w);
+    // grit
+    for (let k = 0; k < 2200; k++) { g.fillStyle = rng() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.25)'; g.fillRect(x + rng() * w, y + rng() * w, 1, 1); }
+    // scuffs
+    g.strokeStyle = 'rgba(160,165,170,0.08)'; g.lineWidth = 2;
+    for (let k = 0; k < 5; k++) { g.beginPath(); const sx0 = x + rng() * w, sy0 = y + rng() * w; g.moveTo(sx0, sy0); g.lineTo(sx0 + (rng() - 0.5) * 60, sy0 + (rng() - 0.5) * 20); g.stroke(); }
+  }
+  // rivets along the strips
+  g.fillStyle = 'rgba(40,44,50,0.8)';
+  for (let t = 0; t < size; t += 16) for (let s = 0; s < size; s += cell) { g.fillRect(s + strip * 0.5 - 1, t, 2, 2); g.fillRect(t, s + strip * 0.5 - 1, 2, 2); }
+  // tie-down pockets: a stadium recess with a ring across it, at each crossing (the tile wraps, so draw at the corners too)
+  const pocket = (cx, cy) => {
+    const pw = size * 0.075, ph = size * 0.04;
+    g.fillStyle = '#7A8086'; roundRect(g, cx - pw / 2 - 3, cy - ph / 2 - 3, pw + 6, ph + 6, ph / 2 + 3); g.fill();
+    g.fillStyle = '#0B0D10'; roundRect(g, cx - pw / 2, cy - ph / 2, pw, ph, ph / 2); g.fill();
+    g.fillStyle = '#80868C'; g.fillRect(cx - pw * 0.32, cy - 2, pw * 0.64, 4);
+  };
+  for (let j = 0; j <= 2; j++) for (let i = 0; i <= 2; i++) pocket(i * cell, j * cell);
+  const map = tex(c, { repeat: [1, 1] });
+  // normals: the strips stand proud of the panels, the pockets sink
+  const n = 256, hh = new Float32Array(n * n), k = size / n;
+  const px = g.getImageData(0, 0, size, size).data;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = ((y * k | 0) * size + (x * k | 0)) * 4;
+    const l = (px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11) / 255;
+    hh[y * n + x] = l < 0.06 ? 0 : l > 0.27 ? 1 : 0.55;
+  }
+  return { map, normalMap: tex(heightNormal(hh, n, 1.6), { srgb: false, repeat: [1, 1] }) };
+}
+
+/** Red nylon troop-seat webbing: woven straps with gaps between (alpha), tiling every 0.5 m. */
+export function makeWebbing(size = 128, colour = '#8E1F1C', strap = 0.2) {
+  const c = canvas(size, size), g = c.getContext('2d');
+  g.clearRect(0, 0, size, size);
+  const col = new THREE.Color(colour);
+  const css = (k) => `rgb(${Math.round(col.r * 255 * k)},${Math.round(col.g * 255 * k)},${Math.round(col.b * 255 * k)})`;
+  const sw = size * strap, step = size / 2;
+  // vertical straps under, horizontal over (a basket weave)
+  for (let i = 0; i < 2; i++) { const x = i * step + step / 2 - sw / 2; g.fillStyle = css(0.8); g.fillRect(x, 0, sw, size); g.fillStyle = css(0.6); g.fillRect(x, 0, 1.5, size); g.fillRect(x + sw - 1.5, 0, 1.5, size); }
+  for (let j = 0; j < 2; j++) { const y = j * step + step / 2 - sw / 2; g.fillStyle = css(1); g.fillRect(0, y, size, sw); g.fillStyle = css(0.7); g.fillRect(0, y, size, 1.5); g.fillRect(0, y + sw - 1.5, size, 1.5); }
+  // the weave texture
+  for (let y = 0; y < size; y += 2) { g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, y, size, 1); }
+  // bar-tack stitching where the straps cross
+  g.fillStyle = 'rgba(230,220,200,0.55)';
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const cx = i * step + step / 2, cy = j * step + step / 2; for (let k = -3; k <= 3; k++) g.fillRect(cx - sw * 0.35, cy + k * 2, sw * 0.7, 1); }
+  // keep the gaps fully clear for alphaTest
+  const im = g.getImageData(0, 0, size, size);
+  for (let i = 3; i < im.data.length; i += 4) im.data[i] = im.data[i] > 10 ? 255 : 0;
+  g.putImageData(im, 0, 0);
+  return tex(c, { repeat: [1, 1] });
+}
+

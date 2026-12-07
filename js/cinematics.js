@@ -23,6 +23,7 @@ const SEAT_X = -2.42;
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+const _xAxis = new THREE.Vector3(1, 0, 0), _qDive = new THREE.Quaternion();
 const EASE = { linear: (k) => k, inOut: easeInOut, out: easeOut, in: easeIn };
 
 // ---------------------------------------------------------------- timeline
@@ -69,6 +70,7 @@ class CastMember {
     this.yaw = -Math.PI / 2;
     this.target = null; this.speed = 0;
     this.exit = null;             // the scripted run off the ramp on GREEN (solo extras)
+    this.dive = 0;                // head-first pitch after leaving the ramp (radians)
     this.breathT = 0.5 + slot * 0.7;
   }
   sit() {
@@ -76,7 +78,7 @@ class CastMember {
     if (this.c.root.parent !== tr.group) tr.group.add(this.c.root);
     this.c.root.visible = true;
     this.pos.set(SEAT_X, 0, SEAT_Z[this.slot]); this.yaw = -Math.PI / 2;
-    this.target = null; this.exit = null;
+    this.target = null; this.exit = null; this.dive = 0;
     const a = this.a;
     a.enabled = true; a.stopAll(0); a.setWeapon(null); a.setLook(0, 0);
     this.seatBase = ['lobbyIdle', 'lobbyIdle2', 'lobbyIdle', 'lobbyIdle3'][this.slot];
@@ -87,7 +89,7 @@ class CastMember {
   /** Standing at the ramp hinge, where the RAMP state puts the player on the green light. */
   stage() {
     this.pos.set(-0.9 + this.slot * 0.6, 0, 8.0); this.yaw = Math.PI;
-    this.target = null;
+    this.target = null; this.dive = 0;
     this.a.stopAll(0); this.a.setBase(null, { fade: 0 }); this.a.setLocomotion(0, false);
     this.a.update(1 / 60); this.place();
   }
@@ -101,6 +103,8 @@ class CastMember {
       } else {
         if (!e.jumped) { e.jumped = true; this.a.play('rampRunExit', { fade: 0.05, time: 0.6 }); }
         e.vy -= 9.8 * dt; this.pos.y += e.vy * dt; this.pos.z += 6 * dt;
+        // over the edge head first, arms swept back, as a HALO exit off the ramp
+        this.dive = Math.min(1.3, this.dive + dt * 2.4);
       }
       if (this.pos.y < -25) { this.c.root.visible = false; this.exit = null; this.gone = true; }
       return;
@@ -118,6 +122,7 @@ class CastMember {
   place() {
     this.c.root.position.copy(this.pos);
     this.c.root.quaternion.setFromAxisAngle(_up, this.yaw);
+    if (this.dive) this.c.root.quaternion.multiply(_qDive.setFromAxisAngle(_xAxis, -this.dive));
   }
   /** Head position in the transport's (bay) frame (placing the rig first, so it is never a stale pose). */
   head(out) { return this.joint('head', out); }
@@ -910,7 +915,7 @@ export class Cinematics {
 
     // 11 — Mercer at the ramp edge, shouting over the wind; the riser builds to the green light 8 s later
     A.cue('riser');
-    this.shot({ space: 'bay', dur: 8, pos: [[0.2, 1.62, 7.7], [0.4, 1.66, 8.05]], look: (k, t, out) => this.mercerHead(out).add(_v3.set(0, -0.1, 0)), fov: [44, 36], dof: 'look', handheld: 0.55, ease: 'linear' });
+    this.shot({ space: 'bay', dur: 8, pos: [[0.62, 2.14, 7.15], [0.68, 2.08, 7.5]], look: (k, t, out) => this.mercerHead(out).add(_v3.set(0, -0.1, 0)), fov: [44, 36], dof: 'look', handheld: 0.55, ease: 'linear' });
     this.at(5.8, () => mer.a.play('mercerPoint', { fade: 0.2 }));
     await this.wait(8);
   }

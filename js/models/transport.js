@@ -4,6 +4,7 @@ import { G } from '../state.js';
 import { CONFIG } from '../config.js';
 import { loftSections, latheZ, airfoil, airfoilSection, merge, box, cyl, xform, roundedBox } from './geom.js';
 import { makeGlow, makeDustBeam, makeLabel } from '../textures.js';
+import { buildHold } from './hold.js';
 import { clamp, lerp, easeInOut, DEG, mulberry32 } from '../utils.js';
 
 const T = CONFIG.transport;
@@ -34,7 +35,6 @@ export function buildTransport() {
     floor: new THREE.MeshStandardMaterial({ color: '#5B6066', roughness: 0.6, metalness: 0.7 }),
     webbing: new THREE.MeshStandardMaterial({ color: '#7A1E1E', roughness: 0.95, metalness: 0 }),
     frame: new THREE.MeshStandardMaterial({ color: '#4A5058', roughness: 0.7, metalness: 0.5 }),
-    lining: new THREE.MeshStandardMaterial({ color: '#3B4148', roughness: 0.9, metalness: 0.1, side: THREE.BackSide }),
     metal: new THREE.MeshStandardMaterial({ color: '#8A9098', roughness: 0.35, metalness: 0.9 }),
     locker: new THREE.MeshStandardMaterial({ color: '#4B5320', roughness: 0.7, metalness: 0.3 }),
     crate: new THREE.MeshStandardMaterial({ color: '#5C5236', roughness: 0.85, metalness: 0 }),
@@ -63,7 +63,8 @@ export function buildTransport() {
         const k = Math.sqrt(Math.max(0, 1 - Math.pow(t, 2.4)));
         hw = Math.max(0.05, 3.0 * k); hh = Math.max(0.05, 2.75 * k); cy = 1.85 - 0.5 * t * t; r = Math.min(1.2 + t * 1.5, Math.min(hw, hh) * 0.98);
       }
-      if (z > 6) { const s = (z - 6) / 14; cy += 2.5 * s * s; hw -= 1.6 * Math.pow(s, 1.5); hh -= 1.5 * Math.pow(s, 1.5); }
+      // full section to just short of the ramp hinge (the hold inside needs it), then the upswept tail cone
+      if (z > 9) { const s = (z - 9) / 11; cy += 2.5 * s * s; hw -= 1.6 * Math.pow(s, 1.5); hh -= 1.5 * Math.pow(s, 1.5); }
       secs.push(roundRectSection(0, cy, hw, hh, r, z));
     }
     hullGeos.push(loftSections(secs, { closedLoop: true, flipWinding: true }));
@@ -71,7 +72,7 @@ export function buildTransport() {
     const aft = [];
     for (let i = 0; i <= 8; i++) {
       const z = lerp(10, 20, i / 8);
-      const s = (z - 6) / 14;
+      const s = (z - 9) / 11;
       const cy = 1.85 + 2.5 * s * s, hw = 3.0 - 1.6 * Math.pow(s, 1.5), hh = 2.75 - 1.5 * Math.pow(s, 1.5);
       const full = roundRectSection(0, cy, hw, hh, 1.2, z, 40);
       // keep points above the opening line
@@ -124,7 +125,7 @@ export function buildTransport() {
     const afs = airfoil(20, 0.11, 0, 0.4);
     const secs = [];
     for (let i = 0; i <= 5; i++) {
-      const s = i / 5, y = lerp(4.6, 12.9, s);
+      const s = i / 5, y = lerp(4.45, 12.9, s);
       secs.push(airfoilSection(afs, new THREE.Vector3(0, y, 12 + Math.tan(35 * DEG) * (y - 4.6)), lerp(7, 4, s), 0, new THREE.Vector3(1, 0, 0)));
     }
     wingGeos.push(loftSections(secs, { closedLoop: true, capEnd: true }));
@@ -167,66 +168,9 @@ export function buildTransport() {
   // ---------------- Cargo bay interior
   const bay = new THREE.Group(); bay.name = 'cargoBay';
   group.add(bay);
-  // floor with rollers
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.2, 20.2), mats.floor);
-  floor.position.set(0, -0.1, 0); floor.receiveShadow = true;
-  bay.add(floor);
-  // inner lining box (back faces visible from inside)
-  // open towards the ramp: the +Z face (group 4) gets an invisible material (groups only apply with a material array)
-  const noFace = new THREE.MeshBasicMaterial({ visible: false });
-  const lining = new THREE.Mesh(new THREE.BoxGeometry(5.7, 4.1, 20.4), [mats.lining, mats.lining, mats.lining, mats.lining, noFace, mats.lining]);
-  lining.position.set(0, 2.05, -0.15);
-  lining.receiveShadow = true;
-  bay.add(lining);
-  // instanced fuselage frames every 0.5 m
-  {
-    const fg = merge([box(0.12, 3.9, 0.1, [-2.78, 1.95, 0]), box(0.12, 3.9, 0.1, [2.78, 1.95, 0]), box(5.5, 0.14, 0.1, [0, 3.98, 0]),
-      xform(new THREE.BoxGeometry(0.9, 0.12, 0.1), { pos: [-2.4, 3.65, 0], rot: [0, 0, 0.75] }), xform(new THREE.BoxGeometry(0.9, 0.12, 0.1), { pos: [2.4, 3.65, 0], rot: [0, 0, -0.75] })]);
-    const count = 41;
-    const im = new THREE.InstancedMesh(fg, mats.frame, count);
-    const m = new THREE.Matrix4();
-    for (let i = 0; i < count; i++) { m.makeTranslation(0, 0, -10 + i * 0.5); im.setMatrixAt(i, m); }
-    im.receiveShadow = true;
-    bay.add(im);
-  }
-  // rollers (two rows) and tie-down rings
-  {
-    const rg = xform(new THREE.CylinderGeometry(0.035, 0.035, 0.22, 8), { rot: [0, 0, Math.PI / 2] });
-    const n = 2 * 38;
-    const im = new THREE.InstancedMesh(rg, mats.metal, n);
-    const m = new THREE.Matrix4();
-    let k = 0;
-    for (const x of [-1.3, 1.3]) for (let i = 0; i < 38; i++) { m.makeTranslation(x, 0.03, -9.5 + i * 0.5); im.setMatrixAt(k++, m); }
-    bay.add(im);
-    const tg = new THREE.TorusGeometry(0.05, 0.012, 6, 12).rotateX(Math.PI / 2);
-    const tn = 3 * 10;
-    const ti = new THREE.InstancedMesh(tg, mats.metal, tn);
-    k = 0;
-    for (const x of [-2.1, 0, 2.1]) for (let i = 0; i < 10; i++) { m.makeTranslation(x, 0.012, -9 + i * 2); ti.setMatrixAt(k++, m); }
-    bay.add(ti);
-  }
-  // red webbing troop seats along both walls (x = +-2.5, every 0.6 m from z -8 to +6)
+  // seats along both walls (x = +-2.5, every 0.6 m from z -8 to +6); the hold module builds them
   const seatSpots = [];
-  {
-    const pan = new THREE.BoxGeometry(0.5, 0.05, 0.42);
-    const back = new THREE.BoxGeometry(0.5, 0.62, 0.03);
-    const zs = [];
-    for (let z = -8; z <= 6.001; z += 0.6) zs.push(z);
-    const n = zs.length * 2;
-    const ip = new THREE.InstancedMesh(pan, mats.webbing, n), ib = new THREE.InstancedMesh(back, mats.webbing, n);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1);
-    let k = 0;
-    for (const side of [-1, 1]) for (const z of zs) {
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), side < 0 ? -Math.PI / 2 : Math.PI / 2);
-      p.set(side * 2.5, 0.46, z); m.compose(p, q, s); ip.setMatrixAt(k, m);
-      p.set(side * 2.72, 0.85, z); m.compose(p, q, s); ib.setMatrixAt(k, m);
-      seatSpots.push({ pos: new THREE.Vector3(side * 2.42, 0, z), yaw: side < 0 ? -Math.PI / 2 : Math.PI / 2, side });
-      k++;
-    }
-    bay.add(ip, ib);
-    // seat frame tube
-    for (const side of [-1, 1]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 14.6, 6), mats.metal); t.rotation.x = Math.PI / 2; t.position.set(side * 2.27, 0.47, -1); bay.add(t); }
-  }
+  for (const side of [-1, 1]) for (let z = -8; z <= 6.001; z += 0.6) seatSpots.push({ pos: new THREE.Vector3(side * 2.42, 0, z), yaw: side < 0 ? -Math.PI / 2 : Math.PI / 2, side });
   // overhead static-line cables, with loose straps hanging off them that sway with the airframe
   for (const x of [-1.1, 1.1]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 19.5, 5), mats.metal); c.rotation.x = Math.PI / 2; c.position.set(x, 3.6, 0); bay.add(c); }
   const straps = [];
@@ -287,7 +231,7 @@ export function buildTransport() {
   // small round side windows
   {
     const gs = [];
-    for (const side of [-1, 1]) for (const z of [-7, -3.5, 0, 3.5, 7]) gs.push(xform(new THREE.CircleGeometry(0.14, 16), { pos: [side * 2.83, 2.4, z], rot: [0, -side * Math.PI / 2, 0] }));
+    for (const side of [-1, 1]) for (const z of [-6.75, -3.25, 0.25, 3.75, 6.75]) gs.push(xform(new THREE.CircleGeometry(0.14, 16), { pos: [side * 2.84, 2.2, z], rot: [0, -side * Math.PI / 2, 0] }));
     bay.add(new THREE.Mesh(merge(gs), mats.windowGlass));
   }
   // red tactical lighting: emissive strips, 4 point lights, dust beams
@@ -382,6 +326,7 @@ export function buildTransport() {
     door.add(panel);
   }
   group.add(door);
+  const hold = buildHold(bay, ramp, door, mats.redStrip);
 
   // ---------------- State and API
   const state = { ramp: 0, door: 0, jump: 'off', t: 0, lightning: 0, drift: 0, drifting: false };
@@ -392,6 +337,7 @@ export function buildTransport() {
     setRamp(t) {
       state.ramp = clamp(t, 0, 1);
       ramp.rotation.x = -T.RAMP_CLOSED_DEG * DEG * (1 - easeInOut(state.ramp));
+      hold.update(ramp.rotation.x);
     },
     setDoor(t) {
       state.door = clamp(t, 0, 1);
@@ -412,7 +358,7 @@ export function buildTransport() {
     /** Start or reset the slow pull-ahead that begins at the green light. */
     setDrift(on) { state.drifting = on; if (!on) state.drift = 0; },
     driftVelocity(out) { return out.set(0, 0, state.drifting ? -T.DRIFT_SPEED : 0); },
-    setInteriorLights(k) { for (const l of redLights) l.intensity = 7 * k; mats.redStrip.color.setRGB(1.6 * k, 0.05 * k, 0.03 * k); },
+    setInteriorLights(k) { for (const l of redLights) l.intensity = 7 * k; mats.redStrip.color.setRGB(1.6 * k, 0.05 * k, 0.03 * k); hold.setLight(k); },
     worldPos(local, out) { return out.copy(local).applyMatrix4(group.matrixWorld); },
     toLocal(world, out) { return out.copy(world).applyMatrix4(_inv.copy(group.matrixWorld).invert()); },
     update(dt) {

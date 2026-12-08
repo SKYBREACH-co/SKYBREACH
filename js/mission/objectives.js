@@ -61,10 +61,12 @@ export class Director {
       if (d.rusher || (h && h.rusher)) return;   // the last rush is Voss's own business: it does not start the clock
       this.raiseAlarm(d.reason, d.pos);
     });
-    bus.on('flashbang', (d) => { for (const h of G.hijackers) if (h.brain && h.alive) h.brain.onFlash(d.pos); });
-    bus.on('shout', (d) => { for (const h of G.hijackers) if (h.brain && h.alive) h.brain.onShout(d); });
+    // online, only the host's hijackers think: a client's puppets hear about it through the host's stream
+    const thinks = (h) => h.brain && h.alive && !h.puppet;
+    bus.on('flashbang', (d) => { for (const h of G.hijackers) if (thinks(h)) h.brain.onFlash(d.pos); });
+    bus.on('shout', (d) => { for (const h of G.hijackers) if (thinks(h)) h.brain.onShout(d); });
     bus.on('hijacker:down', (d) => {
-      for (const h of G.hijackers) if (h.brain && h.alive && h.id !== d.id) h.brain.onAllyDown(d);
+      for (const h of G.hijackers) if (thinks(h) && h.id !== d.id) h.brain.onAllyDown(d);
       if (d.kind === 'voss') this.onVossDown();
       this.checkZones();
     });
@@ -156,9 +158,11 @@ export class Director {
   }
 
   // ---------------------------------------------------------------- the Alarm
-  raiseAlarm(reason, pos) {
+  /** fromNet: the host's word on a client (a client never raises the Alarm by itself). */
+  raiseAlarm(reason, pos, fromNet = false) {
     const m = G.mission;
     if (m.alert === 'alarm' || m.result || m.vossDown) return;
+    if (G.mode === 'client' && !fromNet) return;
     m.alert = 'alarm'; m.everAlarm = true; m.alarmReason = reason;
     m.alarmEndsAt = G.time + MS.ALARM_TIMER;
     const cab = G.world.cabin;
@@ -171,7 +175,7 @@ export class Director {
     a.say('voss_alarm', { priority: true });
     a.say('overlord_alarm', { priority: true });
     a.say('mercer_alarm', { priority: true });
-    for (const h of G.hijackers) if (h.brain && h.alive) h.brain.onAlarm(pos || null);
+    for (const h of G.hijackers) if (h.brain && h.alive && !h.puppet) h.brain.onAlarm(pos || null);
     this.squawks.length = 0;
     if (G.hud) G.hud.banner('ALARM', ALARM_REASON[reason] || '', CONFIG.hud.RED);
     G.bus.emit('mission:alarm', { reason, pos });
@@ -204,6 +208,11 @@ export class Director {
   stepCheckins() {
     const m = G.mission;
     if (m.alert === 'alarm' || !this.cabinOn || m.vossDown || m.result) { this.squawks.length = 0; return; }
+    if (G.mode === 'client') {
+      // the host runs the rota and sends each squawk; here they only run out (the host raises the Alarm)
+      for (let i = this.squawks.length - 1; i >= 0; i--) if (G.time >= this.squawks[i].until + 1) this.squawks.splice(i, 1);
+      return;
+    }
     for (const h of G.hijackers) {
       const next = this.checkin.get(h.id);
       if (next === undefined || G.time < next) continue;
@@ -325,7 +334,7 @@ export class Director {
       a.sfx('lanceIgnite', { gain: 0.9 });
       a.say('mercer_door', { priority: true });
       G.phases.after(2.5, () => { if (!m.result) a.say('voss_cockpit', { priority: true }); });
-      this.spawnRush(p);
+      if (G.mode !== 'client') this.spawnRush(p);   // online the host spawns the rush and streams it
       a.setMusic(Math.max(0.6, m.alert === 'alarm' ? 1 : 0.6));
       G.bus.emit('lance:start', { by: p.id });
     }
@@ -346,7 +355,7 @@ export class Director {
     G.audio.sfx('metal', { gain: 1 }); G.audio.sfx('hiss', { gain: 0.6 });
     G.hud.toast('HINGES CUT — BREACH WHEN READY', CONFIG.hud.AMBER, 2.6);
     const v = this.voss;
-    if (v && v.alive && v.brain) v.brain.takeShield();
+    if (v && v.alive && v.brain && !v.puppet) v.brain.takeShield();
     G.bus.emit('lance:done', { by: p.id });
   }
   /** The last rush: they come up the aisles from forward economy, already looking for you. */
@@ -362,8 +371,8 @@ export class Director {
       G.hijackers.push(h);
     }
   }
-  /** The door comes down: 4 s at 0.25x, Voss behind the captain. */
-  cockpitBreach(p) {
+  /** The door comes down: 4 s at 0.25x, Voss behind the captain. fromNet: a teammate breached it on their screen. */
+  cockpitBreach(p, fromNet = false) {
     const m = G.mission, a = G.audio;
     m.cockpitBreachAt = G.time;
     this.doorAnim = { t: 0 };
@@ -375,8 +384,9 @@ export class Director {
     G.phases.after(0.6, () => { if (G.phase === 'COCKPIT') a.musicMode('off'); });
     a.say('sq_breaching', { now: true });
     const v = this.voss;
-    if (v && v.alive && v.brain) v.brain.takeShield();
+    if (v && v.alive && v.brain && !v.puppet) v.brain.takeShield();
     G.phases.go('COCKPIT');
+    if (!fromNet) G.bus.emit('cockpit:breach', { by: p.id });
     if (this.squadStacked(BREACH_POINTS.find((b) => b.id === 'B8'))) G.bus.emit('breach:sync', { id: 'B8', by: p.id });
     G.bus.emit('noise', { pos: new THREE.Vector3(0, FY + 1, COCKPIT.Z_DOOR), radius: AI.HEAR.run, kind: 'door', by: p.id });
   }
@@ -388,7 +398,7 @@ export class Director {
     m.alarmEndsAt = null;
     this.squawks.length = 0;
     G.audio.cue('clockOff');
-    for (const h of G.hijackers) if (h.kind !== 'voss' && h.hostile) this.forceSurrender(h);
+    for (const h of G.hijackers) if (h.kind !== 'voss' && h.hostile && !h.puppet) this.forceSurrender(h);
     G.phases.after(MS.VOSS_SHOVE_DELAY, () => {
       if (m.result) return;
       this.dive.start();
@@ -418,9 +428,11 @@ export class Director {
   }
 
   // ---------------------------------------------------------------- failing
-  fail(reason) {
+  /** fromNet: the host's verdict on a client (online, only the host decides that the mission has failed). */
+  fail(reason, fromNet = false) {
     const m = G.mission;
     if (m.result) return;
+    if (G.mode === 'client' && !fromNet) return;
     const f = FAIL[reason] || FAIL.squad;
     m.result = 'fail'; m.reason = reason; m.endedAt = G.time;
     this.failed = { reason, t: 0 };
@@ -529,6 +541,7 @@ export class Director {
         const h = p.radioBody;
         if (!h) return;
         this.carried.set(h.id, p.id);
+        G.bus.emit('radio:taken', { id: h.id, by: p.id });
         G.audio.sfx('velcro', { gain: 0.6 });
         G.hud.toast('RADIO TAKEN — ANSWER IT FROM ANYWHERE', CONFIG.hud.CYAN, 2);
       }
@@ -580,7 +593,8 @@ export class Director {
       if (k >= 1) this.doorAnim = null;
     }
     this.finale.step(dt);
-    if (!G.world.cabin.active || G.phase === 'DEBRIEF') return;
+    // online the cabin runs for the room while anyone is inside, even with this player still outside
+    if (!(G.world.cabin.active || (G.online && G.online.cabinLive())) || G.phase === 'DEBRIEF') return;
     this.stepDetect(dt);
     this.stepAlarm();
     this.stepCheckins();

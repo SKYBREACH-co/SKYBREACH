@@ -15,6 +15,7 @@ import { buildWeapon, buildShield } from '../models/weapons.js';
 import { Animator } from '../anim/animator.js';
 import { codeGlyph } from '../input.js';
 import { registerStates } from '../entities/player.js';
+import { Net, onlineConfigured as netConfigured, MAX_PLAYERS } from '../net.js';
 
 const RATING_ORDER = ['D', 'C', 'B', 'A', 'S'];
 const PCT = (v) => Math.round(v * 100) + '%';
@@ -28,7 +29,7 @@ registerStates({
 });
 
 /** Online play needs a Firebase project pasted into js/firebase-config.js. */
-export function onlineConfigured() { return !!FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.apiKey !== 'PASTE_HERE'; }
+export function onlineConfigured() { return netConfigured(FIREBASE_CONFIG); }
 
 function bestRating(save) {
   let best = null;
@@ -158,9 +159,18 @@ export class Menus {
     G.bus.on('ui:open', (d) => {
       if (this.isOpen()) return;
       if (d.panel === 'locker') this.open('locker', { inGame: true });
-      else if (d.panel === 'table') this.open('solo', { inGame: true });
+      else if (d.panel === 'table') this.open(G.online && G.online.active ? 'room' : 'solo', { inGame: true });
     });
   }
+  /** Online: the room went away (the host left before anyone could take over, or it was closed). */
+  roomClosed(text) {
+    this.closeAll();
+    G.phases.quitToTitle();
+    this.open('title');
+    this.open('notice', { title: 'ROOM CLOSED', text });
+  }
+  /** Online: leave the room for the title (the debrief and the pause menu). */
+  leaveRoom() { quitToTitle(this); }
 
   isOpen() { return this.stack.length > 0; }
   get top() { return this.stack[this.stack.length - 1]; }
@@ -519,6 +529,7 @@ const SCREENS = {
     s.onClose = () => {
       this.stage.hide();
       if (G.local && (G.local.state === 'lobby' || G.local.state === 'menu')) G.local.applyLook();
+      if (G.online && G.online.active) G.online.sendSelf();
     };
   },
 
@@ -554,6 +565,66 @@ const SCREENS = {
     footer(panel, KEYS_HINT()).classList.add('mn-keys');
   },
 
+  /** Online: the mission table in the cargo bay. The room code, the squad, the host's settings and START. */
+  room(s) {
+    const on = G.online, host = on.host, meta = on.meta || {};
+    const { panel, list } = frame(s, 'ROOM ' + (Net.code || ''), host ? 'You are the host: share the code with your squad' : 'The host sets the mission and starts it');
+    const squad = el('div', 'mn-squad');
+    const rows = [...G.players.values()].sort((a, b) => a.slot - b.slot);
+    for (const q of rows) {
+      const R = ROLES[q.role] || ROLES.breacher;
+      const isHost = q.local ? host : meta.host === q.id;
+      const row = el('div', 'mn-squad-row' + (q.ready ? ' ready' : ''));
+      const sw = el('i', 'mn-swatch'); sw.style.background = q.stripe || CONFIG.hud.STRIPES[q.slot % 4];
+      row.append(sw, el('b', '', (q.name || 'Operator') + (q.local ? ' (you)' : '')), el('span', '', R.icon + ' ' + R.name + (isHost ? ' · HOST' : '')),
+        el('em', '', q.ready ? 'READY' : 'NOT READY'));
+      squad.appendChild(row);
+    }
+    for (let i = rows.length; i < MAX_PLAYERS; i++) squad.appendChild(el('div', 'mn-squad-row empty', 'Open seat'));
+    list.appendChild(squad);
+    const st = G.settings;
+    if (host) {
+      const diffOpts = Object.keys(DIFFICULTY).map((k) => ({ v: k, t: DIFFICULTY[k].name }));
+      this.choice(s, list, 'Difficulty', diffOpts, () => (on.meta || {}).difficulty || 'operator', (v) => on.hostSettings({ difficulty: v }));
+      const wOpts = Object.keys(WEATHER).map((k) => ({ v: k, t: WEATHER[k].name }));
+      this.choice(s, list, 'Weather', wOpts, () => (on.meta || {}).weather || 'clear', (v) => on.hostSettings({ weather: v }));
+    } else {
+      const d = DIFFICULTY[meta.difficulty] || DIFFICULTY.operator, w = WEATHER[meta.weather] || WEATHER.clear;
+      list.appendChild(el('div', 'mn-note', 'Difficulty: ' + d.name + ' · Weather: ' + w.name));
+    }
+    this.choice(s, list, 'Briefing', [{ v: 'full', t: 'Full' }, { v: 'short', t: 'Short' }], () => st.briefing || 'full', (v) => Save.setSetting('briefing', v));
+    const roles = Object.keys(ROLES).map((k) => ({ v: k, t: ROLES[k].icon + '  ' + ROLES[k].name }));
+    this.choice(s, list, 'Role', roles, () => st.role || 'breacher', (v) => {
+      Save.setSetting('role', v);
+      if (G.local) G.local.applyLook();
+      on.sendSelf();
+    }, { desc: (o) => ROLES[o.v].desc });
+    if (host) {
+      // from the table the host counts as ready: the rest of the squad must be on the marker
+      const ready = on.allReady(false);
+      this.button(s, list, 'START MISSION', () => { if (on.hostStart(true)) this.closeAll(); },
+        { cls: 'go', disabled: !ready, sub: ready ? (rows.length > 1 ? 'The squad is on the READY marker' : 'Solo in the room: start when you like') : 'The rest of the squad stands on the yellow READY marker first' });
+    }
+    this.button(s, list, 'BACK TO THE BAY', () => this.back());
+    this.button(s, list, 'LEAVE THE ROOM', () => this.open('confirm', { text: host ? 'Leave and close the room for everyone?' : 'Leave the room and return to the title?', yes: () => quitToTitle(this) }), { cls: 'quiet' });
+    footer(panel, KEYS_HINT()).classList.add('mn-keys');
+    // the squad list follows the room while the table is open
+    const refresh = () => { if (this.top === s && !this.capturing) this.rebuildTop(); };
+    if (s.offs) s.offs.forEach((off) => off());
+    // only changes the list shows (a packed state arrives 15 times a second and changes nothing here)
+    const sig = () => [...G.players.values()].map((q) => q.id + q.name + q.role + q.ready + q.stripe).join('|') + JSON.stringify(on.meta || {});
+    s.sig = sig();
+    const maybe = () => setTimeout(() => { if (sig() !== s.sig) refresh(); }, 0);
+    s.offs = ['net:player', 'net:playerLeft', 'net:meta', 'lobby:ready'].map((ev) => G.bus.on(ev, maybe));
+    s.onClose = () => { s.offs.forEach((off) => off()); s.offs = null; };
+  },
+
+  notice(s) {
+    s.node.classList.add('mn-dim');
+    const { list } = frame(s, s.data.title || 'NOTICE', s.data.text || '');
+    this.button(s, list, 'OK', () => this.back(), { cls: 'go' });
+  },
+
   confirm(s) {
     s.node.classList.add('mn-dim');
     const { list } = frame(s, 'ARE YOU SURE?', s.data.text);
@@ -580,12 +651,14 @@ function onlineSection(s, list, panel, kind) {
   this.button(s, list, kind === 'host' ? 'CREATE ROOM' : 'JOIN ROOM', async () => {
     status.textContent = 'Connecting…';
     try {
-      const { Net } = await import('../net.js');
       const ok = await Net.init(FIREBASE_CONFIG);
-      if (!ok) throw new Error('Firebase did not start');
-      const code = kind === 'host' ? await Net.createRoom() : await Net.joinRoom((s.data.code || '').toUpperCase());
+      if (!ok) throw new Error('Firebase did not start. Check js/firebase-config.js and the connection.');
+      const st = G.settings;
+      const self = { name: (st.name || 'Operator').slice(0, 16), role: st.role || 'breacher', cosmetic: Object.assign({}, G.save.cosmetic || {}) };
+      if (kind === 'host') await Net.createRoom({ seed: (Math.random() * 0x7FFFFFFF) >>> 0, weather: st.weather || 'clear', difficulty: st.difficulty || 'operator', self });
+      else await Net.joinRoom((s.data.code || '').toUpperCase(), { self });
       this.closeAll();
-      this.open('room', { code });
+      G.online.start();
     } catch (e) {
       status.textContent = 'Could not ' + (kind === 'host' ? 'open the room' : 'join') + ': ' + (e && e.message ? e.message : e);
       G.audio.sfx('uiError');
@@ -604,7 +677,8 @@ function startSolo(opts) {
 /** Back to the title: the mission is wound down, the squad leaves the bay, the camera circles the aircraft. */
 export function quitToTitle(menus) {
   menus.closeAll();
-  if (G.net && G.net.leave) G.net.leave();
+  if (G.online && G.online.active) G.online.stop();
+  else if (G.net && G.net.leave) G.net.leave();
   G.phases.quitToTitle();
   menus.open('title');
 }

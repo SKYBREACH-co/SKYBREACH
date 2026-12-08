@@ -172,7 +172,11 @@ export class Finale {
     wrap.append(head, main, medals);
     if (s.unlocks && s.unlocks.length) wrap.append(el('div', 'db-unlocks', 'UNLOCKED: ' + s.unlocks.join(', ')));
     const btns = el('div', 'db-buttons');
-    this.buttons = [['again', 'PLAY AGAIN'], ['lobby', 'BACK TO LOBBY']].map(([act, text], i) => {
+    // online the host takes the whole room back to the cargo bay; the others wait for them (or leave)
+    const on = G.online && G.online.active ? G.online : null;
+    const acts = !on ? [['again', 'PLAY AGAIN'], ['lobby', 'BACK TO LOBBY']]
+      : on.host ? [['lobby', 'BACK TO LOBBY (ROOM)'], ['leave', 'LEAVE THE ROOM']] : [['wait', 'WAITING FOR THE HOST…'], ['leave', 'LEAVE THE ROOM']];
+    this.buttons = acts.map(([act, text], i) => {
       const b = el('button', 'db-btn', text);
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.sel = i; this.choose(act); });
       btns.appendChild(b);
@@ -198,6 +202,13 @@ export class Finale {
   }
   choose(act) {
     G.audio.sfx('uiSelect');
+    const on = G.online && G.online.active ? G.online : null;
+    if (on) {
+      if (act === 'wait') { if (G.hud) G.hud.toast('THE HOST TAKES THE ROOM BACK TO THE LOBBY', CONFIG.hud.CYAN, 2); return; }
+      if (act === 'leave') { this.stop(); if (G.menus) G.menus.leaveRoom(); return; }
+      if (on.host) on.backToLobbyAll();
+      return;
+    }
     const opts = { difficulty: G.difficulty, weather: G.weather, daily: G.daily };
     this.stop();
     G.phases.startSolo(opts);

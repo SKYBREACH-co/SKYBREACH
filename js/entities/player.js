@@ -10,6 +10,7 @@ import { createBody } from '../physics/freefall.js';
 import { Hook, Line, LineMesh, HookMesh } from '../physics/grapple.js';
 import { BayWalker, RoofController } from '../physics/controller.js';
 import { clamp } from '../utils.js';
+import { stripeFor } from './remote.js';
 
 const GR = CONFIG.grapple, PL = CONFIG.player;
 const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
@@ -64,7 +65,8 @@ export class LocalPlayer {
     this.name = (G.settings.name || 'Operator').slice(0, 16);
     this.role = G.settings.role || 'breacher';
     this.lineMesh.setColour(cosmeticColour('line', '#FF7A1A'));
-    const stripe = this.slot === 0 ? cosmeticColour('stripe', CONFIG.hud.STRIPES[0]) : this.stripe;
+    // solo, the squad AI wear the other slots' colours; online everyone wears their own choice (the default: their seat's)
+    const stripe = G.mode !== 'solo' ? stripeFor(G.save.cosmetic, this.slot) : this.slot === 0 ? cosmeticColour('stripe', CONFIG.hud.STRIPES[0]) : this.stripe;
     const camo = (G.save.cosmetic && G.save.cosmetic.camo) || 'night';
     if (stripe === this.stripe && camo === (this.camo || 'night')) return;
     const old = this.c, parent = old.root.parent;
@@ -109,7 +111,7 @@ export class LocalPlayer {
   }
 
   resetForMission() {
-    this.health = PL.HEALTH; this.heads = GR.HEADS; this.stun = 0; this.hurtFlash = 0;
+    this.health = PL.HEALTH; this.heads = GR.HEADS; this.stun = 0; this.hurtFlash = 0; this.locked = false;
     this.catch = { hooksFired: 0, firstShotHit: false, contacts: 0, slipped: false, grade: null, firstHookDist: 0 };
     this.flags = { anchorLineFired: false, clipped: false, roofReached: false, hatchDone: false };
     this.hook.stow(); this.line.reset();

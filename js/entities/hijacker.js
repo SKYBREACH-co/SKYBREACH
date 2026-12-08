@@ -82,6 +82,8 @@ export class Hijacker {
     this.lastHit = null;
     this.brain = null;
     this.speed = 0; this.crouch = false;
+    // online clients: a puppet of the host's hijacker (no brain of his own; the host's stream moves him)
+    this.puppet = G.mode === 'client';
     this.place();
     this.a.update(0);
   }
@@ -115,7 +117,7 @@ export class Hijacker {
     const front = fwd.dot(h.dir) < 0 ? 1 : -1;
     this.a.hit(front, (Math.random() - 0.5), clamp(h.damage / 30, 0.4, 1.2));
     this.a.play(front > 0 ? 'hitReactFront' : 'hitReactBack', { fade: 0.05 });
-    if (this.brain && this.brain.onHurt) this.brain.onHurt(h);
+    if (this.brain && this.brain.onHurt && !this.puppet) this.brain.onHurt(h);
     G.bus.emit('hijacker:hurt', { id: this.id, part: h.part, damage: h.damage, by: h.by });
     return false;
   }
@@ -126,7 +128,7 @@ export class Hijacker {
     this.health = 0;
     const by = h.by;
     G.bus.emit('hijacker:down', { id: this.id, kind: this.kind, by, part: h.part, weapon: h.weapon, headshot: h.part === 'head', head: !!g.headDestroyed, knife: h.weapon === 'knife', pos: this.pos.clone() });
-    if (this.brain && this.brain.onDeath) this.brain.onDeath(h);
+    if (this.brain && this.brain.onDeath && !this.puppet) this.brain.onDeath(h);
     if (h.part === 'head' || g.headDestroyed || h.weapon === 'knife' && h.damage >= 100) { this.startRagdoll(h); return; }
     if (LEGS.has(h.part) && !g.severed && this.state !== 'held') {
       // still alive enough to shoot from the floor for 6 s unless finished
@@ -282,7 +284,8 @@ export class Hijacker {
           if (this.trailD > 0.3 && G.gore) { this.trailD = 0; G.gore.trail(this.pos.x, this.pos.z, this.crawlDir.x, this.crawlDir.z); }
         }
       }
-      if (this.woundedT <= 0) this.finish(this.lastHit);
+      // a puppet waits for the host's word (with a backstop if it never comes)
+      if (this.woundedT <= (this.puppet ? -3 : 0)) this.finish(this.lastHit);
     }
     if (this.state === 'held' && this.zipT !== undefined && this.zipT > 0) {
       this.zipT -= dt;
@@ -294,9 +297,9 @@ export class Hijacker {
     }
     if (this.state === 'surrender') {
       this.surrenderT += dt;
-      if (this.fake && this.surrenderT > AI.FAKE_WINDOW && this.brain && this.brain.onFakeSurrender) this.brain.onFakeSurrender();
+      if (this.fake && !this.puppet && this.surrenderT > AI.FAKE_WINDOW && this.brain && this.brain.onFakeSurrender) this.brain.onFakeSurrender();
     }
-    if (this.brain && (this.alive || this.state === 'held')) this.brain.step(dt);
+    if (this.brain && !this.puppet && (this.alive || this.state === 'held')) this.brain.step(dt);
     if (!this.ragdoll) {
       this.place();
       this.a.setLocomotion(this.speed, this.crouch);

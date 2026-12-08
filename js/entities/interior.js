@@ -58,7 +58,7 @@ function nearestLav(p) {
 
 /**
  * Mission interactions on the context key, registered by the mission director (lance, radio, attendants, the right
- * seat). def: { id, at(p) → label, [label, distance] or null (null: not here; the nearest wins), hold: seconds (0 = tap), getProgress(p), setProgress(p, k)
+ * seat). def: { id, crew (also offered in the crew rest), at(p) → label, [label, distance] or null (null: not here; the nearest wins), hold: seconds (0 = tap), getProgress(p), setProgress(p, k)
  * (holds that keep their progress when released), onHold(p, k, dt), onRelease(p), onDone(p) }. A hold starts with a
  * fresh press and runs while the key stays down.
  */
@@ -69,12 +69,20 @@ export function addInteractable(def) { interactables.push(def); return def; }
 function pickInteraction(p) {
   let best = null, bestD = Infinity;
   for (const it of interactables) {
+    if (p.deck === 'crew' && !it.crew) continue;
     const r = it.at(p);
     if (!r) continue;
     const arr = Array.isArray(r), d = arr ? r[1] : 1;
     if (d < bestD) { bestD = d; best = { it, label: arr ? r[0] : r }; }
   }
   return best;
+}
+/** A hold in progress lapses when its interaction is no longer the one offered. */
+function releaseHold(p, pick) {
+  if (!p.holdFor || (pick && pick.it.id === p.holdFor)) return;
+  const it = interactables.find((x) => x.id === p.holdFor);
+  p.holdFor = null; p.holdK = 0;
+  if (it && it.onRelease) it.onRelease(p);
 }
 /** Run one interaction; true when it consumed the context key this step. */
 function stepInteraction(p, pick, dt) {
@@ -192,27 +200,33 @@ registerStates({
           }
         }
       }
-      // interactions
+      // interactions (none while downed or held by a verdict on screen)
+      if ((G.combat && G.combat.downed) || p.locked) return;
       const act = inp.pressed('action');
       if (p.deck === 'crew') {
+        // only the interactions made for the crew rest (a downed teammate) reach up here, ahead of the stair
+        p.ui.info.hold = null;
+        const pick = pickInteraction(p);
+        releaseHold(p, pick);
+        if (pick && stepInteraction(p, pick, dt)) return;
         const top = cab.stair.top;
-        if (Math.hypot(cc.pos.x - top.x, cc.pos.z - top.z) < 0.9) {
+        if (!pick && Math.hypot(cc.pos.x - top.x, cc.pos.z - top.z) < 0.9) {
           p.prompt('action', 'Down the stairs');
           if (act) { p.setState('stairs', { dir: 'down' }); return; }
         }
         p.ui.info.hint = p.stateT < 6 ? 'Crew rest: crouch only. The stair down to the aft galley is aft on the right.' : null;
         return;
       }
+      // mission interactions (the lance, a squawking radio, a tied-up attendant, the right-hand seat, a downed teammate) come first
+      p.ui.info.hold = null;
+      const pick = pickInteraction(p);
+      releaseHold(p, pick);
+      if (pick && stepInteraction(p, pick, dt)) return;
       const bot = cab.stair.bottom;
-      if (Math.hypot(cc.pos.x - bot.x, cc.pos.z - bot.z) < 0.75 && fz > 0.2) {
+      if (!pick && Math.hypot(cc.pos.x - bot.x, cc.pos.z - bot.z) < 0.75 && fz > 0.2) {
         p.prompt('action', 'Up to the crew rest');
         if (act) { p.setState('stairs', { dir: 'up' }); return; }
       }
-      // mission interactions (the lance, a squawking radio, a tied-up attendant, the right-hand seat) come first
-      p.ui.info.hold = null;
-      const pick = pickInteraction(p);
-      if (p.holdFor && (!pick || pick.it.id !== p.holdFor)) { const it = interactables.find((x) => x.id === p.holdFor); p.holdFor = null; p.holdK = 0; if (it && it.onRelease) it.onRelease(p); }
-      if (pick && stepInteraction(p, pick, dt)) return;
       const cur = pick ? null : curtainAhead(p, fx, fz);
       if (cur) {
         p.prompt('action', 'Breach ' + zoneName(cur.zone));
@@ -262,6 +276,7 @@ registerStates({
     step(p, dt) {
       const o = p.out, rig = G.rig;
       o.t += dt;
+      if (G.online && G.online.spec) return;   // spectating a teammate: the view is theirs
       const k = smoothstep(0, 1.4, o.t);
       rig.target.y = lerp(rig.target.y, p.cc.pos.y + 0.18, Math.min(1, dt * 3));
       rig.rollTarget = 1.2 * k;

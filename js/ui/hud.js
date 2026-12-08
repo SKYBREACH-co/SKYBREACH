@@ -289,7 +289,7 @@ export class HUD {
       if (t.left <= 0) { t.node.remove(); this.toasts.splice(i, 1); }
     }
     if (this.bannerT > 0) { this.bannerT -= realDt; if (this.bannerT <= 0) { show(this.bannerEl, false); this.bannerEl.classList.remove('pop'); } }
-    if (this.popT > 0) this.popT -= realDt;
+    if (this.popT > 0) { this.popT -= realDt; if (this.popT <= 0) this.pop.classList.remove('go'); }
     show(this.pop, this.popT > 0);
 
     const p = G.local;
@@ -330,7 +330,9 @@ export class HUD {
     show(this.team, bay || st === 'interior' || st === 'pilot');
     if (bay) {
       let html = '';
-      for (const q of G.players.values()) {
+      const on = G.online && G.online.lobbyInfo();
+      if (on) html += `<div class="h-tm h-room"><span class="label">ROOM</span> <b>${escapeHTML(on.code || '')}</b><em>${on.n} / 4</em></div>`;
+      for (const q of squadOrder()) {
         const ready = q.ready || q.state === 'ramp';
         html += `<div class="h-tm"><i style="background:${q.stripe}"></i><b>${escapeHTML(q.name)}</b><span>${(ROLES[q.role] || ROLES.breacher).icon} ${(ROLES[q.role] || ROLES.breacher).name}</span><em class="${ready ? 'rd' : ''}">${ready ? 'READY' : '—'}</em></div>`;
       }
@@ -417,15 +419,16 @@ export class HUD {
     const isOut = st === 'out' || st === 'kia';
     show(this.out, isOut);
     if (isOut) {
+      this.out.classList.toggle('spec', !!(G.online && G.online.spec));
       const reason = info.outReason || p.outReason;
       setText(this.outT, reason === 'ingested' || st === 'kia' ? 'KIA' : 'RESERVE DEPLOYED');
       setText(this.outR, (OUT_TEXT[reason] || 'You are out.').replace('{e}', this.lastEngine || 1));
-      setText(this.outS, G.mode === 'solo' ? 'Restarting from the ' + (G.mission.checkpoint || 'ramp').toUpperCase() + ' checkpoint…' : 'Spectating until the next checkpoint');
+      setText(this.outS, G.mode === 'solo' ? 'Restarting from the ' + (G.mission.checkpoint || 'ramp').toUpperCase() + ' checkpoint…' : (G.online && G.online.spec && G.online.spec.name ? 'Watching ' + G.online.spec.name + ' · Fire to switch · back in at the next checkpoint' : 'Spectating until the next checkpoint'));
     }
 
     // lens: hurt flash and low health
     if (G.render) {
-      const low = p.health < CONFIG.player.LOW_HEALTH ? (1 - p.health / CONFIG.player.LOW_HEALTH) * 0.6 : 0;
+      const low = p.health < CONFIG.player.LOW_HEALTH && !(isOut && G.online && G.online.spec) ? (1 - p.health / CONFIG.player.LOW_HEALTH) * 0.6 : 0;
       G.render.lens.damage.value = Math.max(low, p.hurtFlash);
       G.render.lens.pulse.value = low > 0 ? 0.5 + 0.5 * Math.sin(G.realTime * 7) : 0;
     }
@@ -477,7 +480,7 @@ HUD.prototype.updateCombat = function (p, info, st, realDt) {
     setText(this.ihNum, String(Math.ceil(p.health)));
   }
   // downed: bleeding out
-  show(this.down, inside && !!dn);
+  show(this.down, inside && !!dn && !this.failOn);
   if (inside && dn) {
     const s = Math.ceil(dn.left);
     setText(this.downS, 'BLEEDING OUT  0:' + String(s).padStart(2, '0') + (G.mode === 'solo' ? '' : '  ·  HOLD ON FOR A MEDIC'));
@@ -548,6 +551,8 @@ const ADI_K = 2.4;   // indicator units per degree of pitch
 const _att = {};
 
 function escapeHTML(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+/** The squad in seat order (Viper 1 to 4). */
+function squadOrder() { return [...G.players.values()].sort((a, b) => (a.slot || 0) - (b.slot || 0)); }
 
 // ---------------------------------------------------------------- interior layer
 const PXD = 3.5;                                   // compass pixels per degree (120 degrees across the 420 px strip)
@@ -628,7 +633,7 @@ HUD.prototype.updateInterior = function (p, info, st, realDt) {
   // team panel: callsign, role icon, health, downed timer
   if (inside) {
     let html = '';
-    for (const q of G.players.values()) {
+    for (const q of squadOrder()) {
       const role = ROLES[q.role] || ROLES.breacher;
       const dn = q === p ? info.downed : q.downedLeft != null ? { left: q.downedLeft } : null;
       const hp = clamp(q.health, 0, 100);

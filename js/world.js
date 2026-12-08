@@ -33,6 +33,7 @@ import { initPerception, refreshOps } from './ai/perception.js';
 import { Scoring } from './mission/scoring.js';
 import { Director } from './mission/objectives.js';
 import { loadSoldier } from './models/soldier.js';
+import { Online } from './mission/online.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -111,6 +112,7 @@ export async function buildWorld(progress) {
   AIShared.init(cabin);
   G.scoring = new Scoring();
   const director = new Director();
+  Online.init();
   G.bus.on('mission:reset', () => {
     for (const h of G.hijackers) h.dispose();
     G.hijackers.length = 0;
@@ -142,6 +144,11 @@ export async function buildWorld(progress) {
     pausedStep() { G.menus.pausedStep(); },
     frame(realDt) { G.menus.frame(realDt); }
   });
+  // online: the other operators and the host's hijackers move first, so the AI and the HUD see this step's positions
+  addSystem({
+    step(dt) { Online.step(dt); },
+    frame(realDt) { Online.frame(realDt); }
+  });
   addSystem({
     step(dt) {
       G.phases.step(dt);
@@ -149,7 +156,7 @@ export async function buildWorld(progress) {
       if (p) { p.step(dt); p.a.update(dt); }
       G.world.mercer.step(dt);
       // the cabin's people only live while the cabin is drawn (and stop under the MISSION FAILED panel)
-      if (cabin.active && !director.frozen) {
+      if ((cabin.active || Online.cabinLive()) && !director.frozen) {
         refreshOps(dt);
         for (const h of G.hijackers) h.step(dt);
         G.passengers.step(dt);

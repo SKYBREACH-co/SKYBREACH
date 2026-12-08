@@ -225,6 +225,7 @@ export class Combat {
       const h = { victim: v, part: hb.part, seg: hb.seg, point, normal, dir: dir.clone(), damage: o.damage * mult * falloff, weapon: o.weapon,
         distance: t, lethal: false, throughAndThrough: THROUGH.has(hb.part) && t <= CONFIG.gore.EXIT_RANGE, by: p.id,
         headGib: !!(G.mission.breach && G.mission.breach.slowmo) };
+      h.raw = h.damage;   // before the victim's armour: what the other players apply on their copies
       const wasAlive = v.alive !== false;
       if (v.takeHit) v.takeHit(h);
       G.bus.emit('hit', h);
@@ -307,6 +308,7 @@ export class Combat {
     let best = null, bd = W.KNIFE_RANGE + 0.3;
     for (const t of targets()) {
       if (!t.c || t.hittable === false || t.alive === false) continue;
+      if (t.pos && Math.abs(t.pos.y - p.cc.pos.y) > 1) continue;          // not through the crew-rest floor
       const c = t.chestAF ? t.chestAF(_v) : G.world.airliner.toLocal(t.c.joints.chest.getWorldPosition(_w), _v);
       const to = _p.subVectors(c, eye), d = Math.hypot(to.x, to.z);
       if (d > bd || d < 0.05) continue;
@@ -329,6 +331,7 @@ export class Combat {
     const dir = point.clone().sub(eye).normalize();
     const h = { victim: best, part: seg, seg, point, normal: dir.clone().negate(), dir, damage: behind ? W.KNIFE_BACK : W.KNIFE_FRONT, weapon: 'knife',
       distance: bd, lethal: false, throughAndThrough: false, by: p.id };
+    h.raw = h.damage;
     if (best.takeHit) best.takeHit(h);
     G.bus.emit('hit', h);
     if (G.gore) G.gore.knifeArc(from, to, fwd);
@@ -356,9 +359,17 @@ export class Combat {
     if (p.cc) vel.add(_t.copy(p.cc.vel).setY(0));
     const mesh = this.nadeMeshes.find((m) => !m.visible) || this.nadeMeshes[0];
     mesh.visible = true;
-    this.nades.push({ pos, vel, fuse: Math.max(0.05, W.FLASH_FUSE - cook.t), mesh, spin: new THREE.Vector3(8, 3, 5), by: p.id });
+    const fuse = Math.max(0.05, W.FLASH_FUSE - cook.t);
+    this.nades.push({ pos, vel, fuse, mesh, spin: new THREE.Vector3(8, 3, 5), by: p.id });
     G.audio.say('sq_flash');
-    G.bus.emit('flashbang:thrown', { by: p.id });
+    G.bus.emit('flashbang:thrown', { by: p.id, pos: pos.clone(), vel: vel.clone(), fuse });
+  }
+  /** A teammate's flashbang, thrown on their screen: the same arc and fuse here. */
+  spawnNade(pos, vel, fuse, by) {
+    const mesh = this.nadeMeshes.find((m) => !m.visible) || this.nadeMeshes[0];
+    mesh.visible = true;
+    mesh.position.copy(pos);
+    this.nades.push({ pos: pos.clone(), vel: vel.clone(), fuse, mesh, spin: new THREE.Vector3(8, 3, 5), by });
   }
   stepNades(dt) {
     const cab = G.world.cabin;
@@ -420,6 +431,7 @@ export class Combat {
     const fwd = this.aimDir(_v).setY(0).normalize();
     let best = null, bd = 1e9, kind = null;
     for (const h of G.hijackers) {
+      if (Math.abs(h.pos.y - p.cc.pos.y) > 1) continue;                   // the other deck
       const to = _p.copy(h.pos).sub(p.cc.pos).setY(0), d = to.length();
       if (d < 0.05) continue;
       to.multiplyScalar(1 / d);
@@ -470,6 +482,7 @@ export class Combat {
     this.action = { type: 'takedown', t: 0, dur: W.TAKEDOWN_TIME };
     this.vm.play('takedown', W.TAKEDOWN_TIME);
     h.takedownLethal({ id: p.id, local: true, forwardAF: (out) => out.copy(h.forward(_n)) });
+    G.bus.emit('takedown:start', { id: h.id, by: p.id, lethal: true });
     G.audio.sfx('knifeSwish', { gain: 0.4, delay: 0.45 }); G.audio.sfx('wetHit', { gain: 0.8, delay: 0.6 });
   }
   startChoke(p, h) {
@@ -477,6 +490,7 @@ export class Combat {
     this.action = { type: 'choke', t: 0, dur: W.CHOKE_TIME };
     this.vm.play('choke', W.CHOKE_TIME);
     h.choke({ id: p.id, local: true });
+    G.bus.emit('takedown:start', { id: h.id, by: p.id, lethal: false });
     G.audio.sfx('fabric', { gain: 0.7 }); G.audio.sfx('punch', { gain: 0.4, delay: 0.3 });
   }
   startZip(p, h) {
@@ -485,6 +499,7 @@ export class Combat {
     this.action = { type: 'zip', t: 0, dur: W.ZIPTIE_TIME };
     this.vm.play('zip', W.ZIPTIE_TIME);
     h.zipTie(p.id);
+    G.bus.emit('zip:start', { id: h.id, by: p.id });
   }
 
   // ---------------------------------------------------------------- shouts, NVG, mark, med-kit

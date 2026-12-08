@@ -60,6 +60,7 @@ function fx() {
   FX.anchorLine = new LineMesh('#FFB547', 0.018);
   al.group.add(FX.anchorLine.mesh);
   FX.anchorLineA = new THREE.Vector3(); FX.anchorLineB = new THREE.Vector3();
+  G.bus.on('mission:reset', () => FX.anchorLine.hide());
   // reserve parachute
   const canopy = new THREE.Group(); canopy.name = 'reserveCanopy';
   const shell = new THREE.Mesh(new THREE.SphereGeometry(3.4, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2.6),
@@ -249,11 +250,17 @@ registerStates({
       }
       const onReady = Math.abs(w.x - T.READY_MARKER[0]) < 0.85 && Math.abs(w.z - T.READY_MARKER[2]) < 0.45;
       if (onReady !== p.ready) { p.ready = onReady; G.bus.emit('lobby:ready', { id: p.id, ready: onReady }); if (onReady) audio().sfx('beep'); }
+      const on = G.online;
       if (onReady && G.mode === 'solo') {
         p.prompt('action', 'START MISSION');
         if (G.input.pressed('action')) { audio().sfx('uiSelect'); G.phases.startBriefing(); }
-      } else if (onReady) p.ui.info.readyText = 'READY';
+      } else if (onReady && on && on.host && on.allReady()) {
+        // online: the host starts once the whole squad is on the marker
+        p.prompt('action', 'START MISSION');
+        if (G.input.pressed('action')) { audio().sfx('uiSelect'); on.hostStart(); }
+      } else if (onReady) p.ui.info.hint = on && on.host ? 'READY — WAITING FOR THE SQUAD TO STAND ON THE MARKER' : 'READY — WAITING FOR THE HOST TO START';
       else if (G.mode === 'solo') p.ui.info.hint = 'Stand on the yellow READY marker by the ramp';
+      else p.ui.info.hint = 'Stand on the yellow READY marker when you are kitted out';
     },
     frame(p) { placeUpright(p, p.walker.pos, p.walker.yaw); }
   },
@@ -574,17 +581,22 @@ registerStates({
         }
       }
       const hd = R.distTo(0, AL.HATCH_Z + 0.9);
-      if (hd < RF.HATCH_RADIUS) {
-        if (!p.flags.anchorLineFired) {
+      const lineUp = p.flags.anchorLineFired || !!G.mission.anchorLine;
+      if (hd < RF.HATCH_RADIUS && G.mission.hatchOpen && !p.flags.hatchDone) {
+        // online: a teammate already opened it, so straight down the rope after them
+        p.prompt('action', 'DROP IN THROUGH THE HATCH');
+        if (G.input.pressed('action')) { p.flags.hatchDone = true; p.setState('rope'); return; }
+      } else if (hd < RF.HATCH_RADIUS) {
+        if (!lineUp) {
           p.prompt('action', 'FIRE ANCHOR LINE');
           if (G.input.pressed('action')) fireAnchorLine(p);
         } else {
           p.prompt('action', 'HATCH OVERRIDE');
           if (G.input.pressed('action')) { p.setState('override'); return; }
         }
-      } else if (p.flags.anchorLineFired && !R.clipped && nearAnchorLine(p) < RF.CLIP_DIST) {
+      } else if (lineUp && !R.clipped && nearAnchorLine(p) < RF.CLIP_DIST) {
         p.prompt('action', 'CLIP ON');
-        if (G.input.pressed('action')) { R.clipped = p.flags.clipped = true; audio().sfx('zip'); p.toast('CLIPPED ON', '#7CFF7A', 1.4); }
+        if (G.input.pressed('action')) { lineClipZ(p); R.clipped = p.flags.clipped = true; audio().sfx('zip'); p.toast('CLIPPED ON', '#7CFF7A', 1.4); }
       }
       if (!p.flags.hatchDone) p.ui.info.hatchDist = hd;
       if (!p.crawlAssist && Math.abs(mv.y) > 0.1) p.prompt2 = null, p.prompt('leanL', 'ALTERNATE ' + G.input.keyLabel('leanL') + ' / ' + G.input.keyLabel('leanR') + ' TO CRAWL');
@@ -713,7 +725,7 @@ registerStates({
       if (r.t > 0.8 && !r.space) { r.space = true; audio().setSpace('cabin'); audio().loop('cabin', { gain: 0.8, murmur: 0.5 }); engineLoops(false); audio().musicMode('stealth'); events().gustsOn = false; }
       if (r.t >= RF.ROPE_TIME && !r.done) {
         r.done = true;
-        al.setHatch(0);
+        al.setHatch(G.mode === 'solo' ? 0 : 1);   // online it stays open for the rest of the squad
         audio().sfx('footCarpet', { gain: 0.9 }); audio().sfx('gear');
         G.bus.emit('breach:end', { id: 'B0' });
         G.phases.breachDone(p);
@@ -811,7 +823,7 @@ function roofFrame(p, dt) {
   placeBody(p, R.local, R.quat);
   if (G.world.env) { G.world.airliner.toWorld(R.local, _v); G.world.env.setShadowTarget(_v); }
   const F = fx();
-  if (p.flags.anchorLineFired) F.anchorLine.update(F.anchorLineA, F.anchorLineB, 0.4, 0, dt);
+  if (p.flags.anchorLineFired || G.mission.anchorLine) F.anchorLine.update(F.anchorLineA, F.anchorLineB, 0.4, 0, dt);
   F.hatch.material.opacity = 0.6 + 0.4 * Math.sin(G.realTime * 4);
 }
 function nearAnchorLine(p) {
@@ -827,11 +839,25 @@ function fireAnchorLine(p) {
   F.anchorLineA.set(0, roofY(al, AL.HATCH_Z) + 0.06, AL.HATCH_Z + 0.4);
   const zEnd = clamp(from, -20, 22);
   F.anchorLineB.set(0, roofY(al, zEnd) + 0.06, Math.abs(zEnd - F.anchorLineA.z) < 3 ? Math.min(22, F.anchorLineA.z + 7) : zEnd);
-  p.roof.clipZ = [Math.min(F.anchorLineA.z, F.anchorLineB.z) - 1, Math.max(F.anchorLineA.z, F.anchorLineB.z) + 1];
+  lineClipZ(p);
+  G.mission.anchorLine = { a: F.anchorLineA.clone(), b: F.anchorLineB.clone(), by: p.id };
   p.roof.clipped = p.flags.clipped = true;
   audio().sfx('grappleLaunch', { gain: 0.7 }); audio().sfx('anchorLock', { gain: 0.7 });
   p.toast('ANCHOR LINE SET — CLIPPED ON', '#FFB547', 2);
   G.bus.emit('anchorLine', { id: p.id, a: F.anchorLineA.clone(), b: F.anchorLineB.clone() });
+}
+/** Clipped on, you can crawl only as far as the line runs (with a metre of slack either end). */
+function lineClipZ(p) {
+  const F = fx();
+  p.roof.clipZ = [Math.min(F.anchorLineA.z, F.anchorLineB.z) - 1, Math.max(F.anchorLineA.z, F.anchorLineB.z) + 1];
+}
+/** Online: a teammate's anchor line, fired on their screen. Anyone on the roof can clip on to it. */
+export function setAnchorLine(a, b, by) {
+  const F = fx();
+  F.anchorLineA.copy(a); F.anchorLineB.copy(b);
+  G.mission.anchorLine = { a: a.clone(), b: b.clone(), by };
+  const p = G.local;
+  if (p && (p.state === 'roof' || p.state === 'peek' || p.state === 'override') && G.hud) G.hud.toast('ANCHOR LINE SET — CLIP ON', '#FFB547', 2);
 }
 function newZone(o) { o.zone = Math.random() * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(o.zone - o.angle), Math.cos(o.zone - o.angle))) < 1.2) o.zone += Math.PI; }
 function completeOverride(p) {

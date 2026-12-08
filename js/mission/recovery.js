@@ -16,7 +16,7 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 export class Dive {
   constructor(director) { this.director = director; this.reset(); }
   reset() {
-    this.active = false; this.done = false; this.t = 0; this.held = 0; this.pilotId = null;
+    this.active = false; this.done = false; this.t = 0; this.held = 0; this.pilotId = null; this.remoteAtt = null;
     this.pitch = A.PITCH_DEG; this.roll = 0; this.q = 0; this.p = 0; this.rollDir = 1;
     this.input = { pitch: 0, roll: 0 };
     this.alt = A.ALTITUDE_FT; this.speed = A.SPEED_KT; this.vs = 0;
@@ -36,7 +36,8 @@ export class Dive {
     this.reset();
     this.active = true;
     this.pitch = s.pitch / DEG; this.roll = -s.roll / DEG;
-    this.rollDir = Math.random() < 0.5 ? -1 : 1;
+    // online every screen rolls the same way (the room's seed), so the dive looks the same until someone takes the seat
+    this.rollDir = (G.mode === 'solo' ? Math.random() < 0.5 : (G.seed & 1) === 0) ? -1 : 1;
     G.mission.diveStartedAt = G.time;
     cab.setLighting('dive');
     cab.dropMasks();
@@ -49,6 +50,12 @@ export class Dive {
     G.bus.emit('dive:start', {});
   }
   silence() { if (G.audio) G.audio.loop('horn', { gain: 0 }); }
+  /** Online: the attitude a teammate in the right-hand seat is flying ("pitch,roll,alt,speed,held,t"). */
+  remoteAttitude(str) {
+    const f = String(str).split(',').map(Number);
+    if (f.length < 6 || !f.every(Number.isFinite)) return;
+    this.remoteAtt = { pitch: f[0], roll: f[1], alt: f[2], speed: f[3], held: f[4], t: f[5], at: G.time };
+  }
 
   step(dt) {
     const s = G.world.airliner.state;
@@ -65,6 +72,21 @@ export class Dive {
     if (!this.active || this.done) return;
     this.t += dt;
     const t = this.t, seated = !!this.pilotId;
+    // a teammate has the controls: this screen follows what they fly (their screen decides the recovery)
+    const rem = seated && this.pilotId !== G.localId && this.remoteAtt && G.time - this.remoteAtt.at < 1.5 ? this.remoteAtt : null;
+    if (rem) {
+      const k = Math.min(1, dt * 8);
+      this.pitch += (rem.pitch - this.pitch) * k; this.roll += (rem.roll - this.roll) * k;
+      this.alt += (rem.alt - this.alt) * k; this.speed += (rem.speed - this.speed) * k;
+      this.held = rem.held;
+      s.diveExtra = (this.pitch - A.PITCH_DEG) * DEG;
+      s.extraRoll = -this.roll * DEG;
+      s.altLoss = A.ALTITUDE_FT - this.alt;
+      s.speedKt = this.speed;
+      this.shake(dt, this.attitude(_att));
+      if (rem.t >= MS.RECOVERY_TIME || t >= MS.RECOVERY_TIME + 3) { this.active = false; this.silence(); this.director.fail('dive'); }
+      return;
+    }
     const ip = seated ? this.input.pitch : 0, ir = seated ? this.input.roll : 0;
     // the shove, then a runaway trim that keeps pushing (fading as the pilot fights it), and a spiral that tightens
     const shove = t < D.SHOVE_TIME ? D.SHOVE : D.TRIM * (1 - 0.5 * smoothstep(D.TRIM_FADE[0], D.TRIM_FADE[1], t));

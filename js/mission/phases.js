@@ -88,6 +88,30 @@ export class PhaseMachine {
     p.setState('lobby');
     G.bus.emit('mission:setup', { seed: G.seed, difficulty: G.difficulty, weather: G.weather });
   }
+  /** Online: the room's settings (from its meta) and its seed, so every screen builds the same layout. */
+  applyRoomSettings(meta) {
+    G.difficulty = DIFFICULTY[meta.difficulty] ? meta.difficulty : 'operator';
+    G.daily = false;
+    if (meta.weather && WEATHER[meta.weather]) G.weather = meta.weather;
+    const env = G.world.env;
+    if (env && env.state.weather !== G.weather) env.setWeather(G.weather);
+    this.seedMission(meta.seed >>> 0);
+    this.resetMission();
+    const p = this.ensureLocal();
+    if (G.phase !== 'LOBBY' || p.state !== 'lobby') { p.resetForMission(); this.go('LOBBY'); p.setState('lobby'); }
+    G.bus.emit('mission:setup', { seed: G.seed, difficulty: G.difficulty, weather: G.weather });
+  }
+  /** Online: into the room's lobby (after HOST or JOIN, and after every mission). */
+  startOnline(meta) {
+    const p = this.ensureLocal();
+    p.ready = false;
+    p.applyLook();             // callsign, role and this seat's stripe
+    this.go('MENU');
+    this.applyRoomSettings(meta);
+    p.resetForMission();
+    this.go('LOBBY');
+    p.setState('lobby');
+  }
   /** Wind the mission down for the title screen: cutscenes, sounds and the cabin stop, the operator leaves the bay. */
   quitToTitle() {
     G.paused = false;

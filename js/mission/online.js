@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { G } from '../state.js';
 import { CONFIG, DIFFICULTY, BREACH_POINTS, ROLES, SPAWN_SLOTS } from '../config.js';
+import { Drones } from '../entities/drone.js';
 import { Net } from '../net.js';
 import { RemotePlayer, SUB, FLAG, LOCAL_CLIPS } from '../entities/remote.js';
 import { Hijacker } from '../entities/hijacker.js';
@@ -672,7 +673,11 @@ export const Online = {
     bus.on('radio:spoof', (d) => { if (this.mine(d)) this.send('spoof', { id: d.id, ok: d.ok ? 1 : 0 }); });
     bus.on('radio:taken', (d) => { if (this.mine(d)) this.send('radio', { target: d.id }); });
     bus.on('attendant:freed', (d) => { if (this.mine(d)) this.send('free', { id: d.id }); });
-    bus.on('tag', (d) => { if (d && d.source === 'mark' && this.mine(d)) this.send('tag', { ids: [d.id], left: +f1(MS.TAG_TIME) }); });
+    bus.on('tag', (d) => {
+      if (!d || !this.active || this.echo || !(d.source === 'mark' || d.source === 'drone')) return;
+      if (d.source === 'mark' ? this.mine(d) : d.by === G.localId) this.send('tag', { ids: d.ids || [d.id], left: +f1(MS.TAG_TIME) });
+    });
+    bus.on('drone:launch', (d) => { if (this.active && !this.echo && d.by === G.localId) this.send('drone', { id: d.id, x: +f2(d.x), z: +f2(d.z), dir: d.dir, side: d.side }); });
     // the host's radio rota: each squawk goes to everyone, so whoever is near the body (or carries the radio) can answer
     bus.on('radio:squawk', (d) => {
       if (G.mode !== 'host' || !this.active) return;
@@ -843,6 +848,9 @@ export const Online = {
         if (c && !c.freed) { c.free(by); if (dir) dir.intel(c, proxy); }
         break;
       }
+      case 'drone':
+        Drones.spawn({ id: d.id, by, x: +d.x || 0, z: +d.z || 0, dir: d.dir, side: d.side }, false);
+        break;
       case 'tag':
         for (const id of d.ids || []) m.tags.set(id, { until: G.time + (+d.left || MS.TAG_TIME), by, source: 'squad' });
         break;

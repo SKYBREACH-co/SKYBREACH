@@ -347,6 +347,19 @@ export const CONFIG = {
     FINALE: { DAWN_FROM: 0, DAWN_TIME: 16, LENGTH: 21 }
   },
 
+  // the Tech's thermal drone: one 40 s battery per mission (every solo operator carries one)
+  drone: {
+    BATTERY: 40,
+    HEIGHT: 1.8,                // flies this far above the cabin floor, under the ceiling
+    CLIMB: 1.4,                 // m/s
+    SPEED: 1.7,                 // m/s along the aisle
+    RANGE: 9,                   // thermal camera reach (through curtains and seat backs)
+    SCAN: 0.5,                  // seconds between sweeps
+    HOLD_GAP: 0.55,             // hovers this far short of a closed curtain
+    LIMITS: [-25.6, 15.2],      // forward galley to the aft galley
+    GADGET_HOLD: 0.45           // hold the gadget key this long for the med-kit instead
+  },
+
   scoring: {
     zipTie: 500, neutralized: 200, cleanCatch: 300, roughCatch: 150, syncBreach: 250,
     zoneQuiet: 400, captain: 1000, timeBonus: 2000, civilian: -500, hullPoint: -20,

@@ -9,6 +9,7 @@ import { raycastCabin, raycastTargets, cabinLOS } from './physics/collision.js';
 import { buildFlashbang } from './models/weapons.js';
 import { ViewModel } from './viewmodel.js';
 import { clamp, lerp, DEG, wrapAngle } from './utils.js';
+import { Drones } from './entities/drone.js';
 
 const W = CONFIG.weapons, PL = CONFIG.player, CAM = CONFIG.camera, AI = CONFIG.ai, CB = CONFIG.cabin;
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _w2 = new THREE.Vector3();
@@ -123,7 +124,12 @@ export class Combat {
     if (!this.busy) {
       if (inp.pressed('primary')) this.switchTo(this.primary === 'shield' ? 'p9' : this.primary, this.primary === 'shield');
       else if (inp.pressed('sidearm')) this.switchTo(this.sidearm, false);
-      else if (inp.pressed('gadget')) this.useMedkit(p);
+      else if (inp.pressed('gadget')) this.gHold = 0;
+    }
+    // gadget: a tap launches the thermal drone while it is still in its case (otherwise the med-kit); a hold is the med-kit
+    if (this.gHold !== null && this.gHold !== undefined) {
+      if (inp.held('gadget')) { this.gHold += dt; if (this.gHold >= CONFIG.drone.GADGET_HOLD) { this.gHold = null; if (!this.busy) this.useMedkit(p); } }
+      else { this.gHold = null; if (!this.busy && !Drones.launch(p)) this.useMedkit(p); }
     }
     // reload: tap = reload, hold 0.6 s = magazine check
     if (inp.pressed('reload') && !this.busy) this.rHold = 0;
@@ -708,7 +714,7 @@ export class Combat {
       reserve: g ? g.spares.reduce((a, b) => a + b, 0) : 0,
       flash: this.flashbangs, medkits: this.medkits, spread: g ? this.spread(p, g) : 0, ads: this.vm.ads,
       reloading: this.action && this.action.type === 'reload', magInfo: this.magInfo, hit: this.lastHit, nvg: !!this.nvg,
-      cooking: this.cook ? this.cook.t / W.FLASH_FUSE : 0
+      cooking: this.cook ? this.cook.t / W.FLASH_FUSE : 0, drone: Drones.status(p)
     };
   }
 }

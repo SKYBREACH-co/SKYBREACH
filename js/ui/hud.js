@@ -465,7 +465,9 @@ HUD.prototype.updateCombat = function (p, info, st, realDt) {
     setHTML(this.amM, cb.reloading ? '<em>RELOADING</em>' : '');
     let kit = '';
     for (let i = 0; i < cb.flash; i++) kit += FLASH_ICON;
-    setHTML(this.amK, kit + '<span>MED <b>' + cb.medkits + '</b></span>');
+    const dr = cb.drone;
+    const drone = dr && dr.flying ? '<span class="dr">DRONE <b>' + Math.ceil(dr.left) + 's</b></span>' : dr && dr.ready ? '<span class="dr">DRONE <b>READY</b></span>' : '';
+    setHTML(this.amK, kit + '<span>MED <b>' + cb.medkits + '</b></span>' + drone);
   }
   show(this.magChk, armed && !!cb.magInfo);
   if (armed && cb.magInfo) setText(this.magChk, 'MAGAZINE: ' + cb.magInfo.text + '  ·  ' + cb.magInfo.spares + ' SPARE');

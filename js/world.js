@@ -34,6 +34,7 @@ import { Scoring } from './mission/scoring.js';
 import { Director } from './mission/objectives.js';
 import { loadSoldier } from './models/soldier.js';
 import { Online } from './mission/online.js';
+import { Drones } from './entities/drone.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -113,6 +114,7 @@ export async function buildWorld(progress) {
   G.scoring = new Scoring();
   const director = new Director();
   Online.init();
+  Drones.init();
   G.bus.on('mission:reset', () => {
     for (const h of G.hijackers) h.dispose();
     G.hijackers.length = 0;
@@ -161,6 +163,7 @@ export async function buildWorld(progress) {
         for (const h of G.hijackers) h.step(dt);
         G.passengers.step(dt);
         for (const c of G.crew) c.step(dt);
+        Drones.step(dt);
       }
       director.step(dt);
       Ragdoll.update(dt);
@@ -171,6 +174,7 @@ export async function buildWorld(progress) {
       const p = G.local;
       if (p) p.frame(realDt);
       G.combat.frame(realDt);
+      Drones.frame();
       director.frame(realDt);
       fx.frame();
     }

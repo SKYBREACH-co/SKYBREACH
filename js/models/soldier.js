@@ -249,7 +249,9 @@ export function attachSoldier(kind, joints, scaleRoot, jointOrder, opts = {}) {
     root: holder, owner: scaleRoot,
     update,
     /** Dismemberment: the bone carrying that joint collapses into its pivot (the rig's stump and gib take over). */
-    cut(joint) { const b = B[MAP[joint]]; if (b) b.scale.setScalar(1e-4); },
+    cut(joint) { const b = B[MAP[joint]]; if (!b) return; if (!b.userData.scale0) b.userData.scale0 = b.scale.clone(); b.scale.setScalar(1e-4); },
+    /** The replay rewinding past a cut: the bone comes back to its rest scale. */
+    uncut(joint) { const b = B[MAP[joint]]; if (b && b.userData.scale0) b.scale.copy(b.userData.scale0); },
     setVisible(on) { holder.visible = on; },
     /** Lip-sync: 0 closed .. 1 open (the jaw morph on the body). */
     setJaw(k) { if (core && core.morphTargetInfluences) core.morphTargetInfluences[0] = k; },

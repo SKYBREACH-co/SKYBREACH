@@ -337,13 +337,15 @@ export const Online = {
   },
   frame(realDt) {
     if (!this.active) return;
-    for (const r of this.remotes.values()) r.frame(realDt);
-    this.spectate();
+    if (!G.replay) {
+      for (const r of this.remotes.values()) r.frame(realDt);
+      this.spectate();
+    }
     const a = this.acc;
     a.state += realDt; a.npc += realDt; a.meta += realDt;
     if (a.state >= STATE_DT) { a.state %= STATE_DT; this.sendLocal(); }
     if (G.mode === 'host') {
-      if (a.npc >= NPC_DT) { a.npc %= NPC_DT; if (this.cabinLive() || this.meta.phase === 'DEBRIEF') Net.sendNpcs(this.packNpcs()); }
+      if (a.npc >= NPC_DT) { a.npc %= NPC_DT; if (!G.replay && (this.cabinLive() || this.meta.phase === 'DEBRIEF')) Net.sendNpcs(this.packNpcs()); }
       if (a.meta >= META_DT) { a.meta %= META_DT; this.sendMeta(); }
     }
     Net.rates();

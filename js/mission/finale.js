@@ -7,6 +7,7 @@ import { G } from '../state.js';
 import { CONFIG, MEDALS } from '../config.js';
 import { buildFighter } from '../models/escorts.js';
 import { clamp, lerp, smoothstep, easeInOut, easeOut, formatTime, el } from '../utils.js';
+import { Recorder, Replay } from '../replay.js';
 
 const F = CONFIG.mission.FINALE;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3();
@@ -176,6 +177,7 @@ export class Finale {
     const on = G.online && G.online.active ? G.online : null;
     const acts = !on ? [['again', 'PLAY AGAIN'], ['lobby', 'BACK TO LOBBY']]
       : on.host ? [['lobby', 'BACK TO LOBBY (ROOM)'], ['leave', 'LEAVE THE ROOM']] : [['wait', 'WAITING FOR THE HOST…'], ['leave', 'LEAVE THE ROOM']];
+    if (Recorder.ready) acts.splice(1, 0, ['replay', 'WATCH REPLAY']);
     this.buttons = acts.map(([act, text], i) => {
       const b = el('button', 'db-btn', text);
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.sel = i; this.choose(act); });
@@ -202,6 +204,7 @@ export class Finale {
   }
   choose(act) {
     G.audio.sfx('uiSelect');
+    if (act === 'replay') { Replay.openReplay(); return; }
     const on = G.online && G.online.active ? G.online : null;
     if (on) {
       if (act === 'wait') { if (G.hud) G.hud.toast('THE HOST TAKES THE ROOM BACK TO THE LOBBY', CONFIG.hud.CYAN, 2); return; }

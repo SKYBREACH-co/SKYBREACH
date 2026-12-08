@@ -63,6 +63,8 @@ export class RemotePlayer {
     this.prevPos = new THREE.Vector3(); this.hasPrev = false;
     this.c = null; this.a = null;
     this.weaponMode = -1; this.guns = null;
+    this.clock = null;          // the replay's ghosts run on its clock (ms) instead of the server's
+    this.ghost = false;         // a replay ghost: drawn and heard, but it tells the mission nothing
     this.lineMesh = new LineMesh('#FF7A1A');
     this.hookMesh = new HookMesh();
     G.world.scene.add(this.lineMesh.mesh, this.hookMesh.group);
@@ -141,7 +143,7 @@ export class RemotePlayer {
   sample(out) {
     const b = this.buf;
     if (!b.length) return null;
-    const rt = (G.net ? G.net.serverNow() : Date.now()) - DELAY;
+    const rt = this.clock ? this.clock() : (G.net ? G.net.serverNow() : Date.now()) - DELAY;
     let i = b.length - 1;
     while (i > 0 && b[i - 1].t > rt) i--;
     const s1 = b[i], s0 = i > 0 ? b[i - 1] : null;
@@ -189,7 +191,7 @@ export class RemotePlayer {
     if (this.inCabin || s.sub === 9) this.pos.copy(_v);
     // out of the fight: the mission's OUT list follows the stream
     const out = s.sub === 8;
-    if (out) G.mission.outPlayers.add(this.id); else if (s.sub >= 0) G.mission.outPlayers.delete(this.id);
+    if (!this.ghost) { if (out) G.mission.outPlayers.add(this.id); else if (s.sub >= 0) G.mission.outPlayers.delete(this.id); }
     this.stepFire(s, dt);
   }
 
@@ -209,6 +211,7 @@ export class RemotePlayer {
     if (G.fx) G.fx.muzzle(muzzle, _d, 1, !!def.suppressed);
     G.audio.sfx(this.gunId, { pos: al.toWorld(muzzle, new THREE.Vector3()), gain: 0.85, rate: 0.95 + Math.random() * 0.1 });
     this.a.kick(0.5);
+    if (this.ghost) return;
     G.bus.emit('shot', { by: this.id, weapon: this.gunId, remote: true });
     G.bus.emit('noise', { pos: muzzle.clone(), radius: def.suppressed ? AI.HEAR.suppressed : AI.HEAR.loud, kind: 'shot', by: this.id });
   }
@@ -313,6 +316,6 @@ export class RemotePlayer {
     if (this.c && this.c.root.parent) this.c.root.parent.remove(this.c.root);
     G.world.scene.remove(this.lineMesh.mesh, this.hookMesh.group);
     if (this.c) this.c.dispose();
-    G.mission.outPlayers.delete(this.id);
+    if (!this.ghost) G.mission.outPlayers.delete(this.id);
   }
 }

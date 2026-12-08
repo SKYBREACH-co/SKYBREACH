@@ -35,6 +35,7 @@ import { Director } from './mission/objectives.js';
 import { loadSoldier } from './models/soldier.js';
 import { Online } from './mission/online.js';
 import { Drones } from './entities/drone.js';
+import { Recorder, Replay } from './replay.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -115,6 +116,8 @@ export async function buildWorld(progress) {
   const director = new Director();
   Online.init();
   Drones.init();
+  Recorder.init();
+  Replay.init();
   G.bus.on('mission:reset', () => {
     for (const h of G.hijackers) h.dispose();
     G.hijackers.length = 0;
@@ -171,6 +174,8 @@ export async function buildWorld(progress) {
       G.gore.update(dt);
     },
     frame(realDt) {
+      // Director Mode poses everything itself; only the flashes and smoke it fires carry on here
+      if (G.replay) { fx.frame(); return; }
       const p = G.local;
       if (p) p.frame(realDt);
       G.combat.frame(realDt);
@@ -181,14 +186,19 @@ export async function buildWorld(progress) {
   });
   addSystem({
     step(dt) { G.world.cine.step(dt); },
-    frame(realDt) { G.world.cine.frame(realDt); }
+    frame(realDt) { if (!G.replay) G.world.cine.frame(realDt); }
+  });
+  // the replay: the recorder samples the posed world before it is drawn; Director Mode and photo mode take over the view
+  addSystem({
+    pausedStep(realDt) { Replay.pausedStep(realDt); },
+    frame(realDt) { if (G.replay) Replay.frame(realDt); else Recorder.frame(); }
   });
   addSystem({
     frame(realDt) {
       G.rig.frame(realDt);
       render.render(realDt);
       Audio.update(realDt, G.rig.camera);
-      G.hud.update(realDt);
+      if (!G.replay) G.hud.update(realDt);
     }
   });
 
@@ -305,14 +315,16 @@ function devJump(ph) {
 }
 
 /** Dev: a hijacker guarding (x, z) facing yaw; opts.brain === false leaves him a static target. */
+let devN = 0;
 export function devSpawn(x, z, yaw = 0, opts = {}) {
-  const h = new Hijacker(Object.assign({ pos: new THREE.Vector3(x, CONFIG.cabin.FLOOR_Y, z), yaw, seed: (Math.random() * 1e6) | 0 }, opts));
+  // test hijackers get their own ids (the mission's are h1..h8 and voss)
+  const h = new Hijacker(Object.assign({ id: 'dev' + (++devN), pos: new THREE.Vector3(x, CONFIG.cabin.FLOOR_Y, z), yaw, seed: (Math.random() * 1e6) | 0 }, opts));
   if (opts.brain === false) { h.a.setBase(null); h.a.play('aimShoot', { loop: true }); }
   else { h.brain = new HijackerBrain(h, { kind: 'guard', home: h.pos, yaw }); h.zone = G.world.cabin.zoneAt(h.pos); }
   G.hijackers.push(h);
   return h;
 }
-if (params.has('dev')) G.dev = { spawn: devSpawn, Hijacker };
+if (params.has('dev')) G.dev = { spawn: devSpawn, Hijacker, Recorder, Replay };
 
 export function showSplash() {
   const splash = $('splash');

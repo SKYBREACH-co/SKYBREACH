@@ -441,7 +441,8 @@ export const CONFIG = {
 
   replay: {
     HZ: 20,
-    MAX_SECONDS: 1500
+    MAX_SECONDS: 1500,
+    DOLLY_TIME: 6           // seconds from A to B (then back)
   },
 
   seeds: {

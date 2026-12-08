@@ -16,6 +16,7 @@ import { Animator } from '../anim/animator.js';
 import { codeGlyph } from '../input.js';
 import { registerStates } from '../entities/player.js';
 import { Net, onlineConfigured as netConfigured, MAX_PLAYERS } from '../net.js';
+import { Replay } from '../replay.js';
 
 const RATING_ORDER = ['D', 'C', 'B', 'A', 'S'];
 const PCT = (v) => Math.round(v * 100) + '%';
@@ -227,7 +228,7 @@ export class Menus {
   frame(realDt) { this.stage.frame(realDt); }
   input() {
     const inp = G.input;
-    if (!inp) return;
+    if (!inp || G.replay) return;          // Director Mode and photo mode read their own keys
     if (!this.isOpen()) {
       if (inp.pressed('pause') && this.canPause()) this.pause();
       return;
@@ -277,6 +278,11 @@ export class Menus {
     }
     const s = this.open('pause');
     s.onClose = () => this.resume();
+  }
+  /** Solo photo mode over the frozen moment; P or Escape comes back to this menu. */
+  photo() {
+    this.root.classList.add('hidden');
+    if (!Replay.openPhoto(() => this.root.classList.remove('hidden'))) this.root.classList.remove('hidden');
   }
   resume() {
     if (!this.pausedGame) return;
@@ -560,6 +566,7 @@ const SCREENS = {
     const cp = G.mission.checkpoint;
     if (!online && cp && G.phase !== 'LOBBY') this.button(s, list, 'RESTART FROM THE ' + cp.toUpperCase() + ' CHECKPOINT', () => { this.closeAll(); G.phases.restartCheckpoint(); });
     if (!online && G.phase !== 'LOBBY') this.button(s, list, 'RESTART THE MISSION', () => { const o = { difficulty: G.difficulty, weather: G.weather, daily: G.daily }; this.closeAll(); startSolo(o); });
+    if (!online && G.phase !== 'LOBBY' && G.phase !== 'BRIEFING') this.button(s, list, 'PHOTO MODE', () => this.photo());
     this.button(s, list, 'SETTINGS', () => this.open('settings'));
     this.button(s, list, online ? 'LEAVE THE ROOM' : 'QUIT TO TITLE', () => this.open('confirm', { text: online ? 'Leave the room and return to the title?' : 'Quit the mission and return to the title?', yes: () => quitToTitle(this) }), { cls: 'quiet' });
     footer(panel, KEYS_HINT()).classList.add('mn-keys');

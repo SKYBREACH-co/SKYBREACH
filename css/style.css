@@ -377,6 +377,35 @@ button { font-family: var(--sans); }
   font-family: var(--mono); font-size: calc(15px * var(--s)); font-weight: 700; letter-spacing: 0.22em; cursor: pointer; }
 .db-btn.sel { border-color: var(--amber); color: var(--amber); background: rgba(255,181,71,0.12); }
 
+/* Director Mode and photo mode: the control panel along the bottom, a 9:16 framing guide, a toast */
+.dir { position: absolute; inset: 0; z-index: 24; pointer-events: none; font-family: var(--mono); }
+.dir-guide { position: absolute; inset: 0; overflow: hidden; }
+.dir-guide-box { position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%); aspect-ratio: 9 / 16; height: 100%;
+  box-shadow: 0 0 0 200vmax rgba(0,0,0,0.6); outline: 1px solid rgba(255,255,255,0.55); }
+.dir-panel { position: absolute; left: 0; right: 0; margin: 0 auto; bottom: calc(10px + var(--sab)); width: min(96vw, calc(1120px * var(--s))); box-sizing: border-box;
+  padding: calc(10px * var(--s)) calc(14px * var(--s)); background: rgba(10,14,20,0.82); border: 1px solid rgba(255,255,255,0.14); pointer-events: auto;
+  display: flex; flex-direction: column; gap: calc(8px * var(--s)); animation: toastin 0.3s ease-out both; }
+.dir-head { display: flex; align-items: center; gap: calc(14px * var(--s)); }
+.dir-title { font-size: calc(18px * var(--s)); color: var(--amber); flex: 1; }
+.dir-time { font-size: calc(15px * var(--s)); font-weight: 700; color: var(--text); letter-spacing: 0.08em; }
+.dir-bar, .dir-row { display: flex; align-items: center; gap: calc(6px * var(--s)); flex-wrap: wrap; }
+.dir-scrub { flex: 1; min-width: 200px; height: 36px; accent-color: var(--amber); cursor: pointer; }
+.dir-label { font-size: calc(11px * var(--s)); letter-spacing: 0.2em; color: var(--dim); margin: 0 calc(4px * var(--s)) 0 calc(8px * var(--s)); }
+.dir-label:first-child { margin-left: 0; }
+.dir-btn { min-height: 40px; padding: 6px calc(10px * var(--s)); background: rgba(255,255,255,0.04); color: var(--text); border: 1px solid rgba(255,255,255,0.22);
+  font-family: var(--mono); font-size: calc(12px * var(--s)); font-weight: 700; letter-spacing: 0.12em; cursor: pointer; white-space: nowrap; }
+.dir-btn.on { border-color: var(--amber); color: var(--amber); background: rgba(255,181,71,0.12); }
+.dir-btn.play { min-width: 52px; font-size: calc(15px * var(--s)); }
+.dir-btn.speed { min-width: 52px; padding: 6px; }
+.dir-btn.quiet { color: var(--dim); }
+.dir-keys { font-size: calc(11px * var(--s)); color: var(--dim); letter-spacing: 0.06em; }
+.dir-peek { position: absolute; right: calc(12px + var(--sar)); bottom: calc(12px + var(--sab)); pointer-events: auto; min-height: 40px; padding: 6px 12px;
+  background: rgba(10,14,20,0.4); color: rgba(230,237,243,0.6); border: 1px solid rgba(255,255,255,0.15); font-family: var(--mono); font-size: 11px; letter-spacing: 0.16em; cursor: pointer; }
+.dir-toast { position: absolute; left: 50%; top: calc(24px + var(--sat)); transform: translateX(-50%); font-size: calc(13px * var(--s)); font-weight: 700; letter-spacing: 0.16em;
+  color: var(--amber); background: rgba(10,14,20,0.75); padding: 5px 12px; opacity: 0; white-space: nowrap; }
+.dir-toast.go { animation: dirtoast 2.2s ease-out both; }
+@keyframes dirtoast { 0% { opacity: 0; } 8%, 75% { opacity: 1; } 100% { opacity: 0; } }
+
 /* interior: compass strip (top centre y 16, 420 x 28) and zone name (y 48), Alarm clock (y 76) */
 .h-compass { left: 50%; top: calc(16px * var(--s) + var(--sat)); width: calc(420px * var(--s)); height: calc(28px * var(--s)); transform: translateX(-50%); }
 .h-cp-win { position: absolute; inset: 0; overflow: hidden; background: rgba(10,14,20,0.5);

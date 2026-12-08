@@ -9,6 +9,8 @@ const LAYOUTS = {
   roof: [['GRIP', 'run', 'big'], ['ACTION', 'action'], ['L HAND', 'leanL'], ['R HAND', 'leanR'], ['STAND', 'crouch']],
   lobby: [['ACTION', 'action', 'big']],
   cine: [['HOLD TO SKIP', 'skip']],
+  // Director Mode and photo mode: the stick flies the free camera, a drag looks, these climb, sink and speed up
+  camera: [['UP', 'leanR'], ['DOWN', 'leanL'], ['FAST', 'run']],
   recovery: [],
   none: null
 };

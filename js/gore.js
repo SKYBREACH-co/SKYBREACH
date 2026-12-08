@@ -211,9 +211,12 @@ export class Gore {
     head.updateMatrixWorld(true);
     const centre = _w.set(0, 0.11, 0).applyMatrix4(head.matrixWorld);
     const cAF = this.al.toLocal(centre, new THREE.Vector3());
-    for (const ch of head.children) ch.visible = false;
+    const hidden = [];
+    for (const ch of head.children) { hidden.push([ch, ch.visible]); ch.visible = false; }
     if (c.skin) c.skin.cut('head');
-    this.stump(c, 'head', true);
+    const cap = this.stump(c, 'head', true);
+    // the replay can put it back for the moments before the shot
+    (c.cuts || (c.cuts = [])).push({ t: G.time, cut: 'head', hidden, cap });
     // 6 to 8 gibs: flesh, bone and mask
     const mask = new THREE.MeshStandardMaterial({ color: c.spec.maskColour || c.spec.skin || '#222', roughness: 0.7 });
     const n = 6 + Math.floor(Math.random() * 3);
@@ -247,7 +250,7 @@ export class Gore {
     // the gib: copies of every mesh hanging off the cut joints, placed relative to the cut joint
     const cj = c.joints[cut];
     cj.updateMatrixWorld(true);
-    const gib = new THREE.Group();
+    const gib = new THREE.Group(), hidden = [];
     _mi.copy(cj.matrixWorld).invert();
     for (const jn of sub) {
       const j = c.joints[jn];
@@ -259,6 +262,7 @@ export class Gore {
         _m.multiplyMatrices(_mi, ch.matrixWorld);
         _m.decompose(copy.position, copy.quaternion, copy.scale);
         gib.add(copy);
+        hidden.push([ch, ch.visible]);
         ch.visible = false;
       }
       c.severed.add(jn);
@@ -272,7 +276,8 @@ export class Gore {
     gib.scale.copy(scl);
     const vel = coneDir(h.dir, 30, new THREE.Vector3()).multiplyScalar(rnd(2, 4)); vel.y += rnd(1, 2);
     this.addGib(gib, pos, quat, vel, cut.startsWith('thigh') ? 0.09 : cut.startsWith('hand') || cut.startsWith('foot') ? 0.05 : 0.06);
-    this.stump(c, cut, false);
+    const cap = this.stump(c, cut, false);
+    (c.cuts || (c.cuts = [])).push({ t: G.time, cut, hidden, cap });
     this.fx.sfx('gibSplat', h.point, { gain: 0.9 }); this.fx.sfx('bone', h.point, { gain: 1, rate: 0.9 });
     this.mist(h.point, h.dir, 24, 2, 6);
     if (v.onSevered) v.onSevered(cut);
@@ -293,6 +298,7 @@ export class Gore {
     j.add(cap);
     this.spurts.push({ obj: cap, t: 0, up });
     this.fx.sfx('spurt', this.al.toLocal(cap.getWorldPosition(_w), _a), { gain: 0.8 });
+    return cap;
   }
 
   // ---------------------------------------------------------------- gibs: capsule-ish bodies that bounce in the cabin

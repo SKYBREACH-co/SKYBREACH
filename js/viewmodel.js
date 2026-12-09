@@ -164,17 +164,24 @@ export class ViewModel {
 
   /** The weapons this operator carries: primary 'mk7' or 'shield' (Pointman: shield + P9), sidearm 'p9'. */
   setLoadout(primary, sidearm) {
-    for (const k in this.models) { const m = this.models[k]; if (m.parent) m.parent.remove(m); }
+    // the old weapons go for good (a restart builds a fresh set): their geometry and cloned materials are their own
+    if (this.muzzle.parent) this.muzzle.parent.remove(this.muzzle);
+    for (const k in this.models) this.discard(this.models[k]);
     this.models = {};
     for (const id of new Set([primary === 'shield' ? 'p9' : primary, sidearm])) {
       const w = this.prepare(buildWeapon(id, { viewModel: true }));
       w.visible = false;
       this.models[id] = w;
     }
-    if (this.shield && this.shield.parent) this.shield.parent.remove(this.shield);
+    if (this.shield) this.discard(this.shield);
     this.shield = primary === 'shield' ? this.prepare(buildShield()) : null;
     if (this.shield) { this.root.add(this.shield); this.shield.visible = false; }
     this.current = null;
+  }
+  discard(obj) {
+    if (obj.parent) obj.parent.remove(obj);
+    // sprites share one geometry across the whole scene, so only meshes are freed
+    obj.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.material && o.material.userData.vm) o.material.dispose(); } });
   }
   /** Show a weapon at once (no animation). shieldUp: the Pointman's shield on the left arm. */
   equip(id, shieldUp = false) {

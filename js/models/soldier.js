@@ -255,7 +255,12 @@ export function attachSoldier(kind, joints, scaleRoot, jointOrder, opts = {}) {
     setVisible(on) { holder.visible = on; },
     /** Lip-sync: 0 closed .. 1 open (the jaw morph on the body). */
     setJaw(k) { if (core && core.morphTargetInfluences) core.morphTargetInfluences[0] = k; },
-    dispose() { LIVE.delete(skin); if (holder.parent) holder.parent.remove(holder); }
+    dispose() {
+      LIVE.delete(skin);
+      if (holder.parent) holder.parent.remove(holder);
+      // each clone has its own skeletons, and each skeleton its own bone texture on the GPU (the geometry is shared)
+      inst.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); });
+    }
   };
   LIVE.add(skin);
   return skin;

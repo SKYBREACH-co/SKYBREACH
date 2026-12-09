@@ -36,6 +36,7 @@ import { loadSoldier } from './models/soldier.js';
 import { Online } from './mission/online.js';
 import { Drones } from './entities/drone.js';
 import { Recorder, Replay } from './replay.js';
+import { SmokeTrails } from './entities/smoke.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -118,6 +119,7 @@ export async function buildWorld(progress) {
   Drones.init();
   Recorder.init();
   Replay.init();
+  SmokeTrails.init();
   G.bus.on('mission:reset', () => {
     for (const h of G.hijackers) h.dispose();
     G.hijackers.length = 0;
@@ -169,6 +171,7 @@ export async function buildWorld(progress) {
         Drones.step(dt);
       }
       director.step(dt);
+      SmokeTrails.step(dt);
       Ragdoll.update(dt);
       fx.update(dt);
       G.gore.update(dt);
@@ -180,6 +183,7 @@ export async function buildWorld(progress) {
       if (p) p.frame(realDt);
       G.combat.frame(realDt);
       Drones.frame();
+      SmokeTrails.frame();
       director.frame(realDt);
       fx.frame();
     }

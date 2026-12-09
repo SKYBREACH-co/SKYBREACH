@@ -20,7 +20,7 @@ export function freshMission() {
   return {
     alert: 'silent', alarmEndsAt: null, hull: CONFIG.mission.HULL, civilianHits: 0, score: 0,
     checkpoint: null, zone: 'crewRest', breach: null, startedAt: G.time, endedAt: 0,
-    stats: { shots: 0, hits: 0, headshots: 0, knifeKills: 0, zipTies: 0, neutralized: 0, civilianHits: 0, flashbangs: 0, hooksFired: 0, catches: {}, downs: 0, revives: 0 },
+    stats: { shots: 0, hits: 0, headshots: 0, knifeKills: 0, zipTies: 0, neutralised: 0, civilianHits: 0, flashbangs: 0, hooksFired: 0, catches: {}, downs: 0, revives: 0 },
     medals: [], result: null, reason: '', diveStartedAt: 0, slowmo: null,
     tags: new Map(), outPlayers: new Set(), lanceProgress: 0, doorCut: false, vossDown: false,
     zonesAlarmed: new Set(), zonesCleared: new Set(), overrideProgress: 0, hatchOpen: false,
@@ -263,5 +263,14 @@ export class PhaseMachine {
       if (t.left <= 0) { this.timers.splice(i, 1); t.fn(); }
     }
     if (G.phase !== 'MENU') G.events.step(dt);
+    this.stepDawn();
+  }
+  /** Pre-Dawn: from the green light the sky lightens towards sunrise (the debrief's sunrise carries on from here). */
+  stepDawn() {
+    const w = WEATHER[G.weather], m = G.mission, env = G.world.env;
+    if (!w || !w.dawn || !env || !m || m.greenAt == null || G.phase === 'DEBRIEF' || G.phase === 'LOBBY' || G.phase === 'MENU' || G.phase === 'BRIEFING') return;
+    const k = Math.min(1, Math.max(0, (G.time - m.greenAt) / (w.minutes * 60)));
+    const t = w.from + (w.to - w.from) * k * k * (3 - 2 * k);
+    if (Math.abs(t - (env.state.dawn || 0)) > 0.002) env.setTimeOfDay(t);
   }
 }

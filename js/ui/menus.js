@@ -234,7 +234,7 @@ export class Menus {
       return;
     }
     if (this.capturing || inp.textFocus) return;
-    const hit = (action, extra) => inp.codes(action).some((c) => inp.rawPressed(c)) || (extra && inp.rawPressed(extra));
+    const hit = (action, extra) => inp.codes(action).some((c) => inp.rawPressed(c)) || (extra && inp.rawPressed(extra)) || inp.padPressed(action);
     const s = this.top;
     if (hit('menuUp', 'ArrowUp')) this.move(s, -1);
     else if (hit('menuDown', 'ArrowDown')) this.move(s, 1);
@@ -547,6 +547,8 @@ const SCREENS = {
       if (d.bindings) {
         for (const a of REBINDABLE) this.key(s, list, a);
         this.button(s, list, 'RESET KEYS TO THE ' + (st.keyPreset === 'arrows' ? 'ARROWS' : 'IJKL') + ' LAYOUT', () => { G.input.setPreset(st.keyPreset || 'ijkl'); this.rebuildTop(); }, { cls: 'quiet' });
+        list.appendChild(el('div', 'mn-note', 'Gamepad: left stick move · right stick look · RT fire · LT aim · A action · B crouch · X reload · Y swap weapon · '
+          + 'LB flashbang · RB gadget · L3 run, streamline, grip · R3 knife · D-pad comms, NVG, lean · View score · Menu pause.'));
         continue;
       }
       const set = (v) => { Save.setSetting(d.k, v); if (d.apply) d.apply(v); if (d.k === 'keyPreset') this.rebuildTop(); };

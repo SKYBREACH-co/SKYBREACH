@@ -100,6 +100,7 @@ function loop(now) {
     let steps = 0;
     while (acc >= CONFIG.DT && steps < CONFIG.MAX_STEPS) {
       const dt = CONFIG.DT * G.timeScale;
+      if (G.input) G.input.poll();
       G.time += dt;
       G.phaseTime += dt;
       for (let i = 0; i < systems.length; i++) if (systems[i].step) systems[i].step(dt);
@@ -110,6 +111,7 @@ function loop(now) {
     if (steps >= CONFIG.MAX_STEPS) acc = 0;
   } else {
     acc = 0;
+    if (G.input) G.input.poll();
     for (let i = 0; i < systems.length; i++) if (systems[i].pausedStep) systems[i].pausedStep(realDt);
     if (G.input) G.input.endStep();
   }

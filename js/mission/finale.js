@@ -159,7 +159,7 @@ export class Finale {
     const st = s.stats, stats = el('div', 'db-stats panel');
     stats.append(el('div', 'label', 'STATS'));
     const rows = [['Time', formatTime(s.seconds)], ['Accuracy', s.accuracy + '%'], ['Shots fired', st.shots], ['Headshots', st.headshots],
-      ['Neutralized', st.neutralized], ['Zip-tied', st.zipTies], ['Knife and takedowns', st.knifeKills], ['Flashbangs', st.flashbangs],
+      ['Neutralised', st.neutralised], ['Zip-tied', st.zipTies], ['Knife and takedowns', st.knifeKills], ['Flashbangs', st.flashbangs],
       ['Civilians hit', s.civilians], ['Hull integrity', Math.round(s.hull) + '%'], ['Captain', s.captain ? 'Unharmed' : 'Injured']];
     for (const [k, v] of rows) { const row = el('div', 'db-row'); row.append(el('span', '', k), el('b', '', String(v))); stats.appendChild(row); }
     main.append(rate, pts, stats);

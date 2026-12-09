@@ -51,6 +51,13 @@ export class CommsWheel {
     }
     if (!this.canOpen()) { this.close(); return; }
     for (const def of COMMS) if (inp.rawPressed(def.code)) { this.choice = def; this.highlight(); G.audio.sfx('uiMove'); }
+    // a gamepad: the right stick points at a call in the 3 x 3 grid round the centre
+    const pl = inp.pad && inp.pad.connected ? inp.pad.look : null;
+    if (pl && Math.hypot(pl.x, pl.y) > 0.6) {
+      const col = pl.x > 0.38 ? 2 : pl.x < -0.38 ? 0 : 1, row = pl.y > 0.38 ? 2 : pl.y < -0.38 ? 0 : 1;
+      const def = COMMS.find((d) => d.code === GRID[row * 3 + col]);
+      if (def && def !== this.choice) { this.choice = def; this.highlight(); G.audio.sfx('uiMove'); }
+    }
     if (!this.touch && !inp.held('comms')) { if (this.choice) this.send(); this.close(); }
     else if (this.touch && inp.pressed('comms')) this.close();
   }
@@ -58,7 +65,8 @@ export class CommsWheel {
   show(touch) {
     this.open = true; this.touch = touch; this.choice = null;
     this.highlight();
-    this.hint.innerHTML = touch ? 'Tap a call' : 'Press a key, release <span class="key">' + G.input.keyLabel('comms') + '</span> to send';
+    this.hint.innerHTML = touch ? 'Tap a call' : G.input.mode === 'pad' ? 'Point the right stick at a call, release the D-pad to send'
+      : 'Press a key, release <span class="key">' + G.input.keyLabel('comms') + '</span> to send';
     this.root.classList.remove('hidden');
     this.root.classList.toggle('touch', touch);
     G.input.suppressCodes = SUPPRESS;

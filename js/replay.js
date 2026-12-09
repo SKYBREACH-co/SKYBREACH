@@ -12,7 +12,8 @@ import * as THREE from 'three';
 import { G } from './state.js';
 import { CONFIG } from './config.js';
 import { JOINTS } from './models/characters.js';
-import { RemotePlayer } from './entities/remote.js';
+import { RemotePlayer, cosmeticFor } from './entities/remote.js';
+import { SmokeTrails } from './entities/smoke.js';
 import { clamp, lerp, damp, el, formatTime, easeInOut, DEG } from './utils.js';
 
 const R = CONFIG.replay, CB = CONFIG.cabin;
@@ -285,6 +286,7 @@ export const Replay = {
     const cab = G.world.cabin, al = G.world.airliner, tr = G.world.transport, env = G.world.env, rig = G.rig, r = G.render;
     this.active = true;
     G.replay = this;
+    if (this.mode === 'replay') SmokeTrails.clearAll();
     this.opts = { ui: true, letterbox: false, vertical: false, dof: false, grain: false, tod: 0 };
     this.wasPaused = G.paused;
     G.paused = true;
@@ -339,6 +341,7 @@ export const Replay = {
     if (this.mode === 'replay') {
       for (const { g } of this.ghosts.values()) g.dispose();
       this.ghosts.clear();
+      SmokeTrails.clearAll();
       if (!quick) {
         const w = s.world;
         cab.setActive(w.active); cab.setLighting(w.mode);
@@ -385,22 +388,22 @@ export const Replay = {
   /** Keys arrive between steps; while paused they are read here, once per frame. */
   pausedStep() {
     if (!this.active) return;
-    const inp = G.input, k = (c) => inp.rawPressed(c);
+    const inp = G.input, k = (c) => inp.rawPressed(c), pd = (a) => inp.padPressed(a);
     if (inp.pressed('pause')) { this.close(); return; }
-    if (k('KeyH')) this.setOpt('ui', !this.opts.ui);
+    if (k('KeyH') || pd('rUI')) this.setOpt('ui', !this.opts.ui);
     if (k('KeyB')) this.setOpt('letterbox', !this.opts.letterbox);
     if (k('KeyV')) this.setOpt('vertical', !this.opts.vertical);
     if (k('KeyF')) this.setOpt('dof', !this.opts.dof);
     if (k('KeyG')) this.setOpt('grain', !this.opts.grain);
     if (k('KeyN')) this.setOpt('tod', (this.opts.tod + 1) % TOD.length);
     if (this.mode !== 'replay') return;
-    if (k('Space')) this.togglePlay();
+    if (k('Space') || pd('rPlay')) this.togglePlay();
     if (k('KeyR')) this.seek(0);
-    if (k('Comma') || k('ArrowLeft')) this.seek(this.t - 5);
-    if (k('Period') || k('ArrowRight')) this.seek(this.t + 5);
+    if (k('Comma') || k('ArrowLeft') || pd('rBack')) this.seek(this.t - 5);
+    if (k('Period') || k('ArrowRight') || pd('rFwd')) this.seek(this.t + 5);
     for (let i = 0; i < SPEEDS.length; i++) if (k('Digit' + (i + 1))) this.setSpeed(SPEEDS[i]);
-    if (k('KeyC')) this.setCam(CAMS[(CAMS.indexOf(this.cam) + 1) % CAMS.length]);
-    if (k('KeyT')) this.setTarget(this.target + 1);
+    if (k('KeyC') || pd('rCam')) this.setCam(CAMS[(CAMS.indexOf(this.cam) + 1) % CAMS.length]);
+    if (k('KeyT') || pd('rTarget')) this.setTarget(this.target + 1);
     if (k('BracketLeft')) this.setDolly('a');
     if (k('BracketRight')) this.setDolly('b');
   },
@@ -413,8 +416,10 @@ export const Replay = {
         if (this.t >= Recorder.dur) { this.t = Recorder.dur; this.playing = false; this.refreshUI(); }
       }
       this.apply(this.t, this.playing ? realDt * this.speed : 0, prev);
-      // flashes, smoke and casings age with the replay's clock
+      // flashes, smoke and casings age with the replay's clock; the operators' smoke trails are drawn again
       if (G.fx && this.playing) G.fx.update(realDt * this.speed);
+      if (this.playing) SmokeTrails.step(realDt * this.speed, this.smokeSources());
+      SmokeTrails.frame();
     }
     this.updateCamera(realDt);
     this.updateWorld(realDt);
@@ -614,7 +619,18 @@ export const Replay = {
 
   // ------------------------------------------------ controls
   togglePlay() { if (this.mode !== 'replay') return; if (!this.playing && this.t >= Recorder.dur - 0.05) this.t = 0; this.playing = !this.playing; this.refreshUI(); },
-  seek(t) { this.t = clamp(t, 0, Recorder.dur); this.camInit = false; this.apply(this.t, 0); this.refreshUI(); },
+  /** The replay's operators in the air with a smoke cosmetic. */
+  smokeSources() {
+    const out = this._smoke || (this._smoke = []);
+    out.length = 0;
+    for (const { g, o } of this.ghosts.values()) {
+      if (!g.c || !g.c.root.visible || g.sub < 2 || g.sub > 4) continue;
+      const col = cosmeticFor('smoke', o.cosmetic && o.cosmetic.smoke, null);
+      if (col) out.push({ id: g.id, c: g.c, colour: col });
+    }
+    return out;
+  },
+  seek(t) { SmokeTrails.clearAll(); this.t = clamp(t, 0, Recorder.dur); this.camInit = false; this.apply(this.t, 0); this.refreshUI(); },
   setSpeed(v) { this.speed = v; this.refreshUI(); },
   setCam(c) {
     if (c === 'free') {

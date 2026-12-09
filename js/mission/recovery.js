@@ -154,9 +154,9 @@ const _att = {};
 
 /** Raw flight inputs: S pulls (+1), W pushes (−1); D rolls right (+1), A left (−1). Touch uses the left stick. */
 function flightInput(out) {
-  const inp = G.input, tm = inp.touch ? inp.touch.move : { x: 0, y: 0 };
-  out.pitch = clamp((inp.held('moveB') ? 1 : 0) - (inp.held('moveF') ? 1 : 0) - tm.y, -1, 1);
-  out.roll = clamp((inp.held('moveR') ? 1 : 0) - (inp.held('moveL') ? 1 : 0) + tm.x, -1, 1);
+  const inp = G.input, tm = inp.touch ? inp.touch.move : { x: 0, y: 0 }, pm = inp.pad ? inp.pad.move : { x: 0, y: 0 };
+  out.pitch = clamp((inp.held('moveB') ? 1 : 0) - (inp.held('moveF') ? 1 : 0) - tm.y - pm.y, -1, 1);
+  out.roll = clamp((inp.held('moveR') ? 1 : 0) - (inp.held('moveL') ? 1 : 0) + tm.x + pm.x, -1, 1);
   return out;
 }
 

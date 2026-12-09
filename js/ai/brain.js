@@ -1,5 +1,5 @@
 // Hijacker brains: the finite-state machine Patrol / Guard → Suspicious → Alert (cover, peek, bursts, call-outs, flank
-// down the other aisle) → Shield (hostage) → Surrender → Neutralized, ticked at 10 Hz (5 Hz beyond 20 m) with movement,
+// down the other aisle) → Shield (hostage) → Surrender → Neutralised, ticked at 10 Hz (5 Hz beyond 20 m) with movement,
 // aiming and shooting every fixed step. Also Voss in the cockpit, and the shared AI data (pathfinder, cover, hostage lock).
 import * as THREE from 'three';
 import { G } from '../state.js';

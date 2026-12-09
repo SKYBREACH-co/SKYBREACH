@@ -1,4 +1,4 @@
-// Scoring and medals: points from mission events (zip-ties, neutralized, headshots, knife and takedown kills, Sync
+// Scoring and medals: points from mission events (zip-ties, neutralised, headshots, knife and takedown kills, Sync
 // Breaches, quiet zones, civilian hits), the debrief tally (time bonus, hull, captain), ratings, medals, saved records
 // and the unlocks they open.
 import { G } from '../state.js';
@@ -17,8 +17,8 @@ export class Scoring {
     bus.on('hijacker:arrested', () => { G.mission.stats.zipTies++; this.add(S.zipTie, 'Hijacker zip-tied'); });
     bus.on('hijacker:down', (d) => {
       const st = G.mission.stats;
-      st.neutralized++;
-      this.add(S.neutralized, d.kind === 'voss' ? 'Voss neutralized' : 'Hostile neutralized');
+      st.neutralised++;
+      this.add(S.neutralised, d.kind === 'voss' ? 'Voss neutralised' : 'Hostile neutralised');
       if (d.headshot) { st.headshots++; this.add(S.headshot, 'Headshot'); }
       if (d.knife || d.takedown) { st.knifeKills++; this.add(S.knife, d.takedown ? 'Takedown' : 'Knife kill'); }
     });

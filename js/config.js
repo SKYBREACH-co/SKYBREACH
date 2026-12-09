@@ -361,7 +361,7 @@ export const CONFIG = {
   },
 
   scoring: {
-    zipTie: 500, neutralized: 200, cleanCatch: 300, roughCatch: 150, syncBreach: 250,
+    zipTie: 500, neutralised: 200, cleanCatch: 300, roughCatch: 150, syncBreach: 250,
     zoneQuiet: 400, captain: 1000, timeBonus: 2000, civilian: -500, hullPoint: -20,
     headshot: 50, knife: 100,
     TIME_FULL: 720, TIME_ZERO_SPAN: 1080,
@@ -474,7 +474,7 @@ export const DIFFICULTY = {
 export const WEATHER = {
   clear: { name: 'Clear Moon', storm: false, dawn: false },
   storm: { name: 'Night Storm', storm: true, dawn: false },
-  predawn: { name: 'Pre-Dawn', storm: false, dawn: true }
+  predawn: { name: 'Pre-Dawn', storm: false, dawn: true, from: 0.15, to: 0.52, minutes: 14 }   // the sky lightens towards sunrise
 };
 
 export const ROLES = {

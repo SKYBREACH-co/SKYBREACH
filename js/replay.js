@@ -17,7 +17,7 @@ import { SmokeTrails } from './entities/smoke.js';
 import { clamp, lerp, damp, el, formatTime, easeInOut, DEG } from './utils.js';
 
 const R = CONFIG.replay, CB = CONFIG.cabin;
-const DT = 1 / R.HZ, CH = 1024;
+const DT = 1 / R.HZ, SH = 8, CH = 1 << SH;   // 256 samples a chunk
 const NJ = JOINTS.length;
 const NF_NPC = 26;          // root p3 q4 · pelvis p3 · weapon p3 q4 · shield p3 q4 · flags · held until
 const NEAR2 = 14 * 14;      // characters this close to an operator are kept at the full rate, the rest at a quarter
@@ -38,13 +38,13 @@ const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 class Track {
   constructor(nf, nq = 0) { this.nf = nf; this.nq = nq; this.n = 0; this.t = []; this.F = []; this.Q = []; }
   push(t) {
-    const i = this.n++, c = i >> 10;
+    const i = this.n++, c = i >> SH;
     if (!this.F[c]) { this.F[c] = new Float32Array(CH * this.nf); if (this.nq) this.Q[c] = new Int16Array(CH * this.nq); }
     this.t[i] = t;
     return i;
   }
-  F_(i) { return this.F[i >> 10]; }
-  Q_(i) { return this.Q[i >> 10]; }
+  F_(i) { return this.F[i >> SH]; }
+  Q_(i) { return this.Q[i >> SH]; }
   fo(i) { return (i & (CH - 1)) * this.nf; }
   qo(i) { return (i & (CH - 1)) * this.nq; }
   /** The last sample at or before t, or −1. */
@@ -55,7 +55,7 @@ class Track {
     while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (a[mid] <= t) lo = mid; else hi = mid - 1; }
     return lo;
   }
-  truncate(t) { const i = this.find(t); this.n = i + 1; this.t.length = this.n; this.F.length = this.n ? (this.n - 1 >> 10) + 1 : 0; this.Q.length = this.nq ? this.F.length : 0; }
+  truncate(t) { const i = this.find(t); this.n = i + 1; this.t.length = this.n; this.F.length = this.n ? (this.n - 1 >> SH) + 1 : 0; this.Q.length = this.nq ? this.F.length : 0; }
   bytes() { return this.F.length * CH * this.nf * 4 + this.Q.length * CH * this.nq * 2 + this.n * 8; }
 }
 
@@ -72,14 +72,14 @@ function worldLayout() {
 
 // ---------------------------------------------------------------- the recorder
 export const Recorder = {
-  on: false, t0: 0, next: 0, dur: 0, world: null, L: null, ops: new Map(), npcs: new Map(), events: [], cps: {},
+  on: false, t0: 0, next: 0, dur: 0, checks: 0, thin: false, world: null, L: null, ops: new Map(), npcs: new Map(), events: [], cps: {},
   init() {
     const bus = G.bus;
     bus.on('greenLight', () => this.start());
     bus.on('checkpoint', (d) => { if (this.on && this.cps[d.id] === undefined) this.cps[d.id] = this.now(); });
     bus.on('checkpoint:restart', (d) => { if (this.on || this.dur) this.truncate(this.cps[d.id] ?? 0); });
     bus.on('npc:shot', (d) => { if (this.on) this.events.push({ t: this.now(), k: 'shot', id: 'h:' + d.id }); });
-    bus.on('mission:success', () => this.stop());
+    bus.on('mission:complete', () => this.stop());
     bus.on('mission:reset', () => this.clear());
   },
   now() { return G.time - this.t0; },
@@ -90,7 +90,7 @@ export const Recorder = {
   start() {
     if (!G.world.cabin) return;
     this.clear();
-    this.on = true; this.t0 = G.time; this.next = 0;
+    this.on = true; this.t0 = G.time; this.next = 0; this.checks = 0; this.thin = false;
     this.L = worldLayout();
     this.world = new Track(this.L.n);
   },
@@ -112,6 +112,12 @@ export const Recorder = {
     const t = this.now();
     if (t < this.next) return;
     if (t > R.MAX_SECONDS) { this.stop(); return; }
+    // a memory budget: past 60% of it every character drops to a quarter rate; at the budget the recording ends there
+    if ((++this.checks & 31) === 0) {
+      const mb = this.bytes() / 1048576;
+      if (mb > R.MAX_MB) { this.stop(); return; }
+      this.thin = mb > R.MAX_MB * 0.6;
+    }
     this.next = Math.max(this.next + DT, t);
     this.captureWorld(t);
     this.captureOps(t);
@@ -190,6 +196,7 @@ export const Recorder = {
     if (!c || !c.root.parent) return;
     let n = this.npcs.get(key);
     if (n && n.tr.n && !all) {
+      if (this.thin) return;
       const rp = c.root.position;
       let near = false;
       for (const o of ops) if ((o.x - rp.x) ** 2 + (o.z - rp.z) ** 2 < NEAR2) { near = true; break; }
@@ -745,3 +752,6 @@ export const Replay = {
     if (document.activeElement !== ui.scrub) ui.scrub.value = Math.round(this.t * 10);
   }
 };
+
+/** The spec's name for the replay director (imported as Replay where the mission Director is also in scope). */
+export { Replay as Director };

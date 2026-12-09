@@ -169,7 +169,7 @@ export class Hijacker {
     if (Hijacker.corpses.length > GO.CORPSE_FREEZE_AFTER) {
       for (let i = 0; i < Hijacker.corpses.length - GO.CORPSE_FREEZE_AFTER; i++) Hijacker.corpses[i].freezeStatic();
     }
-    G.bus.emit('hijacker:dead', { id: this.id });
+    G.bus.emit('kill', { id: this.id });
   }
 
   onRagdollFrozen() {
@@ -292,7 +292,7 @@ export class Hijacker {
       if (this.zipT <= 0) {
         this.state = 'cuffed'; this.zipT = undefined;
         this.a.setBase(this.zipLie ? 'downed' : 'cuffedKneel', { fade: 0.3 });
-        G.bus.emit('hijacker:arrested', { id: this.id, by: this.zipBy });
+        G.bus.emit('arrest', { id: this.id, by: this.zipBy });
       }
     }
     if (this.state === 'surrender') {

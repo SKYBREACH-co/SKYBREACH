@@ -442,6 +442,7 @@ export const CONFIG = {
   replay: {
     HZ: 20,
     MAX_SECONDS: 1500,
+    MAX_MB: 48,             // the recording's memory budget
     DOLLY_TIME: 6           // seconds from A to B (then back)
   },
 

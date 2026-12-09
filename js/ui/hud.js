@@ -47,9 +47,9 @@ export class HUD {
     G.bus.on('phase:enter', () => this.onPhase());
     G.bus.on('player:ingested', (d) => { this.lastEngine = d.engine + 1; });
     const mine = (d) => G.local && d && d.by === G.local.id;
-    G.bus.on('civilian:hit', (d) => { if (mine(d)) this.popup('CIVILIAN HIT', H.RED); });
+    G.bus.on('civilianHit', (d) => { if (mine(d)) this.popup('CIVILIAN HIT', H.RED); });
     G.bus.on('hijacker:down', (d) => { if (mine(d)) this.popup(d.headshot ? 'HEADSHOT' : 'NEUTRALISED', d.headshot ? H.AMBER : '#FFFFFF'); });
-    G.bus.on('hijacker:arrested', (d) => { if (mine(d)) this.popup('ARRESTED', H.CYAN); });
+    G.bus.on('arrest', (d) => { if (mine(d)) this.popup('ARRESTED', H.CYAN); });
   }
 
   build() {

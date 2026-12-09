@@ -70,16 +70,16 @@ export class Director {
       if (d.kind === 'voss') this.onVossDown();
       this.checkZones();
     });
-    bus.on('hijacker:dead', () => this.checkZones());
+    bus.on('kill', () => this.checkZones());
     bus.on('hijacker:subdued', () => this.checkZones());
     bus.on('hijacker:surrender', () => this.checkZones());
-    bus.on('hijacker:arrested', () => this.checkZones());
+    bus.on('arrest', () => this.checkZones());
     bus.on('mission:civilian', (d) => {
       const diff = DIFFICULTY[G.difficulty] || DIFFICULTY.operator;
       if (d.count >= diff.civiliansFail) this.fail('civilians');
       else if (d.count === diff.civiliansFail - 1 && G.hud) G.hud.toast('ONE MORE CIVILIAN HIT FAILS THE MISSION', CONFIG.hud.RED, 3);
     });
-    bus.on('hull:hit', (d) => {
+    bus.on('hullHit', (d) => {
       if (d.hull <= 0) this.fail('hull');
       else if (d.hull <= 30 && !G.mission.hullWarned) { G.mission.hullWarned = true; if (G.hud) G.hud.toast('HULL INTEGRITY ' + Math.round(d.hull) + '% — CHECK YOUR FIRE', CONFIG.hud.RED, 3); }
     });
@@ -95,7 +95,7 @@ export class Director {
       const p = G.local;
       if (d.intensity > 0.6 && p && p.state === 'interior') { p.stun = Math.max(p.stun, 0.4 + d.intensity * 0.5); G.audio.sfx('plastic', { gain: 0.5, rate: 0.7 }); }
     });
-    bus.on('player:downed', (d) => { if (G.mode !== 'solo') G.audio.say('mercer_down'); });
+    bus.on('player:down', (d) => { if (G.mode !== 'solo') G.audio.say('mercer_down'); });
   }
 
   // ---------------------------------------------------------------- set-up
@@ -178,7 +178,7 @@ export class Director {
     for (const h of G.hijackers) if (h.brain && h.alive && !h.puppet) h.brain.onAlarm(pos || null);
     this.squawks.length = 0;
     if (G.hud) G.hud.banner('ALARM', ALARM_REASON[reason] || '', CONFIG.hud.RED);
-    G.bus.emit('mission:alarm', { reason, pos });
+    G.bus.emit('alert:change', { alert: 'alarm', reason, pos });
   }
   stepAlarm() {
     const m = G.mission;
@@ -423,7 +423,7 @@ export class Director {
     m.result = 'success';
     G.phases.go('DEBRIEF');
     const sum = G.scoring.tally();
-    G.bus.emit('mission:success', { score: sum.score, rating: sum.rating });
+    G.bus.emit('mission:complete', { score: sum.score, rating: sum.rating });
     this.finale.play(sum);
   }
 

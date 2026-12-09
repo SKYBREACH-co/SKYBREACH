@@ -14,7 +14,7 @@ export class Scoring {
     this.civVictims = new Set();
     const bus = G.bus;
     bus.on('mission:reset', () => this.civVictims.clear());
-    bus.on('hijacker:arrested', () => { G.mission.stats.zipTies++; this.add(S.zipTie, 'Hijacker zip-tied'); });
+    bus.on('arrest', () => { G.mission.stats.zipTies++; this.add(S.zipTie, 'Hijacker zip-tied'); });
     bus.on('hijacker:down', (d) => {
       const st = G.mission.stats;
       st.neutralised++;
@@ -23,7 +23,7 @@ export class Scoring {
       if (d.knife || d.takedown) { st.knifeKills++; this.add(S.knife, d.takedown ? 'Takedown' : 'Knife kill'); }
     });
     bus.on('hit', (h) => { if (h.victim && (h.victim.kind === 'hijacker' || h.victim.kind === 'voss') && G.local && h.by === G.local.id) G.mission.stats.hits++; });
-    bus.on('civilian:hit', (d) => this.onCivilian(d));
+    bus.on('civilianHit', (d) => this.onCivilian(d));
     bus.on('breach:sync', () => this.add(S.syncBreach, 'Sync breach'));
     bus.on('zone:quiet', (d) => this.add(S.zoneQuiet, 'Zone cleared quietly'));
     bus.on('flashbang:thrown', () => { G.mission.stats.flashbangs++; });

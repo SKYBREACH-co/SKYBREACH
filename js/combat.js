@@ -237,7 +237,7 @@ export class Combat {
       G.bus.emit('hit', h);
       if (v.kind === 'hijacker' || v.kind === 'voss') {
         if (wasAlive) this.hitMarker(h.lethal, hb.part === 'head');
-      } else G.bus.emit('civilian:hit', { by: p.id, victim: v, part: hb.part, point });
+      } else G.bus.emit('civilianHit', { by: p.id, victim: v, part: hb.part, point });
       return h;
     }
     if (env) {
@@ -245,7 +245,7 @@ export class Combat {
       if (env.surface === 'hull' || env.surface === 'window') {
         const dmg = env.surface === 'window' ? W.WINDOW_HIT : W.HULL_HIT;
         G.mission.hull = Math.max(0, G.mission.hull - dmg);
-        G.bus.emit('hull:hit', { by: p.id, surface: env.surface, amount: dmg, hull: G.mission.hull });
+        G.bus.emit('hullHit', { by: p.id, surface: env.surface, amount: dmg, hull: G.mission.hull });
       }
     }
     return null;
@@ -343,7 +343,7 @@ export class Combat {
     if (G.gore) G.gore.knifeArc(from, to, fwd);
     if (h.lethal && G.gore) G.gore.bloodyGear();
     if (best.kind === 'hijacker' || best.kind === 'voss') this.hitMarker(h.lethal, false);
-    else G.bus.emit('civilian:hit', { by: p.id, victim: best, part: seg, point });
+    else G.bus.emit('civilianHit', { by: p.id, victim: best, part: seg, point });
     G.bus.emit('noise', { pos: eye.clone(), radius: AI.HEAR.walk, kind: 'knife', by: p.id });
   }
 
@@ -651,7 +651,7 @@ export class Combat {
     p.cc.crouch = true;
     G.audio.setMuffle(0.6);
     G.audio.say('sq_medic');
-    G.bus.emit('player:downed', { id: p.id, limit: this.downed.limit });
+    G.bus.emit('player:down', { id: p.id, limit: this.downed.limit });
   }
   stepDowned(p, dt) {
     const dn = this.downed;
@@ -681,7 +681,7 @@ export class Combat {
     p.ui.info.downed = null;
     this.clearDownFX();
     this.vm.show(this.enabled);
-    G.bus.emit('player:revived', { id: p.id });
+    G.bus.emit('player:revive', { id: p.id });
   }
   bleedOut(p) {
     this.downed = null;

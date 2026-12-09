@@ -645,7 +645,7 @@ export const Online = {
       this.send(civ ? 'civ' : 'hit', { target: v.id, dmg: +f2(h.raw ?? h.damage), part: h.part, seg: h.seg, dir: arr(h.dir), pt: arr(h.point), n: arr(h.normal),
         w: h.weapon, dist: +f2(h.distance || 0), tt: h.throughAndThrough ? 1 : 0, hg: h.headGib ? 1 : 0 });
     });
-    bus.on('hull:hit', (d) => { if (this.mine(d)) this.send('hull', { surface: d.surface, amount: d.amount }); });
+    bus.on('hullHit', (d) => { if (this.mine(d)) this.send('hull', { surface: d.surface, amount: d.amount }); });
     bus.on('takedown:start', (d) => { if (this.mine(d)) this.send('takedown', { target: d.id, lethal: d.lethal ? 1 : 0 }); });
     bus.on('zip:start', (d) => { if (this.mine(d)) this.send('arrest', { target: d.id }); });
     bus.on('flashbang:thrown', (d) => { if (this.mine(d) && d.pos) this.send('flash', { p: arr(d.pos), v: arr(d.vel), f: +f2(d.fuse) }); });
@@ -693,15 +693,15 @@ export const Online = {
       this.cps.add(d.id);
       this.send('checkpoint', { id: d.id });
     });
-    bus.on('player:downed', (d) => { if (this.active && d.id === G.localId) Net.setSelf({ down: d.limit, downAt: Net.serverNow() }); });
-    bus.on('player:revived', (d) => { if (this.active && d.id === G.localId) Net.setSelf({ down: 0, downAt: 0 }); });
+    bus.on('player:down', (d) => { if (this.active && d.id === G.localId) Net.setSelf({ down: d.limit, downAt: Net.serverNow() }); });
+    bus.on('player:revive', (d) => { if (this.active && d.id === G.localId) Net.setSelf({ down: 0, downAt: 0 }); });
     bus.on('lobby:ready', (d) => { if (this.active && d.id === G.localId) Net.setSelf({ ready: !!d.ready }); });
     bus.on('greenLight', () => { if (G.mode === 'host' && this.active && this.meta.phase === 'BRIEFING') this.setPhase('EXTERIOR'); });
     bus.on('dive:start', () => { if (G.mode === 'host' && this.active) this.setPhase('RECOVERY'); });
     bus.on('mission:fail', (d) => { if (G.mode === 'host' && this.active) this.sendEnd('fail', d.reason); });
     bus.on('mission:abort', () => { if (G.mode === 'host' && this.active) this.backToLobbyAll(); });
-    bus.on('mission:success', () => { if (G.mode === 'host' && this.active) { this.sendEnd('complete', ''); this.setPhase('DEBRIEF'); } });
-    bus.on('mission:alarm', () => { if (G.mode === 'host' && this.active) { this.lastMeta = ''; this.sendMeta(); } });
+    bus.on('mission:complete', () => { if (G.mode === 'host' && this.active) { this.sendEnd('complete', ''); this.setPhase('DEBRIEF'); } });
+    bus.on('alert:change', () => { if (G.mode === 'host' && this.active) { this.lastMeta = ''; this.sendMeta(); } });
     // the host's AI: rounds at remote players become their damage; the shots themselves ride the stream
     bus.on('npc:hit', (d) => {
       if (G.mode !== 'host' || !this.active) return;
@@ -759,14 +759,14 @@ export const Online = {
           distance: +d.dist || 0, lethal: false, throughAndThrough: !!d.tt, by, headGib: !!d.hg, net: true };
         if (v.takeHit) v.takeHit(h);
         G.bus.emit('hit', h);
-        if (e.k === 'civ') G.bus.emit('civilian:hit', { by, victim: v, part: d.part, point: h.point, net: true });
+        if (e.k === 'civ') G.bus.emit('civilianHit', { by, victim: v, part: d.part, point: h.point, net: true });
         else if (G.mode === 'host') G.bus.emit('noise', { pos: h.point.clone(), radius: AI.HEAR.walk, kind: 'impact', by });
         break;
       }
       case 'hull': {
         const amount = +d.amount || 0;
         m.hull = Math.max(0, m.hull - amount);
-        G.bus.emit('hull:hit', { by, surface: d.surface, amount, hull: m.hull, net: true });
+        G.bus.emit('hullHit', { by, surface: d.surface, amount, hull: m.hull, net: true });
         break;
       }
       case 'takedown': {

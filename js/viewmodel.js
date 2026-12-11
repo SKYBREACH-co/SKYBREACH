@@ -9,6 +9,7 @@ import { CONFIG, UNLOCKS } from './config.js';
 import { buildWeapon, buildKnife, buildFlashbang, buildMedkit, buildShield } from './models/weapons.js';
 import { roundedBox, taperedCapsule, merge, tint, xform } from './models/geom.js';
 import { makeCamo, makeStar } from './textures.js';
+import { limb } from './models/people.js';
 import { clamp, lerp, smoothstep, damp } from './utils.js';
 
 const D = Math.PI / 180;
@@ -89,7 +90,8 @@ export class ViewModel {
     this.current = null; this.weapon = null;
     this.ads = 0; this.runK = 0; this.lowK = 0;
     this.sway = new THREE.Vector2(); this.swayV = new THREE.Vector2();
-    this.kick = { z: 0, zv: 0, x: 0, xv: 0, y: 0, yv: 0 };
+    this.kick = { z: 0, zv: 0, x: 0, xv: 0, y: 0, yv: 0, r: 0, rv: 0 };
+    this.inert = new THREE.Vector3(); this.inertV = new THREE.Vector3(); this.lastVel = new THREE.Vector2(); this.lean = 0; this.fwdK = 0;
     this.act = null;
     this.bobT = 0; this.bobAmp = 0;
     this.lastYaw = 0; this.lastPitch = 0;
@@ -128,20 +130,38 @@ export class ViewModel {
   setCamo(id) {
     const def = UNLOCKS.camo.find((c) => c.id === id) || UNLOCKS.camo[0];
     const t = makeCamo(def.colours, 128, id.length * 7 + 3);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1.5, 1);
     this.sleeveMat.map = t; this.sleeveMat.needsUpdate = true;
   }
   makeHand(sx) {
+    // a tactical glove: synthetic leather palm, padded back, hard knuckle guard, curled fingers and thumb, a cuff with
+    // a hook-and-loop strap. Hand frame: fingers along -Y, thumb edge -Z, palm towards -sx X.
     const P = (g, c) => { tint(g, c); return g; };
-    const RB = (w, h, d, r, pos, rot) => xform(roundedBox(w, h, d, r, 1), { pos, rot });
-    const g = merge([
-      P(RB(0.042, 0.1, 0.09, 0.014, [0, -0.045, 0]), '#FFFFFF'),
-      P(RB(0.04, 0.07, 0.082, 0.012, [-sx * 0.012, -0.108, -0.004], [0, 0, -sx * 0.55]), '#E6E6E6'),
-      P(RB(0.026, 0.06, 0.026, 0.009, [-sx * 0.022, -0.06, -0.05], [0.4, 0, -sx * 0.3]), '#FFFFFF'),
-      P(RB(0.046, 0.03, 0.07, 0.012, [0, 0.008, 0]), '#D8D8DC') // wrist
-    ]);
+    const RB = (w, h, d, r, pos, rot) => xform(roundedBox(w, h, d, r, 2), { pos, rot });
+    const GL = '#4A4C50', BACK = '#33353A', KNK = '#1E1F22', PALM = '#8C806C', CUFF = '#2A2B2F';
+    const parts = [
+      P(RB(0.034, 0.09, 0.084, 0.014, [0, -0.045, 0]), GL),
+      P(RB(0.007, 0.062, 0.07, 0.003, [sx * 0.0165, -0.046, 0.002]), BACK),
+      P(RB(0.011, 0.018, 0.08, 0.005, [sx * 0.0155, -0.088, 0]), KNK),
+      P(RB(0.004, 0.07, 0.076, 0.002, [-sx * 0.0163, -0.05, 0]), PALM),
+      P(RB(0.05, 0.032, 0.078, 0.013, [0, 0.009, 0]), CUFF),
+      P(RB(0.054, 0.013, 0.08, 0.005, [0, 0.0, 0.003]), '#3C3E43')
+    ];
+    const curl = [[45, 0.042], [100, 0.027], [150, 0.021]];
+    [[-0.03, 0.96], [-0.0095, 1.0], [0.011, 0.95], [0.03, 0.8]].forEach(([z, len], fi) => {
+      let p = [sx * 0.004, -0.088, z];
+      curl.forEach(([deg, L], si) => {
+        const a = deg * D, l = L * len;
+        const q = [p[0] - sx * Math.sin(a) * l, p[1] - Math.cos(a) * l, p[2] + (fi - 1.5) * 0.0015];
+        parts.push(P(limb(p, q, 0.0098 - si * 0.0008, 0.009 - si * 0.0008), si === 2 ? PALM : GL));
+        p = q;
+      });
+    });
+    parts.push(P(limb([-sx * 0.006, -0.028, -0.04], [-sx * 0.02, -0.062, -0.056], 0.012, 0.0105), GL));
+    parts.push(P(limb([-sx * 0.02, -0.062, -0.056], [-sx * 0.031, -0.088, -0.048], 0.0105, 0.0092), PALM));
+    const g = merge(parts);
     g.computeVertexNormals();
-    const mat = this.gloveMat.clone(); mat.vertexColors = true;
+    const mat = this.gloveMat.clone(); mat.vertexColors = true; mat.color.set('#FFFFFF');
     this.speckMat(mat);
     const m = new THREE.Mesh(g, mat);
     const o = new THREE.Group(); o.add(m);
@@ -149,8 +169,10 @@ export class ViewModel {
     return o;
   }
   makeArm() {
-    const upper = new THREE.Mesh(taperedCapsule(UPPER, 0.054, 0.047, 12, 3), this.sleeveMat);
-    const fore = new THREE.Mesh(taperedCapsule(FORE, 0.047, 0.036, 12, 3), this.sleeveMat);
+    // the lathe's v runs along the profile, mostly round the end caps: re-map it by length so the camo isn't smeared
+    const byLength = (g) => { const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setY(i, -p.getY(i) / 0.16); return g; };
+    const upper = new THREE.Mesh(byLength(taperedCapsule(UPPER, 0.054, 0.047, 14, 3)), this.sleeveMat);
+    const fore = new THREE.Mesh(byLength(taperedCapsule(FORE, 0.047, 0.036, 14, 3)), this.sleeveMat);
     upper.frustumCulled = false; fore.frustumCulled = false;
     return { upper, fore, elbow: new THREE.Vector3() };
   }
@@ -212,7 +234,8 @@ export class ViewModel {
   fire() {
     const p = POSE[this.current] || POSE.mk7, k = this.kick;
     const adsF = 1 - this.ads * 0.55;
-    k.zv += p.kickZ * 40 * adsF; k.xv += p.kickX * 18 * adsF; k.yv += (Math.random() - 0.5) * p.kickY * 30;
+    k.zv += p.kickZ * 40 * adsF; k.xv += p.kickX * 18 * adsF * (0.85 + Math.random() * 0.3); k.yv += (Math.random() - 0.5) * p.kickY * 30;
+    k.rv += (Math.random() - 0.35) * p.kickY * 70 * adsF;
     this.muzzleT = 0.04;
     this.muzzle.visible = true;
     this.muzzle.scale.setScalar((this.current === 'p9' ? 0.07 : 0.1) * (0.8 + Math.random() * 0.4));
@@ -314,13 +337,28 @@ export class ViewModel {
     const swayF = 1 - adsE * 0.8;
     this.swayV.x += clamp(dYaw, -0.1, 0.1) * 2.2 * swayF;
     this.swayV.y -= clamp(dPitch, -0.1, 0.1) * 2.2 * swayF;
-    // bob from footsteps, idle breathing
-    this.bobAmp = damp(this.bobAmp, s.speed > 0.2 ? (s.running ? 1.6 : s.crouch ? 0.5 : 1) : 0, 8, dt);
+    // bob from footsteps: a figure of eight that dips on each footfall, rolls and yaws with the stride, bigger at a run
+    this.bobAmp = damp(this.bobAmp, s.speed > 0.2 ? (s.running ? 1.6 : s.crouch ? 0.55 : 1) : 0, 8, dt);
     const ph = (s.stepPhase || 0) * Math.PI;
-    const bobX = Math.cos(ph) * 0.006 * this.bobAmp * (1 - adsE * 0.85);
-    const bobY = -Math.abs(Math.sin(ph)) * 0.009 * this.bobAmp * (1 - adsE * 0.85);
+    const bk = this.bobAmp * (1 - adsE * 0.85);
+    const bobX = Math.cos(ph) * 0.0065 * bk;
+    const bobY = (-Math.abs(Math.sin(ph)) * 0.0105 + 0.004) * bk;
+    const bobRoll = Math.cos(ph) * (0.022 + this.runK * 0.05) * bk, bobYaw = Math.cos(ph) * (0.01 + this.runK * 0.035) * bk;
+    const bobPitch = (Math.abs(Math.sin(ph)) - 0.5) * 0.012 * bk;
+    // breathing: a slow figure of eight that fades while moving and mostly stills when aiming
     this.bobT += dt;
-    const breathe = Math.sin(this.bobT * 1.6) * 0.0016 * (1 - adsE * 0.7);
+    const still = (1 - adsE * 0.75) * (1 - clamp(this.bobAmp, 0, 1) * 0.6);
+    const breathe = Math.sin(this.bobT * 1.55) * 0.0017 * still, breatheX = Math.sin(this.bobT * 0.775) * 0.0012 * still;
+    const breathePitch = Math.sin(this.bobT * 1.55 - 0.6) * 0.005 * still;
+    // movement inertia: the gun lags the body's acceleration on a spring and leans into strafes
+    const cyw = Math.cos(s.yaw), syw = Math.sin(s.yaw), vxw = s.vx || 0, vzw = s.vz || 0;
+    const vR = vxw * cyw - vzw * syw, vF = -vxw * syw - vzw * cyw;
+    const aR = clamp((vR - this.lastVel.x) / Math.max(dt, 1e-3), -40, 40), aF = clamp((vF - this.lastVel.y) / Math.max(dt, 1e-3), -40, 40);
+    this.lastVel.set(vR, vF);
+    const inK = 1 - adsE * 0.7;
+    this.inertV.x -= aR * 0.0011 * inK * dt * 60; this.inertV.z += aF * 0.0009 * inK * dt * 60;
+    this.lean = damp(this.lean, clamp(-vR * 0.03, -0.09, 0.09) * inK, 6, dt);
+    this.fwdK = damp(this.fwdK, clamp(vF / 4, -1, 1), 5, dt);
     // recoil spring
     // springs in fixed sub-steps so a slow frame can't blow them up
     const k = this.kick, sw = this.sway, sv = this.swayV;
@@ -331,6 +369,10 @@ export class ViewModel {
       k.zv += (-k.z * 420 - k.zv * 30) * h; k.z += k.zv * h;
       k.xv += (-k.x * 420 - k.xv * 30) * h; k.x += k.xv * h;
       k.yv += (-k.y * 420 - k.yv * 30) * h; k.y += k.yv * h;
+      k.rv += (-k.r * 300 - k.rv * 22) * h; k.r += k.rv * h;
+      const iv = this.inertV, io = this.inert;
+      iv.x += (-io.x * 70 - iv.x * 11) * h; iv.y += (-io.y * 70 - iv.y * 11) * h; iv.z += (-io.z * 70 - iv.z * 11) * h;
+      io.x += iv.x * h; io.y += iv.y * h; io.z += iv.z * h;
     }
     // gun pose
     const ads = this.weapon.userData.sockets.eye.pos;
@@ -345,9 +387,13 @@ export class ViewModel {
     px = lerp(px, LOW.pos[0], lk); py = lerp(py, LOW.pos[1], lk); pz = lerp(pz, LOW.pos[2], lk);
     rx = lerp(rx, LOW.rot[0], lk); ry = lerp(ry, LOW.rot[1], lk); rz = lerp(rz, LOW.rot[2], lk);
     rx += ap.tilt[0]; ry += ap.tilt[1]; rz += ap.tilt[2]; py += ap.lift;
-    if (ap.chargePull) pz += 0.0;
-    this.gunRoot.position.set(px + this.sway.x * 0.6 + bobX, py + this.sway.y * 0.6 + bobY + breathe, pz + k.z);
-    this.gunRoot.rotation.set(rx + k.x * D + this.sway.y * 0.8, ry + k.y * D + this.sway.x * 0.8, rz + this.sway.x * 0.5, 'YXZ');
+    // coming up to the eye the gun travels an arc (a dip and a cant half-way), not a straight line
+    const arc = Math.sin(Math.PI * this.ads);
+    py -= arc * 0.009; rz += arc * 0.075; px -= arc * 0.006;
+    const io = this.inert;
+    this.gunRoot.position.set(px + this.sway.x * 0.6 + bobX + breatheX + io.x, py + this.sway.y * 0.6 + bobY + breathe + io.y - this.fwdK * 0.004 * (1 - adsE), pz + k.z + io.z);
+    this.gunRoot.rotation.set(rx + k.x * D + this.sway.y * 0.8 + bobPitch + breathePitch - io.z * 0.6, ry + k.y * D + this.sway.x * 0.8 + bobYaw + io.x * 1.2,
+      rz + this.sway.x * 0.5 + k.r * D + bobRoll + this.lean, 'YXZ');
     this.gunRoot.updateMatrixWorld(true);
     // magazine
     const mag = this.weapon.userData.magazine;
@@ -481,7 +527,11 @@ export class ViewModel {
     this.scene.environment = rt.texture;
   }
 
-  clear() { this.act = null; this.ads = 0; this.runK = 0; this.lowK = 0; this.kick.z = this.kick.x = this.kick.y = 0; this.kick.zv = this.kick.xv = this.kick.yv = 0; }
+  clear() {
+    this.act = null; this.ads = 0; this.runK = 0; this.lowK = 0; this.lean = 0; this.fwdK = 0;
+    const k = this.kick; k.z = k.x = k.y = k.r = 0; k.zv = k.xv = k.yv = k.rv = 0;
+    this.inert.set(0, 0, 0); this.inertV.set(0, 0, 0); this.lastVel.set(0, 0);
+  }
 }
 const _c = new THREE.Color();
 // View-model lighting per cabin mode: a little brighter than the cabin itself so the hands and weapon stay readable.

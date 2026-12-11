@@ -703,7 +703,8 @@ export class Combat {
     const g = this.gun;
     const zoom = this.vm.frame(realDt, {
       ads: this.adsWanted && !this.busy, adsTime: g ? g.def.adsTime : 0.2, speed: p.cc.speed, running: p.cc.running,
-      crouch: p.cc.crouchK > 0.5, stepPhase: p.cc.stepPhase, yaw: G.rig.yaw, pitch: G.rig.pitch
+      crouch: p.cc.crouchK > 0.5, stepPhase: p.cc.stepPhase, yaw: G.rig.yaw, pitch: G.rig.pitch,
+      vx: p.cc.vel ? p.cc.vel.x : 0, vz: p.cc.vel ? p.cc.vel.z : 0
     });
     G.rig.fovTarget = (G.settings.fov || CAM.FP_FOV) * zoom;
     if (this.magInfo) { this.magInfo.t -= realDt; if (this.magInfo.t <= 0) this.magInfo = null; }

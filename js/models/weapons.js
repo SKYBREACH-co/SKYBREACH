@@ -5,31 +5,94 @@
 import * as THREE from 'three';
 import { roundedBox, merge, tint, xform } from './geom.js';
 import { makeGlow } from '../textures.js';
+import { mulberry32, clamp } from '../utils.js';
 
 const D = Math.PI / 180;
+// Legacy base colours: a colour given to Kit.add multiplies these (the older models were tuned that way); Kit.paint
+// takes a finished colour as is.
+const BASE = { metal: '#2A2C2F', poly: '#1E1F21', shield: '#23262A' };
+
+// Finish maps: a fine Cerakote / polymer stipple as a normal map and a roughness map (G) with soft handling smudges,
+// both tileable, laid on every part by box-projected UVs so parts of any size show the same grain.
+let FINISH = null;
+function finishMaps(size = 256) {
+  if (FINISH) return FINISH;
+  const rng = mulberry32(73), H = new Float32Array(size * size), S = new Float32Array(size * size);
+  const octave = (out, n, amp) => {
+    const g = new Float32Array(n * n); for (let i = 0; i < n * n; i++) g[i] = rng();
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const fx = x / size * n, fy = y / size * n, ix = Math.floor(fx), iy = Math.floor(fy);
+      let tx = fx - ix, ty = fy - iy; tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+      const a = g[iy % n * n + ix % n], b = g[iy % n * n + (ix + 1) % n], c = g[(iy + 1) % n * n + ix % n], d = g[(iy + 1) % n * n + (ix + 1) % n];
+      out[y * size + x] += amp * ((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty);
+    }
+  };
+  octave(H, 64, 0.45); octave(H, 128, 0.35); octave(H, 256, 0.2);
+  octave(S, 4, 0.6); octave(S, 16, 0.4);
+  const mk = () => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
+  const cn = mk(), cr = mk(), gn = cn.getContext('2d'), gr = cr.getContext('2d');
+  const In = gn.createImageData(size, size), Ir = gr.createImageData(size, size);
+  const h = (x, y) => H[((y + size) % size) * size + ((x + size) % size)];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const dx = (h(x + 1, y) - h(x - 1, y)) * 3.2, dy = (h(x, y + 1) - h(x, y - 1)) * 3.2;
+    const l = Math.hypot(dx, dy, 1), i = (y * size + x) * 4;
+    In.data[i] = (-dx / l * 0.5 + 0.5) * 255; In.data[i + 1] = (dy / l * 0.5 + 0.5) * 255; In.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; In.data[i + 3] = 255;
+    const r = 0.8 + 0.12 * H[y * size + x] + 0.16 * (S[y * size + x] - 0.5);
+    Ir.data[i] = 255; Ir.data[i + 1] = Math.max(0, Math.min(255, r * 255)); Ir.data[i + 2] = 255; Ir.data[i + 3] = 255;
+  }
+  gn.putImageData(In, 0, 0); gr.putImageData(Ir, 0, 0);
+  const t = (c) => { const x = new THREE.CanvasTexture(c); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 4; x.needsUpdate = true; return x; };
+  FINISH = { normal: t(cn), rough: t(cr) };
+  return FINISH;
+}
+
 let MATS = null;
 function mats() {
   if (MATS) return MATS;
+  const F = finishMaps();
   MATS = {
-    metal: new THREE.MeshStandardMaterial({ color: '#2A2C2F', roughness: 0.45, metalness: 0.85, vertexColors: true }),
-    poly: new THREE.MeshStandardMaterial({ color: '#1E1F21', roughness: 0.7, metalness: 0, vertexColors: true }),
+    // hard-anodised and Cerakoted metal: part dielectric, so it keeps its colour under any light, with a satin sheen
+    metal: new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.62, metalness: 0.5, vertexColors: true, normalMap: F.normal, normalScale: new THREE.Vector2(0.22, 0.22), roughnessMap: F.rough }),
+    poly: new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.86, metalness: 0, vertexColors: true, normalMap: F.normal, normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: F.rough }),
     blade: new THREE.MeshStandardMaterial({ color: '#9AA0A6', roughness: 0.28, metalness: 0.95 }),
     reticle: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.25, 0.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
-    glass: new THREE.MeshPhysicalMaterial({ color: '#3A6A88', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.1, depthWrite: false }),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#8FC0E0', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.1, depthWrite: false, envMapIntensity: 1.6 }),
     laser: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 3, 1.2), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }),
     led: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 3, 0.6) }),
     screen: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.9, 1.2) }),
     lanceTip: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.4, 0.4) }),
-    shield: new THREE.MeshStandardMaterial({ color: '#23262A', roughness: 0.75, metalness: 0.1, vertexColors: true }),
+    shield: new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.75, metalness: 0.1, vertexColors: true, normalMap: F.normal, normalScale: new THREE.Vector2(0.3, 0.3) }),
+    lens: new THREE.MeshStandardMaterial({ color: '#0E1216', roughness: 0.08, metalness: 0.2, emissive: new THREE.Color('#2A3440'), emissiveIntensity: 0.4 }),
     flashGlow: makeGlow(64)
   };
   return MATS;
 }
 
-// Accumulates parts per material and builds one mesh per material.
+const _wc = new THREE.Color(), _wb = new THREE.Color();
+const UV_TILE = 0.06;
+// Accumulates parts per material and builds one mesh per material. Every part gets box-projected UVs for the finish
+// maps; painted parts also get worn edges (lighter where the rounded corners turn, from the vertex normals).
 class Kit {
   constructor() { this.parts = { metal: [], poly: [], shield: [] }; }
-  add(mat, geo, colour = '#FFFFFF') { tint(geo, colour); this.parts[mat].push(geo); return this; }
+  add(mat, geo, colour = '#FFFFFF') { return this.paint(mat, geo, _wb.set(BASE[mat]).multiply(_wc.set(colour)).getHexString(), 0); }
+  paint(mat, geo, colour, wear = mat === 'metal' ? 0.5 : 0.28) {
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    const p = geo.attributes.position, n = geo.attributes.normal, cnt = p.count;
+    const col = new Float32Array(cnt * 3), uv = new Float32Array(cnt * 2);
+    const c = new THREE.Color('#' + String(colour).replace('#', ''));
+    for (let i = 0; i < cnt; i++) {
+      const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+      const w = wear ? wear * clamp((1 - Math.max(ax, ay, az) - 0.1) / 0.3, 0, 1) : 0;
+      col[i * 3] = c.r + (0.16 - c.r * 0.25) * w; col[i * 3 + 1] = c.g + (0.16 - c.g * 0.25) * w; col[i * 3 + 2] = c.b + (0.155 - c.b * 0.25) * w;
+      let u, v;
+      if (ax >= ay && ax >= az) { u = p.getZ(i); v = p.getY(i); } else if (ay >= az) { u = p.getX(i); v = p.getZ(i); } else { u = p.getX(i); v = p.getY(i); }
+      uv[i * 2] = u / UV_TILE; uv[i * 2 + 1] = v / UV_TILE;
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    this.parts[mat].push(geo);
+    return this;
+  }
   build(group) {
     const M = mats();
     for (const k in this.parts) {
@@ -41,6 +104,39 @@ class Kit {
     }
     return group;
   }
+}
+/** A bevelled side profile: pts are [z, y] in weapon space (a closed outline, smoothed through), extruded across X. */
+function profile(pts, width, { bevel = 0.004, x = 0, smooth = true, holes = [] } = {}) {
+  const sh = new THREE.Shape();
+  const V = pts.map(([z, y]) => new THREE.Vector2(-z, y));
+  sh.moveTo(V[0].x, V[0].y);
+  if (smooth) sh.splineThru([...V.slice(1), V[0]]); else { for (const v of V.slice(1)) sh.lineTo(v.x, v.y); sh.closePath(); }
+  for (const hp of holes) { const hh = new THREE.Path(); hh.moveTo(-hp[0][0], hp[0][1]); hh.splineThru([...hp.slice(1).map(([z, y]) => new THREE.Vector2(-z, y)), new THREE.Vector2(-hp[0][0], hp[0][1])]); sh.holes.push(hh); }
+  const depth = Math.max(0.001, width - bevel * 2);
+  const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelOffset: -bevel * 0.8, bevelSegments: 2, curveSegments: 5 });
+  g.translate(0, 0, -depth / 2);
+  g.rotateY(Math.PI / 2);
+  g.translate(x, 0, 0);
+  g.computeVertexNormals();
+  return g;
+}
+/** A bevelled front profile: pts are [x, y] (an outline, optionally with holes), extruded along Z from z0 to z1. */
+function front(pts, z0, z1, { bevel = 0.003, holes = [] } = {}) {
+  const sh = new THREE.Shape();
+  sh.moveTo(pts[0][0], pts[0][1]); for (const [x, y] of pts.slice(1)) sh.lineTo(x, y); sh.closePath();
+  for (const hp of holes) { const hh = new THREE.Path(); hh.moveTo(hp[0][0], hp[0][1]); for (const [x, y] of hp.slice(1)) hh.lineTo(x, y); hh.closePath(); sh.holes.push(hh); }
+  const depth = Math.max(0.001, Math.abs(z1 - z0) - bevel * 2);
+  const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelOffset: -bevel * 0.8, bevelSegments: 2, curveSegments: 4 });
+  g.translate(0, 0, Math.min(z0, z1) + bevel);
+  g.computeVertexNormals();
+  return g;
+}
+/** A rounded-rectangle outline (x, y centre, half sizes, corner radius) for front(). */
+function rrect(cx, cy, hw, hh, r, n = 3) {
+  const out = [];
+  const corner = (x, y, a0) => { for (let i = 0; i <= n; i++) { const a = a0 + (i / n) * Math.PI / 2; out.push([x + Math.cos(a) * r, y + Math.sin(a) * r]); } };
+  corner(cx + hw - r, cy + hh - r, 0); corner(cx - hw + r, cy + hh - r, Math.PI / 2); corner(cx - hw + r, cy - hh + r, Math.PI); corner(cx + hw - r, cy - hh + r, Math.PI * 1.5);
+  return out;
 }
 const RB = (w, h, d, r, pos, rot) => xform(roundedBox(w, h, d, r, 1), { pos, rot });
 const BX = (w, h, d, pos, rot) => xform(new THREE.BoxGeometry(w, h, d), { pos, rot });
@@ -79,69 +175,109 @@ function irLaser(group, pos) {
 }
 
 // ---------------- MK7 carbine (original design: short suppressed carbine, holo sight, IR laser)
+// Black hard-anodised receivers, coyote furniture (M-LOK handguard, stock, grip, magazine), a high-temperature
+// grey suppressor; parts are bevelled profiles so the edges catch the light, with worn edges and a stippled finish.
+const MK7C = { blk: '#2A2C30', blk2: '#1D1E21', cy: '#7C6C53', cy2: '#6C5D47', sup: '#45464A', steel: '#6B6E73', rub: '#151617', slot: '#0D0E10', brass: '#B8925A', green: '#4C5544' };
 export function buildMK7(opts = {}) {
   const g = new THREE.Group(); g.name = 'mk7';
-  const k = new Kit();
-  // lower receiver, magwell, trigger guard
-  k.add('metal', RB(0.034, 0.05, 0.2, 0.006, [0, 0.025, -0.04]));
-  k.add('metal', RB(0.038, 0.045, 0.07, 0.006, [0, 0.0, -0.075]));
-  k.add('metal', BX(0.006, 0.006, 0.07, [0, -0.025, -0.02]));
-  k.add('metal', BX(0.006, 0.028, 0.006, [0, -0.012, -0.055]));
-  k.add('metal', BX(0.004, 0.018, 0.004, [0, -0.008, -0.025], [0.3, 0, 0])); // trigger
-  // pistol grip, raked 16 degrees
-  k.add('poly', RB(0.032, 0.11, 0.045, 0.01, [0, -0.05, 0.022], [-16 * D, 0, 0]));
-  // upper receiver, ejection port cover, forward assist, charging handle
-  k.add('metal', RB(0.032, 0.055, 0.25, 0.006, [0, 0.077, -0.04]));
-  k.add('metal', BX(0.004, 0.02, 0.06, [0.017, 0.072, -0.03]), '#3A3D41');
-  k.add('metal', CZ(0.008, 0.008, 0.03, 0.03, 0.078, 8, 0.022));
-  k.add('metal', BX(0.05, 0.008, 0.016, [0, 0.098, 0.075]));
-  rail(k, 0.06, -0.16, 0.108);
-  // buffer tube and adjustable stock
-  k.add('metal', CZ(0.015, 0.015, 0.2, 0.17, 0.072, 12));
-  k.add('poly', RB(0.04, 0.115, 0.15, 0.015, [0, 0.045, 0.27]));
-  k.add('poly', RB(0.044, 0.13, 0.025, 0.008, [0, 0.04, 0.345]), '#151617'); // butt pad
-  k.add('poly', RB(0.03, 0.03, 0.09, 0.008, [0, 0.11, 0.25]), '#2A2B2D'); // cheek riser
-  // handguard (free-float, octagonal) with slots, barrel, suppressor
-  k.add('metal', xform(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 8), { pos: [0, 0.075, -0.315], rot: [Math.PI / 2, 0, Math.PI / 8] }));
-  for (let i = 0; i < 6; i++) for (const s of [-1, 1]) k.add('metal', BX(0.004, 0.012, 0.03, [s * 0.029, 0.075, -0.2 - i * 0.045]), '#101112');
-  rail(k, -0.17, -0.46, 0.108);
-  k.add('metal', CZ(0.009, 0.009, 0.07, -0.495, 0.075, 8));
-  k.add('metal', CZ(0.02, 0.02, 0.19, -0.6, 0.075, 16), '#34373B');
-  k.add('metal', CZ(0.021, 0.021, 0.012, -0.51, 0.075, 16), '#26282B');
-  k.add('metal', CZ(0.021, 0.018, 0.01, -0.698, 0.075, 16), '#26282B');
-  // curved magazine
+  const k = new Kit(), C = MK7C;
+  // ---- lower receiver: magwell with a flared mouth, trigger guard, controls, takedown pins
+  k.paint('metal', profile([[-0.142, 0.05], [0.066, 0.05], [0.068, 0.014], [0.034, 0.0], [-0.036, 0.0], [-0.04, -0.028], [-0.112, -0.028], [-0.12, -0.004], [-0.142, 0.026]], 0.036, { smooth: false, bevel: 0.003 }), C.blk);
+  // the magwell's flared mouth
+  for (const sx of [-1, 1]) k.paint('metal', RB(0.005, 0.009, 0.082, 0.002, [sx * 0.0195, -0.03, -0.076]), C.blk2);
+  for (const z of [-0.1155, -0.0365]) k.paint('metal', RB(0.044, 0.009, 0.005, 0.002, [0, -0.03, z]), C.blk2);
+  k.paint('metal', xform(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, -0.002, -0.07), new THREE.Vector3(0, -0.022, -0.066), new THREE.Vector3(0, -0.031, -0.045), new THREE.Vector3(0, -0.031, -0.012), new THREE.Vector3(0, -0.02, 0.006)]), 16, 0.0034, 6), {}), C.blk2, 0);
+  k.paint('metal', profile([[-0.022, 0.0], [-0.027, -0.012], [-0.025, -0.021], [-0.019, -0.017], [-0.019, 0.0]], 0.006, { bevel: 0.0015 }), C.steel, 0.2);   // trigger
+  for (const sx of [-1, 1]) {
+    k.paint('metal', RB(0.004, 0.007, 0.024, 0.002, [sx * 0.0195, 0.034, 0.024], [0.5, 0, 0]), C.blk2);                                   // selector
+    k.paint('metal', xform(new THREE.CylinderGeometry(0.0035, 0.0035, 0.041, 8), { pos: [0, 0.04, 0.054], rot: [0, 0, Math.PI / 2] }), C.steel, 0); // takedown pins
+    k.paint('metal', xform(new THREE.CylinderGeometry(0.0035, 0.0035, 0.041, 8), { pos: [0, 0.042, -0.128], rot: [0, 0, Math.PI / 2] }), C.steel, 0);
+  }
+  k.paint('metal', xform(new THREE.CylinderGeometry(0.0062, 0.0062, 0.006, 10), { pos: [0.0195, 0.022, -0.03], rot: [0, 0, Math.PI / 2] }), C.blk2, 0); // magazine release
+  k.paint('metal', RB(0.004, 0.024, 0.012, 0.002, [-0.0195, 0.022, -0.036]), C.blk2);                                                       // bolt catch
+  // ---- upper receiver: ejection port and dust cover, brass deflector, forward assist, charging handle
+  k.paint('metal', profile([[-0.166, 0.05], [0.087, 0.05], [0.087, 0.103], [-0.166, 0.103]], 0.032, { smooth: false, bevel: 0.0025 }), C.blk);
+  k.paint('metal', RB(0.002, 0.017, 0.056, 0.001, [0.0166, 0.074, -0.03]), C.slot, 0);
+  k.paint('metal', RB(0.0025, 0.019, 0.06, 0.001, [0.0172, 0.07, -0.03]), C.blk2);
+  k.paint('metal', xform(new THREE.CylinderGeometry(0.0018, 0.0018, 0.064, 6), { pos: [0.0175, 0.06, -0.03], rot: [Math.PI / 2, 0, 0] }), C.steel, 0);
+  k.paint('metal', profile([[0.006, 0.098], [0.03, 0.098], [0.026, 0.072], [0.012, 0.08]], 0.012, { x: 0.021, bevel: 0.002 }), C.blk);       // brass deflector
+  k.paint('metal', xform(new THREE.CylinderGeometry(0.0085, 0.0085, 0.032, 12), { pos: [0.021, 0.08, 0.038], rot: [Math.PI / 2 - 0.25, 0, 0] }), C.blk, 0);
+  k.paint('metal', xform(new THREE.CylinderGeometry(0.0095, 0.0095, 0.008, 12), { pos: [0.021, 0.084, 0.055], rot: [Math.PI / 2 - 0.25, 0, 0] }), C.steel, 0);
+  k.paint('metal', RB(0.012, 0.008, 0.05, 0.003, [0, 0.1, 0.085]), C.blk2);
+  k.paint('metal', profile([[0.098, 0.096], [0.112, 0.096], [0.114, 0.106], [0.098, 0.106]], 0.054, { smooth: false, bevel: 0.0025 }), C.blk2);  // charging handle
+  k.paint('metal', RB(0.012, 0.009, 0.018, 0.003, [-0.031, 0.101, 0.106]), C.blk2);
+  rail(k, 0.062, -0.162, 0.108);
+  // ---- pistol grip (coyote, stippled, finger bumps and a beavertail)
+  k.paint('poly', profile([[0.0, 0.003], [0.005, -0.03], [0.001, -0.049], [0.011, -0.068], [0.009, -0.088], [0.022, -0.111], [0.046, -0.117], [0.067, -0.11],
+    [0.059, -0.07], [0.051, -0.03], [0.047, -0.007], [0.061, 0.004], [0.053, 0.012], [0.03, 0.007]], 0.03, { bevel: 0.006 }), C.cy);
+  k.paint('poly', profile([[0.024, -0.111], [0.068, -0.112], [0.07, -0.118], [0.024, -0.118]], 0.031, { smooth: false, bevel: 0.002 }), C.cy2);
+  // ---- buffer tube, castle nut, the stock (cheek weld, sling cup, lightening cut-outs, rubber butt pad)
+  k.paint('metal', CZ(0.0155, 0.0155, 0.2, 0.17, 0.072, 16), C.blk, 0);
+  k.paint('metal', CZ(0.0195, 0.0195, 0.012, 0.094, 0.072, 12), C.blk2, 0);
+  k.paint('poly', profile([[0.178, 0.094], [0.3, 0.1], [0.34, 0.108], [0.354, 0.104], [0.357, -0.018], [0.346, -0.03], [0.3, -0.02], [0.25, 0.018], [0.205, 0.04], [0.178, 0.058]], 0.046, { smooth: false, bevel: 0.006 }), C.cy);
+  k.paint('poly', profile([[0.354, 0.106], [0.369, 0.108], [0.373, -0.024], [0.357, -0.03]], 0.05, { smooth: false, bevel: 0.004 }), C.rub, 0.1);
+  for (const sx of [-1, 1]) k.paint('poly', RB(0.002, 0.026, 0.05, 0.002, [sx * 0.0232, 0.035, 0.3]), C.slot, 0);
+  k.paint('metal', xform(new THREE.CylinderGeometry(0.008, 0.008, 0.006, 12), { pos: [-0.0245, 0.062, 0.24], rot: [0, 0, Math.PI / 2] }), C.blk2, 0);
+  k.paint('poly', RB(0.012, 0.012, 0.03, 0.004, [0, 0.05, 0.2]), C.blk2);
+  // ---- M-LOK handguard: a rounded tube with slots along the sides and bottom, a hand stop, a top rail
+  k.paint('poly', front(rrect(0, 0.075, 0.03, 0.031, 0.012), -0.47, -0.166, { bevel: 0.003, holes: [rrect(0, 0.075, 0.023, 0.024, 0.008).reverse()] }), C.cy);
+  for (let i = 0; i < 6; i++) {
+    const z = -0.2 - i * 0.045;
+    for (const sx of [-1, 1]) k.paint('poly', RB(0.002, 0.009, 0.031, 0.0045, [sx * 0.0302, 0.075, z]), C.slot, 0);
+    if (i !== 2) k.paint('poly', RB(0.009, 0.002, 0.031, 0.0045, [0, 0.0442, z]), C.slot, 0);
+  }
+  k.paint('poly', profile([[-0.336, 0.046], [-0.376, 0.046], [-0.372, 0.028], [-0.356, 0.024]], 0.022, { smooth: false, bevel: 0.003 }), C.cy2);
+  rail(k, -0.172, -0.465, 0.108);
+  // ---- barrel, muzzle mount, suppressor (knurled collar, chamfered cap, bore)
+  k.paint('metal', CZ(0.009, 0.009, 0.04, -0.485, 0.075, 12), C.blk2, 0);
+  k.paint('metal', CZ(0.0145, 0.0145, 0.02, -0.508, 0.075, 16), C.blk2, 0);
+  k.paint('metal', CZ(0.0222, 0.0222, 0.024, -0.528, 0.075, 24), C.sup, 0);
+  for (let i = 0; i < 3; i++) k.paint('metal', CZ(0.0228, 0.0228, 0.003, -0.52 - i * 0.008, 0.075, 24), C.blk2, 0);
+  k.paint('metal', CZ(0.0212, 0.0212, 0.15, -0.615, 0.075, 24), C.sup, 0);
+  k.paint('metal', CZ(0.0212, 0.0175, 0.012, -0.696, 0.075, 24), C.sup, 0);
+  k.paint('metal', xform(new THREE.CircleGeometry(0.0055, 12), { pos: [0, 0.075, -0.7025], rot: [0, Math.PI, 0] }), C.slot, 0);
+  // ---- flip-up iron sights folded flat, fore and aft of the optic
+  k.paint('metal', profile([[0.03, 0.112], [0.058, 0.112], [0.054, 0.124], [0.034, 0.122]], 0.03, { smooth: false, bevel: 0.002 }), C.blk2);
+  k.paint('metal', profile([[-0.432, 0.112], [-0.458, 0.112], [-0.455, 0.122], [-0.436, 0.121]], 0.026, { smooth: false, bevel: 0.002 }), C.blk2);
+  // ---- curved magazine: coyote polymer, grip ridges, a dark base plate, the top round showing in the feed lips
   const mag = new THREE.Group(); mag.name = 'magazine';
   const mk = new Kit();
-  mk.add('poly', RB(0.026, 0.1, 0.064, 0.006, [0, -0.05, 0]), '#24252A');
-  mk.add('poly', RB(0.026, 0.1, 0.068, 0.006, [0, -0.135, -0.012], [-12 * D, 0, 0]), '#24252A');
-  mk.add('poly', RB(0.032, 0.016, 0.078, 0.005, [0, -0.19, -0.022], [-12 * D, 0, 0]), '#1A1B1E');
+  mk.paint('poly', profile([[0.03, 0.0], [-0.033, 0.0], [-0.034, -0.05], [-0.042, -0.1], [-0.056, -0.15], [-0.07, -0.19], [-0.074, -0.198], [-0.004, -0.209],
+    [0.002, -0.198], [0.013, -0.15], [0.026, -0.08], [0.03, -0.03]], 0.026, { bevel: 0.003 }), C.cy2);
+  for (let i = 0; i < 4; i++) { const y = -0.13 - i * 0.012; mk.paint('poly', RB(0.0282, 0.003, 0.038, 0.0012, [0, y, -0.016 - i * 0.004 + (y + 0.13) * 0.25]), C.cy2, 0.15); }
+  mk.paint('poly', profile([[-0.079, -0.19], [-0.074, -0.214], [0.004, -0.223], [0.006, -0.2]], 0.031, { smooth: false, bevel: 0.003 }), C.rub, 0.2);
+  mk.paint('metal', RB(0.02, 0.005, 0.05, 0.0015, [0, 0.0015, -0.002]), C.steel, 0.2);
+  mk.paint('metal', CZ(0.0029, 0.0029, 0.046, -0.004, 0.006, 10), C.brass, 0);
   mk.build(mag);
   mag.position.set(0, 0.0, -0.075);
   g.add(mag);
-  // holographic sight
-  k.add('metal', RB(0.05, 0.01, 0.075, 0.004, [0, 0.117, -0.03]));
-  k.add('metal', RB(0.005, 0.042, 0.06, 0.002, [-0.025, 0.141, -0.037]));
-  k.add('metal', RB(0.005, 0.042, 0.06, 0.002, [0.025, 0.141, -0.037]));
-  k.add('metal', RB(0.055, 0.005, 0.06, 0.002, [0, 0.163, -0.037]));
-  k.add('metal', RB(0.016, 0.022, 0.05, 0.004, [0.034, 0.128, -0.02]), '#3A3D41'); // battery box
+  // ---- holographic sight: a hood with front and rear windows, controls at the back, a thumbscrew mount
+  k.paint('metal', RB(0.046, 0.012, 0.086, 0.003, [0, 0.1165, -0.036]), C.blk);
+  k.paint('metal', front(rrect(0, 0.14, 0.03, 0.028, 0.008), -0.076, -0.004, { bevel: 0.0025, holes: [rrect(0, 0.1425, 0.0235, 0.0205, 0.004).reverse()] }), C.blk);
+  for (const bx of [0.008, 0.018]) k.paint('metal', xform(new THREE.CylinderGeometry(0.0035, 0.0035, 0.004, 10), { pos: [bx, 0.119, -0.002], rot: [Math.PI / 2, 0, 0] }), C.blk2, 0);
+  k.paint('metal', xform(new THREE.CylinderGeometry(0.009, 0.009, 0.014, 14), { pos: [0.036, 0.128, -0.03], rot: [0, 0, Math.PI / 2] }), C.blk2, 0); // battery cap
+  k.paint('metal', xform(new THREE.CylinderGeometry(0.006, 0.006, 0.01, 12), { pos: [-0.028, 0.11, -0.04], rot: [0, 0, Math.PI / 2] }), C.steel, 0);   // thumbscrew
   const M = mats();
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.039), M.glass);
-  glass.position.set(0, 0.142, -0.06);
+  glass.position.set(0, 0.1425, -0.06);
   g.add(glass);
-  const reticle = new THREE.Mesh(new THREE.RingGeometry(0.0035, 0.0045, 16).toNonIndexed(), M.reticle);
+  const reticle = new THREE.Mesh(new THREE.RingGeometry(0.0035, 0.0045, 24).toNonIndexed(), M.reticle);
   const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0009, 8), M.reticle);
   reticle.add(dot);
   reticle.position.set(0, 0.142, -0.059);
   reticle.name = 'reticle';
   reticle.renderOrder = 7;
   g.add(reticle);
-  // IR laser module on the handguard
-  k.add('poly', RB(0.03, 0.026, 0.07, 0.005, [0.022, 0.108, -0.39]), '#2F3A2A');
-  k.add('poly', CZ(0.006, 0.006, 0.01, -0.43, 0.112, 8, 0.03), '#0A0A0A');
+  // ---- IR laser module on the top right of the handguard, a weapon light on the left
+  k.paint('poly', profile([[-0.36, 0.096], [-0.428, 0.096], [-0.432, 0.122], [-0.364, 0.124]], 0.03, { smooth: false, bevel: 0.004, x: 0.022 }), C.green);
+  for (const [lx, ly] of [[0.016, 0.112], [0.03, 0.112]]) k.paint('poly', xform(new THREE.CylinderGeometry(0.0052, 0.0052, 0.004, 12), { pos: [lx, ly, -0.432], rot: [Math.PI / 2, 0, 0] }), C.slot, 0);
   const laser = irLaser(g, [0.03, 0.112, -0.435]);
-  // sling mount, flashlight
-  k.add('metal', CZ(0.012, 0.012, 0.07, -0.4, 0.06, 10, -0.04), '#1A1B1D');
-  k.add('metal', BX(0.012, 0.012, 0.02, [-0.03, 0.065, -0.38]));
+  k.paint('metal', CZ(0.0118, 0.0118, 0.07, -0.395, 0.06, 16, -0.044), C.blk, 0);
+  k.paint('metal', CZ(0.0145, 0.0125, 0.018, -0.437, 0.06, 16, -0.044), C.blk2, 0);
+  k.paint('metal', RB(0.014, 0.016, 0.03, 0.003, [-0.034, 0.068, -0.39]), C.blk2);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.0118, 16), M.lens);
+  lens.position.set(-0.044, 0.06, -0.4465); lens.rotation.y = Math.PI;
+  g.add(lens);
   k.build(g);
   g.userData = {
     kind: 'mk7', magazine: mag, reticle, laser,

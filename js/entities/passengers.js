@@ -349,6 +349,16 @@ export class PassengerSystem {
       const nd = p.duck + clamp(dT - p.duck, -dt * 2.5, dt * 6), nc = p.cower + clamp(cT - p.cower, -dt * 1.5, dt * 5);
       if (nd !== p.duck || nc !== p.cower) { p.duck = nd; p.cower = nc; p.dirty = true; }
       p.lean = p.hit ? -0.4 : lerp(lerp(0.05, -0.55, p.cower), -1.05, p.duck);
+      // heads near the camera: idle glances, and a wary look at anyone armed passing within a few metres
+      if (cam && !p.rig && Math.abs(p.seat.hip.z - cam.z) < 14) {
+        p.glanceT -= dt;
+        if (p.glanceT <= 0) { p.glanceT = 2.5 + Math.random() * 6; p.glance = Math.random() < 0.35 ? (Math.random() - 0.5) * 1.2 : 0; p.glanceP = (Math.random() - 0.6) * 0.3; }
+        const dx = cam.x - p.seat.hip.x, dz = cam.z - p.seat.hip.z, d2 = dx * dx + dz * dz;
+        let ty = p.glance, tp = p.glanceP || 0;
+        if (d2 < 12 && p.cower < 0.3 && p.duck < 0.3) { ty = clamp(Math.atan2(-dx, -dz), -1.25, 1.25); tp = -0.12; }
+        const k = Math.min(1, dt * 3.2), ny = p.headYaw + (ty - p.headYaw) * k, np = p.headPitch + (tp - p.headPitch) * k;
+        if (Math.abs(ny - p.headYaw) + Math.abs(np - p.headPitch) > 1e-4) { p.headYaw = ny; p.headPitch = np; p.dirty = true; }
+      }
       if (p.rig) this.setRigBase(p, p.hit ? 'seatedIdle3' : p.duck > 0.5 ? 'duck' : p.cower > 0.3 ? 'cower' : p.variant);
     }
     // rig swap around the camera

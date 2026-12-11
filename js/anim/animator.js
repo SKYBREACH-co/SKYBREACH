@@ -1,7 +1,7 @@
 // Animator: locomotion blend tree, full-body and upper-body layers with crossfades, additive layers,
 // procedural aim/look, breathing, recoil and flinch springs, wind flutter, and the two-bone IK weapon hold.
 import * as THREE from 'three';
-import { JOINTS, JOINT_INDEX, BIND } from '../models/characters.js';
+import { JOINTS, JOINT_INDEX, BIND } from '../models/skeleton.js';
 import { getClip, sampleTrack, sampleScalar, sampleIK, slerpArr } from './clips.js';
 import { solveTwoBone, holdTransform, SLING, LOW_READY } from './ik.js';
 import { noise } from '../utils.js';

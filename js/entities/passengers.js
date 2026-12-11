@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { G } from '../state.js';
 import { CONFIG } from '../config.js';
-import { buildPassengerInstances, buildCharacter, NECK_PIVOT } from '../models/characters.js';
+import { buildCharacter } from '../models/characters.js';
+import { buildCrowd } from '../models/crowd.js';
 import { Animator } from '../anim/animator.js';
 import { Ragdoll } from '../anim/ragdoll.js';
 import { cabinCollide } from './hijacker.js';
@@ -13,10 +14,7 @@ import { clamp, lerp, dampAngle, smoothstep } from '../utils.js';
 
 const PX = CONFIG.passengers, CB = CONFIG.cabin, AI = CONFIG.ai;
 const FILL = 0.77;
-const HAIR = { hairShort: 'short', hairLong: 'long', hairBun: 'bun', hairCap: 'cap', hairCurls: 'curls' };
-const SEATED = ['seatedIdle', 'seatedIdle2', 'seatedIdle3'];
-const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-const _base = new THREE.Matrix4(), _up = new THREE.Matrix4(), _hd = new THREE.Matrix4(), _s = new THREE.Matrix4(), _r = new THREE.Matrix4(), _e = new THREE.Euler();
+const _upE = new THREE.Vector3(), _hdE = new THREE.Vector3();
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
 
 /** Hip-relative capsules for a seated body leaning forward by `lean` radians (AF, before the seat translation). */
@@ -81,14 +79,16 @@ export class PassengerSystem {
     G.bus.on('shout', (d) => { if (d.type === 'getdown') this.getDown(d.pos); if (d.type === 'calm') this.calm(d.pos); });
     G.bus.on('flashbang', (d) => this.cowerAround(d.pos, 10, 1));
     G.bus.on('hit', (h) => { if (h.point) this.cowerAround(h.point, 4, 0.8); });
+    // draw only the passengers in view, the nearest in full detail
+    G.render.preRender.push((r, camera) => { if (this.inst && this.cabin.active) this.inst.cull(camera, this.group); });
   }
 
   // ---------------------------------------------------------------- set-up
   clear() {
     for (const p of this.people) { if (p.rig) this.unrig(p, true); p.seat.occupied = false; p.seat.passenger = null; }
     if (this.inst) {
-      for (const k in this.inst.meshes) { this.group.remove(this.inst.meshes[k]); this.inst.meshes[k].geometry.dispose(); this.inst.meshes[k].dispose(); }
-      this.inst.material.dispose();
+      for (const m of this.inst.meshes) this.group.remove(m);
+      this.inst.dispose();
     }
     this.inst = null; this.people = []; this.list = []; this.rigged = [];
   }
@@ -99,13 +99,12 @@ export class PassengerSystem {
     for (let i = seats.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = seats[i]; seats[i] = seats[j]; seats[j] = t; }
     const n = Math.round(this.cabin.seats.length * FILL);
     const occ = seats.slice(0, n).sort((a, b) => a.index - b.index);
-    const built = buildPassengerInstances(occ, rng);
+    const built = buildCrowd(occ, rng);
     this.inst = built;
-    for (const k in built.meshes) this.group.add(built.meshes[k]);
+    for (const m of built.meshes) this.group.add(m);
     this.people = built.people;
     for (const p of this.people) {
       p.seat.occupied = true; p.seat.passenger = p;
-      p.variant = SEATED[Math.floor(rng() * 3)];
       p.rngSeed = Math.floor(rng() * 1e6);
       this.resetPerson(p);
       p.tg = new PaxTarget(this, p);
@@ -201,7 +200,8 @@ export class PassengerSystem {
   /** Swap a passenger from the instanced crowd to a full rig. */
   promote(p, now = false) {
     if (p.rig) return p.rig;
-    const c = buildCharacter('civilian', { seed: p.rngSeed, skin: p.skin, top: p.top, bottom: p.bottom, hair: p.style ? HAIR[p.style] : 'bald', hairColour: p.hair, scale: p.scale });
+    const asleep = p.variant === 'seatedIdle3';
+    const c = buildCharacter('civilian', { seed: p.rngSeed, look: p.look, scale: p.scale, phone: p.variant === 'seatedIdle2', blanket: asleep && p.look.blanketOn });
     const a = new Animator(c, { seed: p.rngSeed % 1000 });
     c.animator = a;
     c.root.name = 'pax' + p.index;
@@ -262,6 +262,7 @@ export class PassengerSystem {
     if (!p || p.state !== 'seated' || p.hit) return null;
     this.promote(p);
     p.state = 'hostage'; p.holder = h; p.grabK = 0;
+    if (p.rig.c.skin && p.rig.c.skin.dropProps) p.rig.c.skin.dropProps();
     p.from = p.rig.pos.clone();
     this.setRigBase(p, 'hostageVictim');
     p.duckT = 0; p.cowerT = 0; p.duck = 0; p.cower = 0;
@@ -350,7 +351,7 @@ export class PassengerSystem {
       if (nd !== p.duck || nc !== p.cower) { p.duck = nd; p.cower = nc; p.dirty = true; }
       p.lean = p.hit ? -0.4 : lerp(lerp(0.05, -0.55, p.cower), -1.05, p.duck);
       // heads near the camera: idle glances, and a wary look at anyone armed passing within a few metres
-      if (cam && !p.rig && Math.abs(p.seat.hip.z - cam.z) < 14) {
+      if (cam && !p.rig && p.variant !== 'seatedIdle3' && Math.abs(p.seat.hip.z - cam.z) < 14) {
         p.glanceT -= dt;
         if (p.glanceT <= 0) { p.glanceT = 2.5 + Math.random() * 6; p.glance = Math.random() < 0.35 ? (Math.random() - 0.5) * 1.2 : 0; p.glanceP = (Math.random() - 0.6) * 0.3; }
         const dx = cam.x - p.seat.hip.x, dz = cam.z - p.seat.hip.z, d2 = dx * dx + dz * dz;
@@ -385,29 +386,18 @@ export class PassengerSystem {
     if (any) this.markDirty();
   }
   writeAll() { for (const p of this.people) { this.writePerson(p); p.dirty = false; } this.markDirty(); }
-  markDirty() { if (!this.inst) return; for (const k in this.inst.meshes) this.inst.meshes[k].instanceMatrix.needsUpdate = true; }
+  /** The crowd's instance lists are rebuilt for the camera every frame (cull), so nothing to flag here. */
+  markDirty() {}
   writePerson(p) {
-    const m = this.inst.meshes, i = p.index;
-    if (p.rig || p.state !== 'seated') {
-      m.torso.setMatrixAt(i, ZERO); m.head.setMatrixAt(i, ZERO); m.hands.setMatrixAt(i, ZERO); m.arms.setMatrixAt(i, ZERO); m.legs.setMatrixAt(i, ZERO);
-      if (p.style) m[p.style].setMatrixAt(p.hairIndex, ZERO);
-      return;
-    }
-    const s = p.seat, t = G.time + p.phase;
-    _base.makeTranslation(s.hip.x, s.hip.y, s.hip.z).multiply(_s.makeScale(p.scale, p.scale, p.scale));
+    if (p.rig || p.state !== 'seated') { this.inst.hide(p); return; }
+    const t = G.time + p.phase, asleep = p.variant === 'seatedIdle3';
     // upper body about the hip: forward lean (cower, duck) plus a slow idle sway and a tremble when cowering
-    const sway = Math.sin(t * 0.6) * 0.03 + (p.cower > 0.2 ? Math.sin(t * 23) * 0.02 * p.cower : 0);
-    _e.set(p.lean + Math.sin(t * 0.37) * 0.015, Math.sin(t * 0.21) * 0.12 * (1 - p.duck), sway, 'YXZ');
-    _up.copy(_base).multiply(_r.makeRotationFromEuler(_e));
-    // breathing lifts the chest a little; the head glances about, looks down when cowering and turns away from the floor
-    const br = 1 + Math.sin(t * 1.6) * 0.008;
-    _up.multiply(_s.makeScale(1, br, 1 + (br - 1) * 0.6));
-    m.torso.setMatrixAt(i, _up); m.arms.setMatrixAt(i, _up); m.hands.setMatrixAt(i, _up);
-    _e.set(p.headPitch + p.cower * 0.35 + Math.sin(t * 0.29) * 0.04, p.headYaw, Math.sin(t * 0.17) * 0.04, 'YXZ');
-    _hd.copy(_up).multiply(_s.makeTranslation(NECK_PIVOT[0], NECK_PIVOT[1], NECK_PIVOT[2])).multiply(_r.makeRotationFromEuler(_e));
-    m.head.setMatrixAt(i, _hd);
-    if (p.style) m[p.style].setMatrixAt(p.hairIndex, _hd);
-    m.legs.setMatrixAt(i, _base);
+    const sway = Math.sin(t * 0.6) * (asleep ? 0.012 : 0.03) + (p.cower > 0.2 ? Math.sin(t * 23) * 0.02 * p.cower : 0);
+    _upE.set(p.lean + Math.sin(t * 0.37) * 0.015, Math.sin(t * 0.21) * (asleep ? 0.03 : 0.12) * (1 - p.duck), sway);
+    // breathing lifts the chest a little (slower and deeper asleep); the head glances about and looks down when cowering
+    const br = asleep ? Math.sin(t * 1.1) * 0.011 : Math.sin(t * 1.6) * 0.008;
+    _hdE.set(p.headPitch + p.cower * 0.35 + Math.sin(t * 0.29) * (asleep ? 0.015 : 0.04), asleep ? 0 : p.headYaw, Math.sin(t * 0.17) * 0.04);
+    this.inst.place(p, _upE, br, _hdE);
   }
 }
 

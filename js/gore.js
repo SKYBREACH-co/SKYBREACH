@@ -185,6 +185,7 @@ export class Gore {
   }
 
   tintClothing(c, seg, lp, radius) {
+    if (c.skin && c.skin.stain) { c.skin.stain(seg, lp, radius * 1.3); return; }
     const mesh = c.segments[seg];
     if (!mesh) return;
     const col = mesh.geometry.getAttribute('color'), pos = mesh.geometry.getAttribute('position');

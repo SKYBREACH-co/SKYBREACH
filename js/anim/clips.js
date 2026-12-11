@@ -11,7 +11,7 @@
 //   ikLW / ikRW: [[t, weight]] IK weights over time; weapon: [[t, x, y, z]] extra weapon rotation (degrees)
 //   rootZ: [[t, z]] metres along +Z (backwards) of the root; rootRot: [[t, x, y, z]] whole-body orientation
 import * as THREE from 'three';
-import { JOINTS, JOINT_INDEX } from '../models/characters.js';
+import { JOINTS, JOINT_INDEX } from '../models/skeleton.js';
 
 export const CLIPS = {
   idle: { duration: 4.0, loop: true, rootY: [[0,0],[2,-0.01],[4,0]], keys: {
@@ -362,6 +362,15 @@ export const CLIPS = {
     pelvis:[[0,10,0,0]], spine:[[0,-6,0,0]], chest:[[0,2,0,0],[3,3.5,0,0],[6,2,0,0]], neck:[[0,-15,0,10]], head:[[0,-20,10,15],[3,-22,10,16],[6,-20,10,15]],
     thighL:[[0,85,0,-6]], thighR:[[0,85,0,6]], shinL:[[0,-80,0,0]], shinR:[[0,-85,0,0]],
     upperArmL:[[0,15,0,-4]], upperArmR:[[0,15,0,4]], foreArmL:[[0,70,0,0]], foreArmR:[[0,65,0,0]] } },
+  seatedArms: { duration: 7.0, loop: true, rootY: [[0,-0.44]], keys: { // arms folded, watching the cabin
+    pelvis:[[0,8,0,0]], spine:[[0,-1,0,0],[3.5,-2,0,0],[7,-1,0,0]], chest:[[0,3,0,0],[3.5,4,0,0],[7,3,0,0]], head:[[0,-8,0,0],[2.5,-6,-18,0],[5,-9,8,0],[7,-8,0,0]],
+    thighL:[[0,88,0,-6]], thighR:[[0,88,0,6]], shinL:[[0,-84,0,0]], shinR:[[0,-88,0,0]],
+    upperArmL:[[0,26,-28,10]], upperArmR:[[0,24,28,-10]], foreArmL:[[0,104,-62,0]], foreArmR:[[0,98,62,0]] } },
+  seatedRest: { duration: 6.0, loop: true, rootY: [[0,-0.44]], keys: { // forearms along the armrests
+    pelvis:[[0,7,0,0]], spine:[[0,-3,0,0]], chest:[[0,3,0,0],[3,4,0,0],[6,3,0,0]], head:[[0,-4,0,0],[3,-2,10,0],[6,-4,0,0]],
+    thighL:[[0,90,0,-5]], thighR:[[0,90,0,7]], shinL:[[0,-92,0,0]], shinR:[[0,-86,0,0]],
+    upperArmL:[[0,16,0,-13]], upperArmR:[[0,16,0,13]], foreArmL:[[0,74,0,6]], foreArmR:[[0,74,0,-6]],
+    handL:[[0,-10,0,20]], handR:[[0,-10,0,-20]] } },
   cower: { duration: 1.0, loop: true, rootY: [[0,-0.44]], keys: {
     pelvis:[[0,0,0,0]], spine:[[0,-30,0,0],[0.25,-31,0,1],[0.5,-30,0,0],[0.75,-31,0,-1],[1,-30,0,0]], chest:[[0,-25,0,0]], head:[[0,-35,0,0],[0.5,-33,3,0],[1,-35,0,0]],
     thighL:[[0,100,0,-2]], thighR:[[0,100,0,2]], shinL:[[0,-110,0,0]], shinR:[[0,-110,0,0]],

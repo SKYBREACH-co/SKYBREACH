@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { CabinLight } from './cabinlight.js';
 
 const DIR = 'assets/soldier/';
 const K = 1.045;                       // the soldier is 1.72 m; the rig is 1.80 m
@@ -50,7 +51,7 @@ export async function loadSoldier(timeoutMs = 20000) {
       tex('soldier_voss.webp', true), tex('soldier_normal.webp', false)]);
     const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('soldier model timed out')), timeoutMs));
     const [gltf, op, hj, vo, nrm] = await Promise.race([work, timeout]);
-    const mat = (map) => new THREE.MeshStandardMaterial({ map, normalMap: nrm, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.04, alphaTest: 0.5 });
+    const mat = (map) => CabinLight.patch(new THREE.MeshStandardMaterial({ map, normalMap: nrm, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.04, alphaTest: 0.5, envMapIntensity: 0.45 }));
     SOLDIER = { scene: gltf.scene, mats: { operator: mat(op), hijacker: mat(hj), voss: mat(vo) }, calibrated: false };
     gltf.scene.traverse((o) => { if (o.isSkinnedMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
     return true;
@@ -181,7 +182,7 @@ function camoMaterial(id, colours) {
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  const m = base.clone();
+  const m = CabinLight.patch(base.clone());
   m.map = tex;
   camoCache[id] = m;
   return m;

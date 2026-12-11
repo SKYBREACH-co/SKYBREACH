@@ -206,7 +206,7 @@ export function buildCockpit(opts = {}) {
     black: new THREE.MeshStandardMaterial({ color: '#111316', roughness: 0.5, metalness: 0.1 }),
     seat: new THREE.MeshStandardMaterial({ color: '#C2B196', roughness: 0.95 }),
     grey: new THREE.MeshStandardMaterial({ color: '#7A7E86', roughness: 0.45, metalness: 0.5 }),
-    door: new THREE.MeshStandardMaterial({ color: '#868A90', roughness: 0.45, metalness: 0.55 }),
+    door: new THREE.MeshStandardMaterial({ color: '#C4C1B9', roughness: 0.5, metalness: 0.08 }),
     glass: new THREE.MeshPhysicalMaterial({ color: '#9FC4FF', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide }),
     buttons: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })
   };

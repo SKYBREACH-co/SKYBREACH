@@ -185,12 +185,18 @@ export const CONFIG = {
     LIGHT_DECAY: 1.3,           // softer than physical (2) so lights near trim don't burn out       // the 6 zone PointLights sit on this lattice around the camera
     LED_LERP: 0.4,            // seconds for the LED strips to change colour
     MODES: {
-      silent: { led: '#6A5ACD', light: '#7466E0', intensity: 1.5, ambient: 0.16, sky: '#3A3466', ground: '#0B0A14', path: 0.7, spot: 1.5 },
-      alarm: { led: '#FFFFFF', light: '#F2F5FF', intensity: 2.4, ambient: 0.3, sky: '#C8D0E0', ground: '#2A2D33', path: 0.5, spot: 2.6 },
-      dive: { led: '#FF2A2A', light: '#FF2A18', intensity: 3, ambient: 0.18, sky: '#6A1A14', ground: '#1A0504', path: 3, spot: 2.5 },
-      dark: { led: '#2A2440', light: '#5A4E90', intensity: 0.4, ambient: 0.06, sky: '#1A1830', ground: '#050508', path: 0.5, spot: 0 }
+      // led: the cove strips' own colour; light/intensity: the six fill PointLights; sky/ground/ambient: the hemisphere;
+      // fields: the light fields' colours and strengths (see models/cabinlight.js)
+      silent: { led: '#5B4BD6', light: '#B4BCE6', intensity: 0.7, ambient: 0.3, sky: '#2A2E48', ground: '#0D0C12', path: 0.7, spot: 1.2,
+        fields: { cove: ['#6A55F0', 2.4], centre: ['#6A55F0', 1.8], main: ['#000000', 0], galley: ['#FFE6C8', 0.7], read: ['#FFD6A0', 5], path: ['#FF9A3C', 1.4], moon: ['#9DB6EC', 1.1], crew: ['#FFC08A', 2.4], emerg: ['#000000', 0] } },
+      alarm: { led: '#FFFFFF', light: '#F2F5FF', intensity: 2.0, ambient: 0.4, sky: '#C8D0E0', ground: '#2A2D33', path: 0.5, spot: 2.4,
+        fields: { cove: ['#EEF2FF', 3], centre: ['#EEF2FF', 2.4], main: ['#F6F8FF', 4.5], galley: ['#FFFFFF', 2.5], read: ['#FFD6A0', 0], path: ['#FF9A3C', 0.6], moon: ['#9DB6EC', 0.5], crew: ['#FFF0DA', 3.5], emerg: ['#000000', 0] } },
+      dive: { led: '#FF2A2A', light: '#FF3A20', intensity: 2.0, ambient: 0.16, sky: '#5A1712', ground: '#140404', path: 3, spot: 1.8,
+        fields: { cove: ['#FF2A20', 0.8], centre: ['#FF2A20', 0.5], main: ['#000000', 0], galley: ['#FF5040', 0.3], read: ['#FFD6A0', 0], path: ['#FF6A2A', 2.8], moon: ['#9DB6EC', 0.7], crew: ['#FF4A2A', 1.2], emerg: ['#FF1A10', 4] } },
+      dark: { led: '#2A2440', light: '#5A5E80', intensity: 0.3, ambient: 0.1, sky: '#16182A', ground: '#050508', path: 0.5, spot: 0,
+        fields: { cove: ['#3A3270', 0.6], centre: ['#3A3270', 0.4], main: ['#000000', 0], galley: ['#FFE6C8', 0.2], read: ['#FFD6A0', 4], path: ['#FF9A3C', 1.0], moon: ['#9DB6EC', 1.3], crew: ['#FFB27A', 1.0], emerg: ['#000000', 0] } }
     },
-    CREW_REST_LIGHT: { colour: '#FF8A60', intensity: 0.55 }
+    CREW_REST_LIGHT: { colour: '#FFD2AE', intensity: 0.4 }
   },
 
   player: {

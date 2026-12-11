@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { G } from '../state.js';
 import { CONFIG } from '../config.js';
-import { buildPassengerInstances, buildCharacter } from '../models/characters.js';
+import { buildPassengerInstances, buildCharacter, NECK_PIVOT } from '../models/characters.js';
 import { Animator } from '../anim/animator.js';
 import { Ragdoll } from '../anim/ragdoll.js';
 import { cabinCollide } from './hijacker.js';
@@ -13,10 +13,10 @@ import { clamp, lerp, dampAngle, smoothstep } from '../utils.js';
 
 const PX = CONFIG.passengers, CB = CONFIG.cabin, AI = CONFIG.ai;
 const FILL = 0.77;
-const HAIR = { hairShort: 'short', hairLong: 'long', hairBun: 'bun', hairCap: 'cap' };
+const HAIR = { hairShort: 'short', hairLong: 'long', hairBun: 'bun', hairCap: 'cap', hairCurls: 'curls' };
 const SEATED = ['seatedIdle', 'seatedIdle2', 'seatedIdle3'];
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-const _base = new THREE.Matrix4(), _up = new THREE.Matrix4(), _s = new THREE.Matrix4(), _r = new THREE.Matrix4(), _e = new THREE.Euler();
+const _base = new THREE.Matrix4(), _up = new THREE.Matrix4(), _hd = new THREE.Matrix4(), _s = new THREE.Matrix4(), _r = new THREE.Matrix4(), _e = new THREE.Euler();
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
 
 /** Hip-relative capsules for a seated body leaning forward by `lean` radians (AF, before the seat translation). */
@@ -379,7 +379,7 @@ export class PassengerSystem {
   writePerson(p) {
     const m = this.inst.meshes, i = p.index;
     if (p.rig || p.state !== 'seated') {
-      m.torso.setMatrixAt(i, ZERO); m.head.setMatrixAt(i, ZERO); m.arms.setMatrixAt(i, ZERO); m.legs.setMatrixAt(i, ZERO);
+      m.torso.setMatrixAt(i, ZERO); m.head.setMatrixAt(i, ZERO); m.hands.setMatrixAt(i, ZERO); m.arms.setMatrixAt(i, ZERO); m.legs.setMatrixAt(i, ZERO);
       if (p.style) m[p.style].setMatrixAt(p.hairIndex, ZERO);
       return;
     }
@@ -389,8 +389,14 @@ export class PassengerSystem {
     const sway = Math.sin(t * 0.6) * 0.03 + (p.cower > 0.2 ? Math.sin(t * 23) * 0.02 * p.cower : 0);
     _e.set(p.lean + Math.sin(t * 0.37) * 0.015, Math.sin(t * 0.21) * 0.12 * (1 - p.duck), sway, 'YXZ');
     _up.copy(_base).multiply(_r.makeRotationFromEuler(_e));
-    m.torso.setMatrixAt(i, _up); m.head.setMatrixAt(i, _up); m.arms.setMatrixAt(i, _up);
-    if (p.style) m[p.style].setMatrixAt(p.hairIndex, _up);
+    // breathing lifts the chest a little; the head glances about, looks down when cowering and turns away from the floor
+    const br = 1 + Math.sin(t * 1.6) * 0.008;
+    _up.multiply(_s.makeScale(1, br, 1 + (br - 1) * 0.6));
+    m.torso.setMatrixAt(i, _up); m.arms.setMatrixAt(i, _up); m.hands.setMatrixAt(i, _up);
+    _e.set(p.headPitch + p.cower * 0.35 + Math.sin(t * 0.29) * 0.04, p.headYaw, Math.sin(t * 0.17) * 0.04, 'YXZ');
+    _hd.copy(_up).multiply(_s.makeTranslation(NECK_PIVOT[0], NECK_PIVOT[1], NECK_PIVOT[2])).multiply(_r.makeRotationFromEuler(_e));
+    m.head.setMatrixAt(i, _hd);
+    if (p.style) m[p.style].setMatrixAt(p.hairIndex, _hd);
     m.legs.setMatrixAt(i, _base);
   }
 }

@@ -7,10 +7,11 @@ import { G } from '../state.js';
 import { CONFIG, ZONES, BREACH_POINTS } from '../config.js';
 import { Grid, CELL } from '../physics/collision.js';
 import { merge, xform, roundedBox } from './geom.js';
-import { makeCarpet, makeSeatFabric, makeScreen, makeLabel, LIVERY } from '../textures.js';
+import { makeCarpet, makeSeatFabric, makeScreen, makeLabel, makeQuilt, LIVERY } from '../textures.js';
 import { clamp, lerp, smoothstep, mulberry32, DEG } from '../utils.js';
 import { fuselage } from './airliner.js';
 import { buildCockpit, COCKPIT } from './cockpit.js';
+import { CabinLight } from './cabinlight.js';
 
 const CB = CONFIG.cabin, A = CONFIG.airliner;
 const FY = CB.FLOOR_Y, R = A.INNER_RADIUS, TRIM = A.RADIUS - A.INNER_RADIUS;
@@ -173,18 +174,161 @@ const bezelTex = () => canvasTex(160, 212, (g, w, h) => {
   g.globalCompositeOperation = 'source-over';
   rr(g, (w - 96) / 2, (h - 132) / 2, 96, 132, 28); g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 3; g.stroke();
 });
-// Brushed galley steel with panel seams, cart bays, oven doors and yellow latches (1 m tile).
-const galleyTex = () => canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#C3C8CF'; g.fillRect(0, 0, w, h);
-  const rng = mulberry32(44);
-  for (let y = 0; y < h; y++) { g.fillStyle = `rgba(${rng() > 0.5 ? '255,255,255' : '0,0,0'},${0.02 + rng() * 0.04})`; g.fillRect(0, y, w, 1); }
-  g.strokeStyle = 'rgba(40,44,50,0.55)'; g.lineWidth = 2;
-  g.strokeRect(4, 4, 120, 120); g.strokeRect(132, 4, 120, 120); g.strokeRect(4, 132, 248, 120);
-  g.fillStyle = 'rgba(30,34,40,0.35)'; g.fillRect(20, 24, 88, 60); g.fillRect(148, 24, 88, 60);
-  g.fillStyle = 'rgba(10,12,16,0.55)'; g.fillRect(34, 36, 60, 30); g.fillRect(162, 36, 60, 30);
-  g.fillStyle = '#E8B400'; for (const [x, y] of [[60, 108], [188, 108], [40, 200], [200, 200]]) g.fillRect(x, y, 16, 6);
-  g.fillStyle = 'rgba(30,34,40,0.6)'; g.fillRect(16, 150, 6, 90); g.fillRect(234, 150, 6, 90);
+// Galley front: one 0.85 m wide module from the floor to the ceiling (2.4 m), drawn twice: the colour map and a
+// roughness (G) / metalness (B) map, so the brushed steel, cart aluminium, oven glass and plastics each catch the
+// reflections differently. Two cart bays and a drawer stack under the worktop, brewers and a breaker panel behind
+// it, a pair of ovens above, stowage units at the top. The last 0.02 m is a plain seam strip that the sides and tops
+// of the units sample.
+export const GALLEY_MOD = [0.85, 2.4];
+function galleyTex() {
+  const W = 512, H = 1024, sx = W / GALLEY_MOD[0], sy = H / GALLEY_MOD[1];
+  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+  const cc = mk(), co = mk(), g = cc.getContext('2d'), o = co.getContext('2d');
+  const X = (m) => m * sx, Y = (m) => H - m * sy;                       // metres across, metres above the floor
+  const ormStyle = (r, m) => `rgb(0,${Math.round(r * 255)},${Math.round(m * 255)})`;
+  // a rectangle in metres (x0, h0) .. (x1, h1), painted in colour and in roughness/metalness
+  const rect = (x0, h0, x1, h1, col, r, m, rad = 0) => {
+    const x = X(x0), y = Y(h1), w = X(x1) - X(x0), h = Y(h0) - Y(h1);
+    for (const [ctx, st] of [[g, col], [o, ormStyle(r, m)]]) {
+      if (st === null) continue;
+      ctx.fillStyle = st;
+      if (rad > 0) { rr(ctx, x, y, w, h, rad); ctx.fill(); } else ctx.fillRect(x, y, w, h);
+    }
+  };
+  const line = (x0, h0, x1, h1, col, wd = 2) => { g.strokeStyle = col; g.lineWidth = wd; g.beginPath(); g.moveTo(X(x0), Y(h0)); g.lineTo(X(x1), Y(h1)); g.stroke(); };
+  const frame = (x0, h0, x1, h1, col = 'rgba(20,24,30,0.7)', wd = 3) => { g.strokeStyle = col; g.lineWidth = wd; g.strokeRect(X(x0), Y(h1), X(x1) - X(x0), Y(h0) - Y(h1)); };
+  const brushed = (x0, h0, x1, h1, a = 0.05, seed = 1) => {
+    const rng = mulberry32(seed);
+    for (let y = Y(h1); y < Y(h0); y++) { g.fillStyle = `rgba(${rng() > 0.5 ? '255,255,255' : '0,0,0'},${a * (0.4 + rng())})`; g.fillRect(X(x0), y, X(x1) - X(x0), 1); }
+  };
+  const text = (str, xm, hm, px, col = '#1A1C1F', align = 'center') => { g.fillStyle = col; g.font = `bold ${px}px Arial, sans-serif`; g.textAlign = align; g.textBaseline = 'middle'; g.fillText(str, X(xm), Y(hm)); };
+  const placard = (x0, h0, x1, h1, str) => { rect(x0, h0, x1, h1, '#ECEAE4', 0.6, 0); text(str, (x0 + x1) / 2, (h0 + h1) / 2, Math.max(9, (Y(h0) - Y(h1)) * 0.62)); };
+  const latch = (xm, hm, w = 0.05) => { rect(xm - w / 2, hm - 0.012, xm + w / 2, hm + 0.012, '#E8B400', 0.35, 0, 2); rect(xm - 0.008, hm - 0.008, xm + 0.008, hm + 0.008, '#6A5200', 0.5, 0, 2); };
+
+  // the cabinet: brushed steel all over, with vertical panel seams
+  rect(0, 0, 0.85, 2.4, '#B7BCC3', 0.36, 0.92);
+  brushed(0, 0, 0.85, 2.4, 0.05, 44);
+  rect(0.83, 0, 0.85, 2.4, '#AEB3BA', 0.4, 0.9);
+  line(0.83, 0, 0.83, 2.4, 'rgba(30,34,40,0.6)', 2);
+  // kick plate and the cart bays (two carts end-on, each with a latch, a handle slot, a card holder, a stripe and brakes)
+  rect(0, 0, 0.83, 0.05, '#2A2D33', 0.7, 0.1);
+  rect(0.01, 0.05, 0.665, 0.955, '#15181D', 0.8, 0.1);
+  for (const [cx, seed] of [[0.02, 7], [0.345, 8]]) {
+    const x0 = cx, x1 = cx + 0.31;
+    rect(x0, 0.06, x1, 0.95, '#CDD1D6', 0.3, 0.88, 6);
+    brushed(x0 + 0.005, 0.07, x1 - 0.005, 0.94, 0.04, seed);
+    frame(x0 + 0.015, 0.08, x1 - 0.015, 0.93, 'rgba(40,46,54,0.45)', 2);
+    rect(x0 + 0.08, 0.86, x1 - 0.08, 0.9, '#20242A', 0.6, 0.2, 4);                      // handle slot
+    latch((x0 + x1) / 2, 0.81, 0.07);
+    rect(x0 + 0.02, 0.55, x1 - 0.02, 0.6, '#3B356E', 0.5, 0.1);                           // stripe
+    rect(x0 + 0.02, 0.535, x1 - 0.02, 0.545, '#8C7CF0', 0.45, 0.1);
+    placard(x0 + 0.07, 0.66, x1 - 0.07, 0.74, cx < 0.1 ? 'MEALS 1A' : 'BAR 1B');         // card holder
+    rect(x0 + 0.03, 0.085, x0 + 0.09, 0.105, '#C8281E', 0.5, 0, 3);                       // brake / release pedals
+    rect(x1 - 0.09, 0.085, x1 - 0.03, 0.105, '#1E8A3A', 0.5, 0, 3);
+  }
+  // drawer stack beside the carts
+  for (let i = 0; i < 4; i++) {
+    const h0 = 0.06 + i * 0.2225, h1 = h0 + 0.21;
+    rect(0.675, h0, 0.82, h1, '#C3C8CE', 0.33, 0.9, 4);
+    frame(0.68, h0 + 0.005, 0.815, h1 - 0.005, 'rgba(40,46,54,0.5)', 2);
+    latch(0.7475, h1 - 0.04, 0.045);
+    if (i === 3) placard(0.69, h0 + 0.05, 0.805, h0 + 0.09, 'WASTE');
+  }
+  // worktop band, then the recessed work area: two brewers and a breaker panel
+  rect(0, 0.955, 0.83, 1.02, '#1C1E22', 0.85, 0.05);
+  rect(0, 1.02, 0.83, 1.47, '#8F959D', 0.42, 0.85);
+  brushed(0, 1.02, 0.83, 1.47, 0.035, 9);
+  for (const [bx, lbl] of [[0.03, 'COFFEE'], [0.31, 'WATER']]) {
+    rect(bx, 1.03, bx + 0.24, 1.44, '#2B2F36', 0.5, 0.3, 8);
+    rect(bx + 0.02, 1.22, bx + 0.22, 1.42, '#07090C', 0.08, 0);                             // glass face
+    const gr = g.createLinearGradient(X(bx), Y(1.42), X(bx + 0.22), Y(1.22));
+    gr.addColorStop(0, 'rgba(255,255,255,0.10)'); gr.addColorStop(0.5, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(255,255,255,0.04)');
+    g.fillStyle = gr; g.fillRect(X(bx + 0.02), Y(1.42), X(0.2), Y(1.22) - Y(1.42));
+    text(lbl, bx + 0.12, 1.39, 13, '#9AA3AE');
+    for (const [k, c] of [[0, '#FF9A2A'], [1, '#33D17A'], [2, '#33D17A']]) rect(bx + 0.05 + k * 0.05, 1.27, bx + 0.07 + k * 0.05, 1.285, c, 0.3, 0, 3);
+    rect(bx + 0.06, 1.05, bx + 0.18, 1.07, '#B8BDC4', 0.3, 0.9);                            // drip tray
+    rect(bx + 0.07, 1.075, bx + 0.17, 1.2, '#1A1D22', 0.2, 0.1, 10);                        // the pot
+    rect(bx + 0.085, 1.09, bx + 0.155, 1.15, '#3A2414', 0.3, 0, 6);
+  }
+  rect(0.58, 1.05, 0.81, 1.44, '#D9D7D1', 0.55, 0);                                          // breaker panel
+  frame(0.58, 1.05, 0.81, 1.44, 'rgba(30,34,40,0.6)', 2);
+  text('GALLEY POWER', 0.695, 1.415, 11);
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+    const x = 0.6 + c * 0.04, h = 1.08 + r * 0.06;
+    rect(x, h, x + 0.025, h + 0.035, '#202328', 0.45, 0.1, 2);
+    g.fillStyle = '#F2F2F2'; g.beginPath(); g.arc(X(x + 0.0125), Y(h + 0.024), 2.2, 0, Math.PI * 2); g.fill();
+  }
+  // the ovens: dark glass windows, handle bars, a control strip with a timer
+  rect(0, 1.47, 0.83, 1.5, '#7E848C', 0.4, 0.85);
+  for (const [ox, n] of [[0.03, 1], [0.43, 2]]) {
+    rect(ox, 1.5, ox + 0.38, 1.93, '#C5CAD0', 0.28, 0.92, 6);
+    brushed(ox + 0.01, 1.51, ox + 0.37, 1.92, 0.04, 20 + n);
+    rect(ox + 0.035, 1.6, ox + 0.345, 1.82, '#050608', 0.06, 0, 6);
+    const gr = g.createLinearGradient(X(ox), Y(1.82), X(ox + 0.38), Y(1.6));
+    gr.addColorStop(0, 'rgba(255,255,255,0.12)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.02)'); gr.addColorStop(1, 'rgba(255,255,255,0.06)');
+    g.fillStyle = gr; g.fillRect(X(ox + 0.035), Y(1.82), X(0.31), Y(1.6) - Y(1.82));
+    rect(ox + 0.03, 1.515, ox + 0.35, 1.575, '#1E2126', 0.45, 0.2, 4);                       // control strip
+    rect(ox + 0.05, 1.525, ox + 0.13, 1.565, '#020302', 0.1, 0);
+    text('00:18', ox + 0.09, 1.545, 13, '#3CF08C');
+    for (let k = 0; k < 4; k++) { g.fillStyle = '#9AA3AE'; g.beginPath(); g.arc(X(ox + 0.18 + k * 0.045), Y(1.545), 4, 0, Math.PI * 2); g.fill(); }
+    rect(ox + 0.05, 1.86, ox + 0.33, 1.885, '#7D838B', 0.22, 0.95, 4);                       // handle bar (the geometry sits over it)
+    placard(ox + 0.27, 1.895, ox + 0.36, 1.92, 'OVEN ' + n);
+  }
+  // stowage units at the top
+  rect(0, 1.93, 0.83, 1.96, '#7E848C', 0.4, 0.85);
+  const units = ['SPARE CUPS', 'BLANKETS', 'AMENITY'];
+  for (let i = 0; i < 3; i++) {
+    const x0 = 0.02 + i * 0.27, x1 = x0 + 0.25;
+    rect(x0, 1.97, x1, 2.36, '#C9CED4', 0.32, 0.9, 6);
+    brushed(x0 + 0.005, 1.98, x1 - 0.005, 2.35, 0.04, 30 + i);
+    frame(x0 + 0.012, 1.98, x1 - 0.012, 2.35, 'rgba(40,46,54,0.45)', 2);
+    latch((x0 + x1) / 2, 2.0, 0.06);
+    placard(x0 + 0.03, 2.27, x1 - 0.03, 2.31, units[i]);
+  }
+  const map = new THREE.CanvasTexture(cc), orm = new THREE.CanvasTexture(co);
+  map.colorSpace = THREE.SRGBColorSpace;
+  for (const t of [map, orm]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; }
+  return { map, orm };
+}
+/** UVs for a galley unit: front and back faces lay the module out from x0 (the back faces mirrored, so placards read
+ *  the right way round from either side), side faces either repeat the module along z (low units with carts on
+ *  every side) or sample the plain seam strip, as do the tops. */
+function galleyUV(g, x0, z0 = 0, sideFronts = false) {
+  const p = g.attributes.position, n = g.attributes.normal;
+  const uv = new Float32Array(p.count * 2), [mw, mh] = GALLEY_MOD, seam = 0.84 / mw;
+  for (let i = 0; i < p.count; i++) {
+    const nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i), ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+    const v = (p.getY(i) - FY) / mh;
+    let u;
+    if (az >= ax && az >= ay) u = (nz >= 0 ? p.getX(i) - x0 : x0 - p.getX(i)) / mw;
+    else if (ax >= ay && sideFronts) u = (nx >= 0 ? z0 - p.getZ(i) : p.getZ(i) - z0) / mw;
+    else u = seam;
+    uv[i * 2] = u; uv[i * 2 + 1] = ay > ax && ay > az ? 0.99 : v;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+// Class-divider curtain: navy wool with a fine woven twill, a slate pinstripe and a weighted hem (u repeats 3 times).
+const curtainTex = () => canvasTex(128, 256, (g, w, h) => {
+  g.fillStyle = '#26345A'; g.fillRect(0, 0, w, h);
+  const rng = mulberry32(57);
+  for (let x = 0; x < w; x++) { g.fillStyle = `rgba(${rng() > 0.5 ? '255,255,255' : '0,0,0'},${0.03 + rng() * 0.05})`; g.fillRect(x, 0, 1, h); }
+  for (let y = 0; y < h; y += 2) { g.fillStyle = 'rgba(0,0,0,0.05)'; g.fillRect(0, y, w, 1); }
+  g.fillStyle = 'rgba(150,165,205,0.22)'; g.fillRect(w * 0.5 - 1, 0, 2, h);
+  g.fillStyle = '#18213C'; g.fillRect(0, h - 18, w, 18);
+  g.fillStyle = 'rgba(150,165,205,0.3)'; g.fillRect(0, h - 20, w, 2); g.fillRect(0, 6, w, 2);
 }, { repeat: true });
+// Flight-deck door face: an inset panel, a brushed kick plate and a push plate by the handle.
+const flightDoorTex = () => canvasTex(256, 512, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(40,40,44,0.35)'; g.lineWidth = 3; rr(g, 22, 26, w - 44, h * 0.56, 10); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1.5; rr(g, 24, 28, w - 48, h * 0.56 - 4, 9); g.stroke();
+  const kg = g.createLinearGradient(0, 0, w, 0); kg.addColorStop(0, '#9CA2AA'); kg.addColorStop(0.5, '#C7CCD2'); kg.addColorStop(1, '#9CA2AA');
+  g.fillStyle = kg; g.fillRect(8, h - 70, w - 16, 62);
+  const rng = mulberry32(81); for (let y = h - 70; y < h - 8; y++) { g.fillStyle = `rgba(0,0,0,${rng() * 0.08})`; g.fillRect(8, y, w - 16, 1); }
+  g.fillStyle = '#B9BEC5'; rr(g, w - 64, h * 0.42, 40, 92, 6); g.fill();
+  g.strokeStyle = 'rgba(30,30,34,0.4)'; g.lineWidth = 2; rr(g, w - 64, h * 0.42, 40, 92, 6); g.stroke();
+});
 
 // ---------------------------------------------------------------- build
 export function buildCabin(airliner) {
@@ -204,8 +348,8 @@ export function buildCabin(airliner) {
     fabric: new THREE.MeshStandardMaterial({ color: '#FFFFFF', map: makeSeatFabric(128), roughness: 0.9, metalness: 0 }),
     leather: new THREE.MeshStandardMaterial({ color: '#3B2F2A', roughness: 0.55, metalness: 0 }),
     shell: new THREE.MeshStandardMaterial({ color: '#D9D5CC', roughness: 0.45, metalness: 0 }),
-    steel: new THREE.MeshStandardMaterial({ color: '#BFC5CC', map: galleyT, roughness: 0.3, metalness: 0.9 }),
-    curtain: new THREE.MeshStandardMaterial({ color: '#1E2A4A', roughness: 0.95, metalness: 0, side: THREE.DoubleSide }),
+    steel: new THREE.MeshStandardMaterial({ color: '#FFFFFF', map: galleyT.map, roughnessMap: galleyT.orm, metalnessMap: galleyT.orm, roughness: 1, metalness: 1 }),
+    curtain: new THREE.MeshStandardMaterial({ color: '#FFFFFF', map: curtainTex(), roughness: 0.92, metalness: 0, side: THREE.DoubleSide }),
     led: new THREE.MeshBasicMaterial({ color: '#6A5ACD', toneMapped: false }),
     plastic: new THREE.MeshStandardMaterial({ color: '#2A2D33', roughness: 0.6, metalness: 0.05 }),
     trim: new THREE.MeshStandardMaterial({ color: '#9A9DA3', roughness: 0.4, metalness: 0.6 }),
@@ -232,6 +376,21 @@ export function buildCabin(airliner) {
   M.vacant = new THREE.MeshBasicMaterial({ map: vacL.texture, toneMapped: false });
   const crewL = makeLabel('CREW ONLY', '#1A1C1F', '#E6E3DC', 30);
   M.crewSign = new THREE.MeshStandardMaterial({ map: crewL.texture, roughness: 0.6 });
+  M.lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFE2B0').multiplyScalar(2.2), toneMapped: false });
+  // the crew rest: quilted insulation lining, a dark cord carpet, a warm strip light along the crown
+  const quilt = makeQuilt('#A7A9AE', 256, 21);
+  quilt.map.repeat.set(1.4, 1.4); quilt.normalMap.repeat.set(1.4, 1.4);
+  M.crewShell = new THREE.MeshStandardMaterial({ map: quilt.map, normalMap: quilt.normalMap, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.92, side: THREE.DoubleSide });
+  const crewCarpet = makeCarpet(256); crewCarpet.repeat.set(1, 1);
+  M.crewFloor = new THREE.MeshStandardMaterial({ color: '#59606E', map: crewCarpet, roughness: 1 });
+  M.crewStrip = new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFD6A8').multiplyScalar(0.32), toneMapped: false });
+  // every lit cabin surface takes the light fields (the coves, reading lights, path lights, moonlight and the AO)
+  for (const k in M) if (k !== 'glass') CabinLight.patch(M[k]);
+  // the reflection map lights matte surfaces too: keep it faint on them, full on the metals
+  const ENV_K = { wall: 0.3, reveal: 0.3, carpet: 0.15, lino: 0.4, fabric: 0.2, leather: 0.6, shell: 0.45, steel: 1.2, curtain: 0.15, plastic: 0.5,
+    trim: 1.0, headrest: 0.2, screenOff: 0.9, bezel: 0.35, blind: 0.25, door: 0.4, red: 0.4, yellow: 0.4, crew: 0.3, mattress: 0.15, pillow: 0.2,
+    crewSign: 0.3, crewShell: 0.25, crewFloor: 0.15 };
+  for (const k in ENV_K) if (M[k] && M[k].envMapIntensity !== undefined) M[k].envMapIntensity = ENV_K[k];
 
   // ---- zones and per-zone geometry buckets (merged into one mesh per material per zone)
   const zones = {};
@@ -381,25 +540,35 @@ export function buildCabin(airliner) {
   for (const mo of MONUMENTS) {
     const zone = zoneOfZ((mo.z[0] + mo.z[1]) / 2);
     const [x0, x1] = mo.x, [z0, z1] = mo.z;
-    if (mo.kind === 'galley') add(zone, M.steel, worldUV(boxAt(x0, x1, FY, CEIL_C, z0, z1), 1));
+    if (mo.kind === 'galley') {
+      // the module runs out from the aisle end, so the full cart bays sit by the aisle and the part module by the wall
+      const inb = x0 < 0 ? x1 : x0, x0m = x0 < 0 ? inb - Math.ceil((x1 - x0) / GALLEY_MOD[0]) * GALLEY_MOD[0] : inb;
+      add(zone, M.steel, galleyUV(boxAt(x0, x1, FY, CEIL_C, z0, z1), x0m));
+      // the worktop lip and the oven handle bars stand proud of the front
+      add(zone, M.plastic, boxAt(x0, x1, FY + 0.955, FY + 1.02, z1, z1 + 0.04));
+      for (let mx = x0m; mx < x1 - 0.1; mx += GALLEY_MOD[0]) for (const ox of [0.03, 0.43]) {
+        const a = Math.max(x0, mx + ox + 0.05), b = Math.min(x1, mx + ox + 0.33);
+        if (b - a > 0.1) add(zone, M.trim, boxAt(a, b, FY + 1.862, FY + 1.883, z1 + 0.012, z1 + 0.03));
+      }
+    }
     else if (mo.kind === 'galleyRear') {
       // back slab plus three front units, leaving two jump-seat recesses for the attendants
-      add(zone, M.steel, worldUV(boxAt(x0, x1, FY, CEIL_C, 16.3, z1), 1));
-      for (const [a, b] of [[-1.6, -1.45], [-0.95, 0.95], [1.45, 1.6]]) add(zone, M.steel, worldUV(boxAt(a, b, FY, CEIL_C, z0, 16.3), 1));
+      add(zone, M.steel, galleyUV(boxAt(x0, x1, FY, CEIL_C, 16.3, z1), 0.95));
+      for (const [a, b] of [[-1.6, -1.45], [-0.95, 0.95], [1.45, 1.6]]) add(zone, M.steel, galleyUV(boxAt(a, b, FY, CEIL_C, z0, 16.3), b - a < 0.3 ? b + 0.675 : b - 0.01));
       for (const sx of [-1.2, 1.2]) {
         add(zone, M.plastic, boxAt(sx - 0.22, sx + 0.22, FY + 0.4, FY + 0.47, 15.95, 16.3));
         add(zone, M.plastic, boxAt(sx - 0.22, sx + 0.22, FY + 0.5, FY + 1.05, 16.26, 16.3));
-        add(zone, M.steel, worldUV(boxAt(sx - 0.25, sx + 0.25, FY + 1.25, CEIL_C, 15.95, 16.3), 1));
+        add(zone, M.steel, galleyUV(boxAt(sx - 0.25, sx + 0.25, FY + 1.25, CEIL_C, 15.95, 16.3), sx + 0.6));
       }
-      add(zone, M.plastic, boxAt(-0.95, 0.95, FY + 1.0, FY + 1.04, 15.75, 15.9));                    // worktop
+      add(zone, M.plastic, boxAt(-0.95, 0.95, FY + 0.955, FY + 1.02, 15.85, 15.9));                  // worktop lip
     } else if (mo.kind === 'cart') {
-      add(zone, M.steel, worldUV(boxAt(x0 + 0.02, x1 - 0.02, FY + 0.04, FY + 1.0, z0 + 0.02, z1 - 0.02), 1));
+      add(zone, M.steel, galleyUV(boxAt(x0 + 0.02, x1 - 0.02, FY + 0.04, FY + 0.95, z0 + 0.02, z1 - 0.02), x1));
       const hx = mo.x[0] < 0 ? x1 - 0.01 : x0 + 0.01;
       add(zone, M.plastic, boxAt(hx - 0.015, hx + 0.015, FY + 0.9, FY + 0.94, z0 + 0.1, z1 - 0.1));
       for (const wz of [z0 + 0.08, z1 - 0.08]) for (const wx of [x0 + 0.08, x1 - 0.08]) add(zone, M.plastic, boxAt(wx - 0.03, wx + 0.03, FY, FY + 0.05, wz - 0.03, wz + 0.03));
     } else if (mo.kind === 'galleyLow') {
-      add(zone, M.steel, worldUV(boxAt(x0, x1, FY, FY + 0.98, z0, z1), 1));
-      add(zone, M.plastic, boxAt(x0 - 0.02, x1 + 0.02, FY + 0.98, FY + 1.02, z0 - 0.02, z1 + 0.02));
+      add(zone, M.steel, galleyUV(boxAt(x0, x1, FY, FY + 0.955, z0, z1), x0 - 0.01, z1 + 0.06, true));
+      add(zone, M.plastic, boxAt(x0 - 0.02, x1 + 0.02, FY + 0.955, FY + 1.02, z0 - 0.02, z1 + 0.02));
     } else if (mo.kind === 'lav') {
       add(zone, M.wall, boxAt(x0, x1, FY, CEIL_C, z0, z1));
       const s = mo.door, fx = s > 0 ? x1 : x0;
@@ -515,6 +684,25 @@ export function buildCabin(airliner) {
     add('business', M.plastic, boxAt(x - 0.23, x + 0.23, FY + 0.67, FY + 0.97, zf + 0.025, zf + 0.04));
   }
 
+  // ---- reading lights: about one seat in five has its lamp on (the light field draws the pool, this the lens)
+  {
+    const rng = mulberry32(907), on = [], lamps = [];
+    const COL = { A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7, K: 8 };
+    for (const s of seats) {
+      if (rng() > (s.cls === 'business' ? 0.3 : 0.2)) continue;
+      (on[s.row] = on[s.row] || [])[COL[s.letter]] = 1;
+      const side = Math.abs(s.x) > 1.3;
+      const lx = side ? Math.sign(s.x) * 2.14 : s.x, ly = side ? 1.04 : s.cls === 'business' ? 1.64 : 1.19;
+      lamps.push([lx, ly - 0.004, s.z + 0.38]);
+    }
+    CabinLight.setReadingMap(on);
+    const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.022, 0.026, 0.008, 10), M.lamp, lamps.length);
+    const m = new THREE.Matrix4();
+    lamps.forEach(([x, y, z], i) => im.setMatrixAt(i, m.makeTranslation(x, y, z)));
+    im.instanceMatrix.needsUpdate = true; im.frustumCulled = false;
+    always.add(im);
+  }
+
   // ---- floor path lights along the aisles
   {
     const pts = [];
@@ -540,7 +728,7 @@ export function buildCabin(airliner) {
 
   // ---- curtains across the aisles at B2..B7 (one dynamic mesh; they sway, part when walked through, and open on breach)
   const curtains = [];
-  const CW = 7, CH = 7;   // vertices across, down
+  const CW = 29, CH = 11;   // vertices across, down (enough across for the pleats to read)
   for (const bp of BREACH_POINTS) {
     const b = BULKHEADS[bp.id]; if (!b) continue;
     OPENINGS[b.aisle].forEach(([xa, xb], k) => curtains.push({ id: bp.id + (k === 0 ? 'L' : 'R'), bp: bp.id, x0: xa + 0.01, x1: xb - 0.01, z: b.z - 0.05,
@@ -551,6 +739,9 @@ export function buildCabin(airliner) {
     const nv = curtains.length * CW * CH;
     curtainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
     curtainGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
+    const uv = new Float32Array(nv * 2);
+    curtains.forEach((c, ci) => { for (let i = 0; i < CH; i++) for (let j = 0; j < CW; j++) { const k = (ci * CW * CH + i * CW + j) * 2; uv[k] = j / (CW - 1) * 3; uv[k + 1] = 1 - i / (CH - 1); } });
+    curtainGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     const idx = [];
     curtains.forEach((c, ci) => {
       const b = ci * CW * CH;
@@ -571,7 +762,8 @@ export function buildCabin(airliner) {
           const u = j / (CW - 1);
           // gathered towards the outboard edge as it opens, with folds
           const gather = c.side < 0 ? c.x0 + (u * w) * (1 - open * 0.85) : c.x1 - ((1 - u) * w) * (1 - open * 0.85);
-          const fold = Math.sin(u * Math.PI * 4 + c.phase) * (0.012 + open * 0.035);
+          // box pleats that deepen as it gathers, and a hem that swings less than the cloth above it
+          const fold = (Math.sin(u * Math.PI * 9 + c.phase) * 0.8 + Math.sin(u * Math.PI * 23 + c.phase * 2) * 0.2) * (0.014 + open * 0.04) * (0.85 + 0.15 * v);
           const sway = Math.sin(t * 1.3 + c.phase + v * 1.6) * 0.012 * v * (1 - open * 0.6) + Math.sin(t * 0.7 + u * 3) * 0.004;
           const k = (b + i * CW + j) * 3;
           P[k] = gather; P[k + 1] = y + open * v * 0.25 * (c.side < 0 ? 1 - u : u); P[k + 2] = c.z + fold + sway;
@@ -588,16 +780,16 @@ export function buildCabin(airliner) {
     const zone = 'crewRest';
     const hw = halfWidth(14, CR_FLOOR);
     const [cz0, cz1] = CR_Z, [sx0, sx1] = STAIR.x, [sz0, sz1] = STAIR.z;
-    add(zone, M.crew, flatStrip(CR_FLOOR, cz0, sz0, [-hw, hw], true));
-    add(zone, M.crew, flatStrip(CR_FLOOR, sz0, sz1, [-hw, sx0], true));
-    add(zone, M.crew, flatStrip(CR_FLOOR, sz0, sz1, [sx1, hw], true));
-    add(zone, M.crew, flatStrip(CR_FLOOR, sz1, cz1, [-hw, hw], true));
+    add(zone, M.crewFloor, flatStrip(CR_FLOOR, cz0, sz0, [-hw, hw], true, [1.83, 1.6]));
+    add(zone, M.crewFloor, flatStrip(CR_FLOOR, sz0, sz1, [-hw, sx0], true, [1.83, 1.6]));
+    add(zone, M.crewFloor, flatStrip(CR_FLOOR, sz0, sz1, [sx1, hw], true, [1.83, 1.6]));
+    add(zone, M.crewFloor, flatStrip(CR_FLOOR, sz1, cz1, [-hw, hw], true, [1.83, 1.6]));
     // crown shell (theta from the top), hole for the service hatch
     const tMax = Math.acos(CR_FLOOR / R) / DEG, tHatch = Math.asin(A.HATCH_SIZE / 2 / R) / DEG;
     const ths = [...new Set([...range(0, 12).map((i) => lerp(-tMax, tMax, i / 12)), -tHatch, tHatch])].sort((a, b) => a - b);
     const zs = [...new Set([cz0, A.HATCH_Z - A.HATCH_SIZE / 2, A.HATCH_Z + A.HATCH_SIZE / 2, cz1, 13.0, 15.0, 16.0])].sort((a, b) => a - b);
-    const pos = [], nrm = [], idx = [];
-    for (const z of zs) for (const t of ths) { const th = t * DEG; const x = -R * Math.sin(th), y = R * Math.cos(th); pos.push(x, y, z); nrm.push(-x / R, -y / R, 0); }
+    const pos = [], nrm = [], idx = [], uvs = [];
+    for (const z of zs) for (const t of ths) { const th = t * DEG; const x = -R * Math.sin(th), y = R * Math.cos(th); pos.push(x, y, z); nrm.push(-x / R, -y / R, 0); uvs.push(th * R, z); }
     const cols = ths.length;
     for (let i = 0; i < zs.length - 1; i++) for (let j = 0; j < cols - 1; j++) {
       const tc = (ths[j] + ths[j + 1]) / 2, zc = (zs[i] + zs[i + 1]) / 2;
@@ -605,9 +797,10 @@ export function buildCabin(airliner) {
       const a = i * cols + j, b = a + 1, c = a + cols, e = c + 1;
       idx.push(a, b, c, b, e, c);
     }
-    const shellG = geo(pos, nrm, null, idx);
+    const shellG = geo(pos, nrm, uvs, idx);
     fixWinding(shellG);
-    add(zone, M.crew, shellG);
+    add(zone, M.crewShell, shellG);
+    add(zone, M.crewStrip, boxAt(-0.02, 0.02, CB.CREW_REST_CEIL - 0.02, CB.CREW_REST_CEIL - 0.008, cz0 + 0.35, cz1 - 0.35));
     // end walls
     for (const [z, f] of [[cz0, 1], [cz1, -1]]) {
       const sh = new THREE.Shape();
@@ -617,7 +810,7 @@ export function buildCabin(airliner) {
       sh.closePath();
       const g = new THREE.ExtrudeGeometry(sh, { depth: 0.04, bevelEnabled: false, curveSegments: 1 });
       g.translate(0, 0, z - (f > 0 ? 0.04 : 0));
-      add(zone, M.crew, g);
+      add(zone, M.crewShell, g);
     }
     // hatch frame (yellow and black) around the opening, seen from below
     const hz0 = A.HATCH_Z - A.HATCH_SIZE / 2, hz1 = A.HATCH_Z + A.HATCH_SIZE / 2, hx = A.HATCH_SIZE / 2, hy = R * Math.cos(tHatch * DEG) - 0.02;
@@ -643,6 +836,15 @@ export function buildCabin(airliner) {
   // ---- the cockpit
   const cockpit = buildCockpit();
   zones.cockpit.group.add(cockpit.group);
+  {
+    // the flight-deck door's galley face: inset panel, kick plate and push plate; it and its fittings take the light fields
+    const w = COCKPIT.DOOR_X[1] - COCKPIT.DOOR_X[0];
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.03, COCKPIT.DOOR_H - 0.03),
+      CabinLight.patch(new THREE.MeshStandardMaterial({ map: flightDoorTex(), transparent: true, depthWrite: false, roughness: 0.4, metalness: 0.3, envMapIntensity: 0.6 })));
+    face.position.set(w / 2, COCKPIT.DOOR_H / 2, 0.0362);
+    cockpit.doorPivot.add(face);
+    cockpit.doorPivot.traverse((o) => { if (o.isMesh && o !== face) CabinLight.patch(o.material); });
+  }
 
   // ---- merge buckets into meshes
   const finish = (buckets, parent) => {
@@ -730,7 +932,7 @@ export function buildCabin(airliner) {
   const st = { active: false, mode: 'silent', blend: 1, flicker: 0, t: 0, focusZ: 14, focusY: CR_FLOOR, crewRest: true, screenAcc: 0, cockpitClose: false, only: null };
   const modeVals = { intensity: CB.MODES.silent.intensity, ambient: CB.MODES.silent.ambient, path: CB.MODES.silent.path, spot: CB.MODES.silent.spot };
   const _v = new THREE.Vector3(), _d = new THREE.Vector3();
-  const hemiSave = { on: false };
+  const hemiSave = { on: false }, envSave = {};
 
   const cabin = {
     group, zones, grid, crewGrid, seats, curtains, curtainCells, lavs, masks, cockpit, cockpitDoor, stairDoor, points, spot, materials: M, windows,
@@ -747,6 +949,14 @@ export function buildCabin(airliner) {
       if (st.active === on) return;
       st.active = on;
       group.visible = on;
+      CabinLight.uniforms.uCabOn.value = on ? 1 : 0;
+      // reflections: the cabin's own environment while inside, the sky's outside
+      const scene = G.world.scene;
+      if (scene) {
+        if (on) { if (envSave.v === undefined) envSave.v = scene.environment; scene.environment = CabinLight.envFor(G.render && G.render.r, st.mode); }
+        else if (envSave.v !== undefined) { scene.environment = envSave.v; envSave.v = undefined; }
+      }
+      if (on) { const ft = fieldTargets(st.mode); for (const k in FIELD_U) CabinLight.uniforms[FIELD_U[k]].value.copy(ft[k]); }
       const env = G.world.env;
       if (env) {
         if (on) {
@@ -768,6 +978,7 @@ export function buildCabin(airliner) {
       if (!CB.MODES[mode] || mode === st.mode) return;
       st.mode = mode;
       ledFrom.copy(ledNow); ledTo.set(CB.MODES[mode].led); st.blend = 0;
+      if (st.active && G.world.scene) G.world.scene.environment = CabinLight.envFor(G.render && G.render.r, mode);
       if (mode === 'alarm') st.flicker = 0.7;
     },
     applyAmbient(k) {
@@ -801,6 +1012,7 @@ export function buildCabin(airliner) {
       for (const id in lavs) { this.setLavDoor(id, 0); this.setLavSign(id, false); }
       this.resetMasks();
       st.mode = 'silent'; ledNow.set(CB.MODES.silent.led); M.led.color.copy(ledNow); st.blend = 1; st.flicker = 0;
+      if (st.active && G.world.scene) G.world.scene.environment = CabinLight.envFor(G.render && G.render.r, 'silent');
       cockpit.setAltOverride(null); cockpit.setAlerts([], '');
     },
     /** dt: sim seconds; cam: camera position in the airliner frame; fwd: its forward direction (airliner frame). */
@@ -829,7 +1041,18 @@ export function buildCabin(airliner) {
       modeVals.spot = lerp(modeVals.spot, md.spot, kk);
       this.applyAmbient(kk);
       M.path.color.copy(pathCol).multiplyScalar(modeVals.path * (st.mode === 'dive' ? 0.8 + 0.2 * Math.sin(t * 6) : 1));
-      lightCol.copy(ledNow).lerp(_c1.set(md.light), 0.6);
+      lightCol.copy(ledNow).lerp(_c1.set(md.light), 0.85);
+      // the light fields follow the mode (and the alarm's flicker); the moon's side comes from the moonlight's direction
+      const LU = CabinLight.uniforms, ft = fieldTargets(st.mode);
+      for (const k in FIELD_U) LU[FIELD_U[k]].value.lerp(_c2.copy(ft[k]).multiplyScalar(k === 'cove' || k === 'centre' || k === 'main' ? flick : 1), kk);
+      LU.uTime.value = t;
+      group.updateMatrixWorld();
+      LU.uCabInv.value.copy(group.matrixWorld).invert();
+      const env = G.world.env;
+      if (env && env.moonLight) {
+        _d.copy(env.moonLight.position).sub(env.moonLight.target.position).transformDirection(LU.uCabInv.value);
+        LU.uMoonSide.value = _d.x >= 0 ? 1 : -1;
+      }
       // the six point lights on a lattice around the camera, faded out at the ends so lattice jumps never pop
       const S = CB.LIGHT_SPACING;
       if (inCrew) {
@@ -904,6 +1127,17 @@ export function buildCabin(airliner) {
 }
 
 const _c1 = new THREE.Color(), _c2 = new THREE.Color();
+// light-field uniforms per mode key, and their target colours (colour x strength) per mode, built once
+const FIELD_U = { cove: 'uCove', centre: 'uCentre', main: 'uMain', galley: 'uGalley', read: 'uRead', path: 'uPath', moon: 'uMoon', crew: 'uCrew', emerg: 'uEmerg' };
+const _fieldT = {};
+function fieldTargets(mode) {
+  if (!_fieldT[mode]) {
+    const f = CB.MODES[mode].fields, o = {};
+    for (const k in FIELD_U) o[k] = new THREE.Color(f[k][0]).multiplyScalar(f[k][1]);
+    _fieldT[mode] = o;
+  }
+  return _fieldT[mode];
+}
 
 // Flip an indexed geometry's winding when its first triangle faces away from its vertex normals.
 function fixWinding(g) {

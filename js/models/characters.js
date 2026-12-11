@@ -6,6 +6,8 @@ import { roundedBox, taperedCapsule, merge, tint, xform } from './geom.js';
 import { makeCamo, makeGlow, makeLabel } from '../textures.js';
 import { mulberry32 } from '../utils.js';
 import { attachSoldier, hasLook } from './soldier.js';
+import { CabinLight } from './cabinlight.js';
+import { headGeometry, hairGeometry, torsoGeometry, armGeometry, handGeometry, legGeometry, tintMul } from './people.js';
 
 export const JOINTS = ['pelvis', 'spine', 'chest', 'neck', 'head', 'shoulderL', 'upperArmL', 'foreArmL', 'handL',
   'shoulderR', 'upperArmR', 'foreArmR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
@@ -42,12 +44,13 @@ let MATS = null;
 function mats() {
   if (MATS) return MATS;
   MATS = {
-    plain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05 }),
+    plain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05, envMapIntensity: 0.35 }),
     camo: {},
     nvgLens: new THREE.MeshStandardMaterial({ color: '#0A140A', roughness: 0.2, metalness: 0.3, emissive: new THREE.Color('#7CFF7A'), emissiveIntensity: 0 }),
     irStrobe: new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 2, 2.2) }),
     glow: makeGlow(32)
   };
+  CabinLight.patch(MATS.plain);
   return MATS;
 }
 // Camo material: the camo texture with a white block in the top-right corner. Non-camo parts sample that block,
@@ -63,7 +66,7 @@ function camoMat(id) {
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   t.repeat.set(1, 1);
   t.needsUpdate = true;
-  M.camo[id] = new THREE.MeshStandardMaterial({ map: t, vertexColors: true, roughness: 0.85, metalness: 0.02 });
+  M.camo[id] = CabinLight.patch(new THREE.MeshStandardMaterial({ map: t, vertexColors: true, roughness: 0.85, metalness: 0.02 }));
   return M.camo[id];
 }
 
@@ -136,6 +139,7 @@ function makeSpec(kind, opts, rng) {
       if (opts.bottom) s.bottom = opts.bottom;
       if (opts.hair) s.hair = opts.hair;
       if (opts.hairColour) s.hairColour = opts.hairColour;
+      if (s.hair === 'cap') s.capColour = opts.hairColour || '#2A3A6A';
     }
   }
   if (opts.scale) s.scale = opts.scale;
@@ -220,14 +224,24 @@ export function buildCharacter(kind = 'operator', opts = {}) {
   }
   // neck
   seg.neck.push(P(CAP(0.08, 0.06, 0.06, [0, 0.08, 0]), spec.mask || (kind === 'hijacker') ? (spec.maskColour || gearDark) : spec.skin));
-  // head
+  // head: the sculpted face and hair for the bare-headed people who wear no soldier skin (passengers, pilot,
+  // attendants), the blocky helmeted and masked head under the operators' and hijackers' skins (gore pieces)
   const head = seg.head;
+  const sculpted = !spec.helmet && !spec.mask && kind !== 'hijacker' && !spec.mercer && !spec.headset;
   const faceCol = kind === 'hijacker' ? spec.maskColour : spec.skin;
+  const jawParts = [];
+  let hasJaw = false;
+  if (sculpted) {
+    const C = [0, 0.112, -0.004];
+    const SP = (g, colour) => { tintMul(g, colour); const n = g.attributes.position.count; g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2).fill(0.97), 2)); return g; };
+    head.push(SP(headGeometry({ neck: false, C }), spec.skin));
+    const hs = { short: 'short', long: 'long', bun: 'bun', cap: 'cap', curls: 'curls' }[spec.hair];
+    if (hs) head.push(SP(hairGeometry(hs, C), spec.hair === 'cap' ? (spec.capColour || '#2A3A6A') : spec.hairColour));
+  } else {
   head.push(P(SPH(1, [0, 0.11, 0], [0.11, 0.13, 0.12], 14, 10), faceCol));
   // lower face on a jaw pivot for lip-sync (masked operators keep it fixed in the head)
   const jawCol = kind === 'hijacker' ? spec.maskColour : (spec.mercer || spec.beard ? '#6A5040' : spec.skin);
-  const hasJaw = !spec.mask;
-  const jawParts = [];
+  hasJaw = !spec.mask;
   if (hasJaw) {
     jawParts.push(P(RB(0.13, 0.06, 0.1, 0.03, [0, 0.02 - 0.07, -0.035 + 0.01]), jawCol));
     head.push(P(RB(0.05, 0.008, 0.01, 0.003, [0, 0.062, -0.104]), '#3A1A18')); // mouth line; the chin drops below it as he talks
@@ -237,6 +251,7 @@ export function buildCharacter(kind = 'operator', opts = {}) {
   head.push(P(RB(0.03, 0.012, 0.01, 0.004, [-0.04, 0.14, -0.118]), '#111')); head.push(P(RB(0.03, 0.012, 0.01, 0.004, [0.04, 0.14, -0.118]), '#111'));
   if (spec.mercer) head.push(P(RB(0.008, 0.03, 0.006, 0.002, [0.04, 0.165, -0.118]), '#E8C8B0')); // scar through the eyebrow
   if (!spec.helmet && kind !== 'hijacker') hairParts(spec.hair, spec.hairColour, head);
+  }
   if (spec.helmet) {
     head.push(P(SPH(0.135, [0, 0.135, 0.005], [1, 0.9, 1.08], 14, 9), helmetC));
     head.push(P(RB(0.025, 0.03, 0.18, 0.008, [-0.13, 0.12, 0.0]), '#1E1F21'));
@@ -453,62 +468,56 @@ export function callsignTag(text, colour) {
 }
 
 // ---------------- Seated passengers: one InstancedMesh per body part
-// Parts are modelled in the seated pose relative to the hip pivot (facing -Z); the upper body ducks by rotating about it.
+// Parts are modelled in the seated pose relative to the hip pivot (facing -Z); the upper body ducks by rotating about
+// the hip, and the head (with its hair) turns and nods about the neck pivot on top of that.
+export const NECK_PIVOT = [0, 0.545, 0.01];
+export const HAIR_STYLES = ['hairShort', 'hairLong', 'hairBun', 'hairCap', 'hairCurls'];
 export function buildPassengerInstances(seats, rng) {
   const n = seats.length;
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: false, roughness: 0.85, metalness: 0 });
-  const white = (g) => g;
+  const std = (o) => CabinLight.patch(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, ...o }));
+  const mat = { cloth: std({ roughness: 0.9, envMapIntensity: 0.25 }), skin: std({ roughness: 0.58, envMapIntensity: 0.45 }), hair: std({ roughness: 0.52, envMapIntensity: 0.5 }) };
   const geos = {
-    // pivot for the upper body is the hip at (0, 0.47, 0.32), so ducking rotates about it
-    torso: white(xform(roundedBox(0.36, 0.52, 0.22, 0.07, 1), { pos: [0, 0.27, 0.02] })),
-    head: white(xform(new THREE.SphereGeometry(1, 10, 8), { pos: [0, 0.68, -0.02], scale: [0.105, 0.125, 0.115] })),
-    arms: white(merge([xform(new THREE.CapsuleGeometry(0.05, 0.42, 2, 6), { pos: [-0.22, 0.26, -0.06], rot: [0.5, 0, 0.1] }),
-      xform(new THREE.CapsuleGeometry(0.05, 0.42, 2, 6), { pos: [0.22, 0.26, -0.06], rot: [0.5, 0, -0.1] })])),
-    // legs are hip-relative too: thighs forward along -Z, shins down to the floor 0.47 m below the hip
-    legs: white(merge([xform(new THREE.CapsuleGeometry(0.075, 0.3, 2, 6), { pos: [-0.1, 0, -0.2], rot: [Math.PI / 2, 0, 0] }),
-      xform(new THREE.CapsuleGeometry(0.075, 0.3, 2, 6), { pos: [0.1, 0, -0.2], rot: [Math.PI / 2, 0, 0] }),
-      xform(new THREE.CapsuleGeometry(0.06, 0.32, 2, 6), { pos: [-0.1, -0.235, -0.42] }), xform(new THREE.CapsuleGeometry(0.06, 0.32, 2, 6), { pos: [0.1, -0.235, -0.42] }),
-      xform(new THREE.BoxGeometry(0.1, 0.08, 0.24), { pos: [-0.1, -0.43, -0.5] }), xform(new THREE.BoxGeometry(0.1, 0.08, 0.24), { pos: [0.1, -0.43, -0.5] })])),
-    hairShort: xform(new THREE.SphereGeometry(0.118, 10, 6), { pos: [0, 0.7, -0.01], scale: [1, 0.72, 1.06] }),
-    hairLong: merge([xform(new THREE.SphereGeometry(0.12, 10, 6), { pos: [0, 0.69, -0.005], scale: [1.05, 0.8, 1.1] }), xform(new THREE.BoxGeometry(0.22, 0.24, 0.08), { pos: [0, 0.57, 0.08] })]),
-    hairBun: merge([xform(new THREE.SphereGeometry(0.118, 10, 6), { pos: [0, 0.7, -0.008], scale: [1, 0.75, 1.06] }), xform(new THREE.SphereGeometry(0.05, 8, 6), { pos: [0, 0.73, 0.1] })]),
-    hairCap: merge([xform(new THREE.SphereGeometry(0.122, 10, 6), { pos: [0, 0.71, -0.02], scale: [1, 0.62, 1.06] }), xform(new THREE.BoxGeometry(0.16, 0.012, 0.09), { pos: [0, 0.7, -0.17] })])
+    torso: torsoGeometry(), head: headGeometry(), hands: handGeometry(), arms: armGeometry(), legs: legGeometry(),
+    hairShort: hairGeometry('short'), hairLong: hairGeometry('long'), hairBun: hairGeometry('bun'), hairCap: hairGeometry('cap'), hairCurls: hairGeometry('curls')
   };
-  for (const k in geos) for (const name of Object.keys(geos[k].attributes)) if (name === 'color') geos[k].deleteAttribute('color');
+  const matOf = { torso: mat.cloth, arms: mat.cloth, legs: mat.cloth, head: mat.skin, hands: mat.skin };
   const meshes = {};
-  for (const k of ['torso', 'head', 'arms', 'legs', 'hairShort', 'hairLong', 'hairBun', 'hairCap']) {
-    meshes[k] = new THREE.InstancedMesh(geos[k], mat, n);
+  for (const k in geos) {
+    meshes[k] = new THREE.InstancedMesh(geos[k], matOf[k] || mat.hair, n);
     meshes[k].count = 0;
     meshes[k].frustumCulled = false;
     meshes[k].castShadow = false;
   }
   const people = [];
-  const tops = ['#7A2E2E', '#2E5A7A', '#D9D4C8', '#3A3A3A', '#6A7A3A', '#8A6A9A', '#C8A060', '#3A5A5A', '#5A2E4A', '#2A4A3A'];
-  const bottoms = ['#2A3346', '#3A3A3A', '#5A4A3A', '#1F1F1F', '#4A4A5A'];
-  const hairCols = ['#2A1E16', '#5A3A22', '#1A1410', '#8A6A3A', '#B8B0A0', '#C8A060'];
-  const styles = ['hairShort', 'hairLong', 'hairBun', null, 'hairCap'];
+  const tops = ['#7A2E2E', '#2E5A7A', '#D9D4C8', '#3A3A3A', '#6A7A3A', '#8A6A9A', '#C8A060', '#3A5A5A', '#5A2E4A', '#2A4A3A', '#B8B4AC', '#46557A'];
+  const bottoms = ['#2A3346', '#3A3A3A', '#5A4A3A', '#1F1F1F', '#4A4A5A', '#3B4F6E'];
+  const hairCols = ['#2A1E16', '#5A3A22', '#1A1410', '#8A6A3A', '#B8B0A0', '#C8A060', '#3A2418'];
+  const capCols = ['#2A3A6A', '#7A1E1E', '#1E1E22', '#C8C2B4'];
+  const styles = ['hairShort', 'hairShort', 'hairLong', 'hairBun', null, 'hairCap', 'hairCurls'];
   const col = new THREE.Color();
-  const counts = { hairShort: 0, hairLong: 0, hairBun: 0, hairCap: 0 };
+  const counts = Object.fromEntries(HAIR_STYLES.map((k) => [k, 0]));
   for (let i = 0; i < n; i++) {
     const s = seats[i];
     const style = styles[Math.floor(rng() * styles.length)];
     const p = {
       seat: s, index: i, style, hairIndex: style ? counts[style]++ : -1,
       skin: SKIN[Math.floor(rng() * SKIN.length)], top: tops[Math.floor(rng() * tops.length)], bottom: bottoms[Math.floor(rng() * bottoms.length)],
-      hair: style === 'hairCap' ? '#2A3A6A' : hairCols[Math.floor(rng() * hairCols.length)],
-      scale: 0.9 + rng() * 0.15, phase: rng() * 100, look: 0, duck: 0, cower: 0, hit: false, dirty: true
+      hair: style === 'hairCap' ? capCols[Math.floor(rng() * capCols.length)] : hairCols[Math.floor(rng() * hairCols.length)],
+      scale: 0.9 + rng() * 0.15, phase: rng() * 100, look: 0, duck: 0, cower: 0, hit: false, dirty: true,
+      headYaw: 0, headPitch: 0, glance: 0, glanceT: rng() * 6
     };
     people.push(p);
     meshes.torso.setColorAt(i, col.set(p.top));
-    meshes.head.setColorAt(i, col.set(p.skin));
     meshes.arms.setColorAt(i, col.set(p.top));
+    meshes.head.setColorAt(i, col.set(p.skin));
+    meshes.hands.setColorAt(i, col.set(p.skin));
     meshes.legs.setColorAt(i, col.set(p.bottom));
     if (style) meshes[style].setColorAt(p.hairIndex, col.set(p.hair));
   }
   for (const k in meshes) { if (meshes[k].instanceColor) meshes[k].instanceColor.needsUpdate = true; }
-  meshes.torso.count = meshes.head.count = meshes.arms.count = meshes.legs.count = n;
+  for (const k of ['torso', 'head', 'hands', 'arms', 'legs']) meshes[k].count = n;
   for (const k in counts) meshes[k].count = counts[k];
-  return { meshes, people, material: mat };
+  return { meshes, people, material: { dispose() { for (const k in mat) mat[k].dispose(); } } };
 }
 
 export { HITBOX };

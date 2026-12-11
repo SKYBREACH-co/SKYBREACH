@@ -605,7 +605,10 @@ function setViewModel(g) {
   g.traverse((o) => { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; o.layers.set(1); });
 }
 
+/** Weapon builders a mission adds (id → fn(opts)); buildWeapon looks here before falling back to the MK7. */
+export const EXTRA_WEAPONS = {};
 export function buildWeapon(kind, opts) {
+  if (EXTRA_WEAPONS[kind]) return EXTRA_WEAPONS[kind](opts);
   switch (kind) {
     case 'mk7': return buildMK7(opts);
     case 'p9': return buildP9(opts);

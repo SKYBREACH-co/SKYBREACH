@@ -620,6 +620,16 @@ export function getClip(name) {
 }
 export function compileAll() { for (const n in CLIPS) getClip(n); return COMPILED; }
 export const CLIP_NAMES = Object.keys(CLIPS);
+/** A mission's own clips join CLIPS while it is loaded (a name already in CLIPS is never replaced). Returns the names added. */
+export function mergeClips(defs) {
+  const added = [];
+  for (const k in defs) if (!CLIPS[k]) { CLIPS[k] = defs[k]; added.push(k); }
+  return added;
+}
+/** Take a mission's clips out again (and their compiled and mirrored copies). */
+export function removeClips(names) {
+  for (const k of names) { delete CLIPS[k]; COMPILED.delete(k); COMPILED.delete(k + '_m'); }
+}
 
 // ---------------------------------------------------------------- Sampling
 // Writes the joint rotation of a clip at time t into out (x, y, z, w at offset o). Returns false if the joint has no track.

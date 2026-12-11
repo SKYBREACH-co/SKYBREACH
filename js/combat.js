@@ -10,6 +10,7 @@ import { buildFlashbang } from './models/weapons.js';
 import { ViewModel } from './viewmodel.js';
 import { clamp, lerp, DEG, wrapAngle } from './utils.js';
 import { Drones } from './entities/drone.js';
+import { FP_STATES } from './entities/player.js';
 
 const W = CONFIG.weapons, PL = CONFIG.player, CAM = CONFIG.camera, AI = CONFIG.ai, CB = CONFIG.cabin;
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _w2 = new THREE.Vector3();
@@ -170,7 +171,7 @@ export class Combat {
 
   // ---------------------------------------------------------------- shooting
   /** The eye (AF) and the aim direction with recoil (AF). */
-  eye(out) { const r = G.rig; return out.copy(r.target).add(r.offsetLocal).add(r.bob); }
+  eye(out) { const r = G.rig; if (r.mode === 'follow') return out.copy(r.target).setY(r.target.y + r.up); return out.copy(r.target).add(r.offsetLocal).add(r.bob); }
   aimDir(out) { return G.rig.lookDir(out); }
 
   spread(p, g) {
@@ -212,7 +213,21 @@ export class Combat {
   /** A round from origin along dir (AF): the nearest of a body or the cabin takes it. */
   trace(p, origin, dir, o) {
     const cab = G.world.cabin, al = G.world.airliner;
-    const maxT = 60;
+    let maxT = 60;
+    // a space with breakable glass (Mission 2's tower) lets a round carry on through a pane it cracks or opens
+    for (let pass = 0; pass < 4; pass++) {
+      const env = raycastCabin(cab, origin, dir, maxT, _hit);
+      if (!env || env.surface !== 'glass' || !cab.throughGlass) break;
+      const tg = raycastTargets(targets(), al.toWorld(origin, _w), al.dirToWorld(_w2.copy(dir), new THREE.Vector3()).normalize(), env.t, null);
+      if (tg) break;
+      const go = cab.throughGlass(env, dir, o, p);
+      if (!go) return null;
+      origin = env.point.clone().addScaledVector(dir, 0.04);
+      maxT -= env.t;
+      o = Object.assign({}, o, { damage: o.damage * go.damage });
+      dir = dir.clone();
+      if (go.spread) { const a = Math.random() * Math.PI * 2, s = go.spread * DEG * Math.sqrt(Math.random()); _e.set(Math.sin(a) * s, Math.cos(a) * s, 0, 'YXZ'); dir.applyEuler(_e).normalize(); }
+    }
     const env = raycastCabin(cab, origin, dir, maxT, _hit);
     const roW = al.toWorld(origin, _w), rdW = al.dirToWorld(_w2.copy(dir), new THREE.Vector3()).normalize();
     const hit = raycastTargets(targets(), roW, rdW, env ? env.t : maxT, null);
@@ -241,6 +256,7 @@ export class Combat {
       return h;
     }
     if (env) {
+      if (cab.onSurfaceHit && cab.onSurfaceHit(env, dir, o, p)) return null;
       G.fx.impact(env.point.clone(), env.normal.clone(), env.surface, dir);
       if (env.surface === 'hull' || env.surface === 'window') {
         const dmg = env.surface === 'window' ? W.WINDOW_HIT : W.HULL_HIT;
@@ -363,8 +379,7 @@ export class Combat {
     const pos = eye.clone().addScaledVector(fwd, 0.35).addScaledVector(right, -0.15);
     const vel = fwd.clone().multiplyScalar(9).add(_t.set(0, 2.2, 0));
     if (p.cc) vel.add(_t.copy(p.cc.vel).setY(0));
-    const mesh = this.nadeMeshes.find((m) => !m.visible) || this.nadeMeshes[0];
-    mesh.visible = true;
+    const mesh = this.nadeMesh();
     const fuse = Math.max(0.05, W.FLASH_FUSE - cook.t);
     this.nades.push({ pos, vel, fuse, mesh, spin: new THREE.Vector3(8, 3, 5), by: p.id });
     G.audio.say('sq_flash');
@@ -372,10 +387,17 @@ export class Combat {
   }
   /** A teammate's flashbang, thrown on their screen: the same arc and fuse here. */
   spawnNade(pos, vel, fuse, by) {
-    const mesh = this.nadeMeshes.find((m) => !m.visible) || this.nadeMeshes[0];
-    mesh.visible = true;
+    const mesh = this.nadeMesh();
     mesh.position.copy(pos);
     this.nades.push({ pos: pos.clone(), vel: vel.clone(), fuse, mesh, spin: new THREE.Vector3(8, 3, 5), by });
+  }
+  /** A free pooled flashbang mesh, in the active mission's space. */
+  nadeMesh() {
+    const mesh = this.nadeMeshes.find((m) => !m.visible) || this.nadeMeshes[0];
+    const space = G.world.airliner.group;
+    if (mesh.parent !== space) space.add(mesh);
+    mesh.visible = true;
+    return mesh;
   }
   stepNades(dt) {
     const cab = G.world.cabin;
@@ -396,7 +418,8 @@ export class Combat {
           n.spin.multiplyScalar(0.5);
         } else n.pos.addScaledVector(n.vel, dt);
       }
-      if (n.pos.y < CB.FLOOR_Y + 0.04) { n.pos.y = CB.FLOOR_Y + 0.04; n.vel.y = Math.abs(n.vel.y) * 0.3; n.vel.x *= 0.7; n.vel.z *= 0.7; }
+      const fy = cab.floorAt ? cab.floorAt(n.pos.x, n.pos.y, n.pos.z) : CB.FLOOR_Y;
+      if (n.pos.y < fy + 0.04) { n.pos.y = fy + 0.04; n.vel.y = Math.abs(n.vel.y) * 0.3; n.vel.x *= 0.7; n.vel.z *= 0.7; }
       n.mesh.position.copy(n.pos);
       n.mesh.rotation.x += n.spin.x * dt; n.mesh.rotation.y += n.spin.y * dt; n.mesh.rotation.z += n.spin.z * dt;
     }
@@ -625,7 +648,7 @@ export class Combat {
    * Body armour halves chest and belly; the Pointman's raised shield takes 70% off frontal hits.
    */
   damagePlayer(p, amount, info = {}) {
-    if (this.downed || p.state !== 'interior') return;
+    if (this.downed || !FP_STATES.has(p.state)) return;
     let dmg = amount * (p.diff ? p.diff.damageTaken : 1);
     if (info.part === 'chest' || info.part === 'belly') dmg *= W.ARMOUR;
     const fwd = this.aimDir(_v).setY(0).normalize();
@@ -662,7 +685,7 @@ export class Combat {
     // a blood trail as you crawl
     if (p.cc.speed > 0.1 && G.gore) {
       dn.trailD += p.cc.speed * dt;
-      if (dn.trailD > 0.35) { dn.trailD = 0; const f = this.aimDir(_v); G.gore.trail(p.cc.pos.x, p.cc.pos.z, f.x, f.z); }
+      if (dn.trailD > 0.35) { dn.trailD = 0; const f = this.aimDir(_v); G.gore.trail(p.cc.pos.x, p.cc.pos.z, f.x, f.z, p.cc.pos.y); }
     }
     this.heartT -= dt;
     if (this.heartT <= 0) { this.heartT = 1.1; G.audio.sfx('heartbeat', { gain: 0.6 }); }
@@ -698,7 +721,8 @@ export class Combat {
     if (!this.enabled) return;
     const p = G.local;
     if (!p || !p.cc) return;
-    const vis = !this.downed && !G.cinematic;
+    const first = G.rig.mode === 'first';
+    const vis = !this.downed && !G.cinematic && first;
     if (this.vm.visible !== vis) this.vm.show(vis);
     const g = this.gun;
     const zoom = this.vm.frame(realDt, {
@@ -706,7 +730,7 @@ export class Combat {
       crouch: p.cc.crouchK > 0.5, stepPhase: p.cc.stepPhase, yaw: G.rig.yaw, pitch: G.rig.pitch,
       vx: p.cc.vel ? p.cc.vel.x : 0, vz: p.cc.vel ? p.cc.vel.z : 0
     });
-    G.rig.fovTarget = (G.settings.fov || CAM.FP_FOV) * zoom;
+    if (first) G.rig.fovTarget = (G.settings.fov || CAM.FP_FOV) * zoom;
     if (this.magInfo) { this.magInfo.t -= realDt; if (this.magInfo.t <= 0) this.magInfo = null; }
     // HUD feed
     const info = p.ui.info;

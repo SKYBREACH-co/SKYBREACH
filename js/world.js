@@ -37,6 +37,7 @@ import { Online } from './mission/online.js';
 import { Drones } from './entities/drone.js';
 import { Recorder, Replay } from './replay.js';
 import { SmokeTrails } from './entities/smoke.js';
+import { MISSIONS, switchMission } from './missions/index.js';
 
 const $ = (id) => document.getElementById(id);
 export const params = new URLSearchParams(location.search);
@@ -64,6 +65,8 @@ export async function buildWorld(progress) {
   progress(0.15, 'Kitting out the squad…');
   await loadSoldier();
 
+  // Everything from here to the shared HUD and menus is Mission 1's: its bus listeners only hear Operation Nightjar.
+  G.bus.scope = 'nightjar';
   progress(0.2, 'Painting the night sky…');
   G.weather = G.settings.weather || 'clear';
   const env = buildEnvironment(G.quality, G.weather);
@@ -72,7 +75,7 @@ export async function buildWorld(progress) {
   // the exterior is lit by its own sky: night above, the moonlit cloud deck below
   env.bakeEnv(render.r);
   render.scene.environment = env.envMap;
-  render.preRender.push((r, cam) => env.deck.prerender(r, cam));
+  render.preRender.push((r, cam) => { if (G.missionId === 'nightjar') env.deck.prerender(r, cam); });
   await yieldFrame();
 
   progress(0.3, 'Building aircraft…');
@@ -102,14 +105,17 @@ export async function buildWorld(progress) {
   progress(0.6, 'Briefing the crew…');
   G.world.mercer = new Mercer(transport);
   G.world.cine = new Cinematics();
+  G.bus.scope = null;
+  // shared by every mission: the HUD, the menus, the comms wheel and the first-person fight
   G.hud = new HUD($('hud'));
   G.menus = new Menus($('menus'));
   G.comms = new CommsWheel($('app'));
   wireComms();
   applyAllSettings();
+  G.combat = new Combat(render);
+  G.bus.scope = 'nightjar';
   G.bus.on('quality:change', (name) => env.setQuality(name));
   G.phases = new PhaseMachine();
-  G.combat = new Combat(render);
   installInteriorRestarters();
   // the people on board, the AI's shared data, scoring and the mission director
   G.passengers = new PassengerSystem(cabin);
@@ -130,13 +136,21 @@ export async function buildWorld(progress) {
     Ragdoll.clear();
     fx.clear(); G.gore.clear();
   });
+  G.bus.scope = null;
+  // Mission 1 is the mission the game boots into; its occupants of G are saved for when it comes back.
+  MISSIONS.nightjar.captureOccupants(G);
+  G.missionId = 'nightjar';
+  G.activeMission = MISSIONS.nightjar;
+  MISSIONS.nightjar.ready = true;
   await yieldFrame();
 
   // Systems run in this order every fixed step and every frame: the world, then gameplay, then the camera and render.
+  const m1 = () => G.missionId === 'nightjar';
   addSystem({
     step(dt) {
       if (input.pressed('debug')) toggleFps();
       G.rig.step(dt);
+      if (!m1()) return;
       airliner.update(dt);
       transport.update(dt);
       env.update(dt, G.rig.camera.position);
@@ -157,11 +171,12 @@ export async function buildWorld(progress) {
   });
   // online: the other operators and the host's hijackers move first, so the AI and the HUD see this step's positions
   addSystem({
-    step(dt) { Online.step(dt); },
-    frame(realDt) { Online.frame(realDt); }
+    step(dt) { if (G.online && G.online.step) G.online.step(dt); },
+    frame(realDt) { if (G.online && G.online.frame) G.online.frame(realDt); }
   });
   addSystem({
     step(dt) {
+      if (!m1()) return;
       G.phases.step(dt);
       const p = G.local;
       if (p) { p.step(dt); p.a.update(dt); }
@@ -181,6 +196,7 @@ export async function buildWorld(progress) {
       G.gore.update(dt);
     },
     frame(realDt) {
+      if (!m1()) return;
       // Director Mode poses everything itself; only the flashes and smoke it fires carry on here
       if (G.replay) { fx.frame(); return; }
       const p = G.local;
@@ -193,13 +209,19 @@ export async function buildWorld(progress) {
     }
   });
   addSystem({
-    step(dt) { G.world.cine.step(dt); },
-    frame(realDt) { if (!G.replay) G.world.cine.frame(realDt); }
+    step(dt) { if (m1()) G.world.cine.step(dt); },
+    frame(realDt) { if (m1() && !G.replay) G.world.cine.frame(realDt); }
+  });
+  // every other mission runs its world, its phases and its people in its own step and frame
+  addSystem({
+    step(dt) { const m = G.activeMission; if (m && m !== MISSIONS.nightjar && m.step) m.step(G, dt); },
+    frame(realDt) { const m = G.activeMission; if (m && m !== MISSIONS.nightjar && m.frame) m.frame(G, realDt); },
+    pausedStep(realDt) { const m = G.activeMission; if (m && m !== MISSIONS.nightjar && m.pausedStep) m.pausedStep(G, realDt); }
   });
   // the replay: the recorder samples the posed world before it is drawn; Director Mode and photo mode take over the view
   addSystem({
     pausedStep(realDt) { Replay.pausedStep(realDt); },
-    frame(realDt) { if (G.replay) Replay.frame(realDt); else Recorder.frame(); }
+    frame(realDt) { if (G.replay) Replay.frame(realDt); else if (m1()) Recorder.frame(); }
   });
   addSystem({
     frame(realDt) {
@@ -223,16 +245,36 @@ export async function buildWorld(progress) {
     G.bus.on('splash:done', () => soundBoard());
     G.rig.setMode('orbit');
   } else if (params.get('debug') === 'fly') {
-    G.rig.setMode('debug');
-    const p = (params.get('pos') || '0,20,60').split(',').map(Number);
-    G.rig.localPos.set(p[0], p[1], p[2]);
-    if (params.get('look')) { const l = params.get('look').split(',').map(Number); G.rig.yaw = l[0] * Math.PI / 180; G.rig.pitch = l[1] * Math.PI / 180; }
+    const flyCam = () => {
+      G.rig.setMode('debug', { space: null });
+      const p = (params.get('pos') || '0,20,60').split(',').map(Number);
+      G.rig.localPos.set(p[0], p[1], p[2]);
+      if (params.get('look')) { const l = params.get('look').split(',').map(Number); G.rig.yaw = l[0] * Math.PI / 180; G.rig.pitch = l[1] * Math.PI / 180; }
+    };
+    flyCam();
     if (params.get('ramp')) { transport.setRamp(+params.get('ramp')); transport.setDoor(+params.get('ramp')); }
+    // ?mission=highwire&debug=fly: the flight camera round another mission's world
+    const mid = params.get('mission');
+    if (mid && mid !== 'nightjar') G.bus.on('splash:done', async () => { await switchMission(mid); flyCam(); });
   } else {
     G.rig.setMode('orbit');
     G.rig.target.set(0, 0, 0);
     // After the splash: the title menu. For testing, ?solo goes straight into a solo mission and ?phase= jumps ahead.
-    G.bus.on('splash:done', () => {
+    G.bus.on('splash:done', async () => {
+      // ?mission=highwire: load another mission first (then ?solo or ?phase= start it, as for Mission 1)
+      const mid = params.get('mission');
+      if (mid && mid !== 'nightjar' && MISSIONS[mid]) {
+        await switchMission(mid);
+        if (params.has('solo') || params.has('phase')) {
+          G.phases.startSolo({ difficulty: params.get('difficulty') || undefined, seed: params.get('seed') ? +params.get('seed') : undefined });
+          const ph = params.get('phase');
+          if (ph && G.phases.devJump) G.phases.devJump(ph.toUpperCase());
+          return;
+        }
+        G.audio.musicMode('menu');
+        G.menus.open('title');
+        return;
+      }
       if (params.has('solo') || params.has('phase')) {
         G.phases.startSolo({ difficulty: params.get('difficulty') || undefined, seed: params.get('seed') ? +params.get('seed') : undefined });
         const ph = params.get('phase');

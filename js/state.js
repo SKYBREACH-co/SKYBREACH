@@ -2,6 +2,7 @@
 export const G = {
   time: 0, timeScale: 1, paused: false, realTime: 0,
   phase: 'MENU', phaseTime: 0,
+  missionId: 'nightjar', activeMission: null,   // the mission in play (js/missions/index.js)
   mode: 'solo',                 // 'solo' | 'host' | 'client'
   room: null, difficulty: 'operator', weather: 'clear', seed: 0, daily: false,
   rng: { layout: null, passengers: null, events: null, fx: null },

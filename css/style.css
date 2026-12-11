@@ -569,3 +569,22 @@ body.cb .h-tag i { background: rgba(255,140,26,0.22); }
 /* a menu over live play (pause, the lobby's locker and table): the HUD steps back */
 body.menu-open #hud { opacity: 0; transition: opacity 0.15s; }
 .mn-locker .mn-foot.mn-keys { flex-wrap: nowrap; white-space: nowrap; }
+
+/* Mission Select: two large cards with the hero pictures rendered at boot */
+.mn-missions .mn-panel { width: calc(1060px * var(--s)); max-width: 96vw; }
+.mn-missions { background: radial-gradient(ellipse at 50% 40%, rgba(11,15,20,0.55), rgba(11,15,20,0.92) 70%); }
+.mn-cards { display: flex; gap: calc(18px * var(--s)); align-items: stretch; margin-bottom: calc(10px * var(--s)); }
+.mn-card { flex: 1 1 0; min-width: 0; background: rgba(8,10,14,0.72); border: 1px solid rgba(255,255,255,0.08); padding: calc(12px * var(--s)); display: flex; flex-direction: column; }
+.mn-card.cur { border-color: rgba(255,181,71,0.45); }
+.mn-hero { position: relative; width: 100%; aspect-ratio: 640 / 300; background: #0B0F14 center / cover no-repeat; margin-bottom: calc(10px * var(--s)); box-shadow: inset 0 0 calc(30px * var(--s)) rgba(0,0,0,0.6); }
+.mn-hero-l { position: absolute; left: 8px; bottom: 6px; font-family: var(--mono); font-size: calc(10px * var(--s)); letter-spacing: 0.2em; color: rgba(230,236,242,0.7); text-transform: uppercase; }
+.mn-card-t { font-size: calc(26px * var(--s)); color: #F2F4F6; line-height: 1.05; }
+.mn-card-s { font-family: var(--mono); font-size: calc(11px * var(--s)); letter-spacing: 0.18em; color: var(--amber); margin-top: 4px; text-transform: uppercase; }
+.mn-card-b { font-size: calc(13px * var(--s)); color: #C8D0D8; line-height: 1.4; margin: calc(8px * var(--s)) 0; min-height: calc(54px * var(--s)); }
+.mn-card-stats { display: flex; flex-wrap: wrap; gap: calc(4px * var(--s)) calc(14px * var(--s)); font-family: var(--mono); font-size: calc(11px * var(--s)); letter-spacing: 0.12em; color: var(--dim); margin-bottom: calc(6px * var(--s)); }
+.mn-card-stats b { color: #F2F4F6; } .mn-card-stats b.rk { color: var(--amber); font-size: 1.3em; }
+.mn-medals { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: calc(8px * var(--s)); }
+.mn-medals i { font-style: normal; font-family: var(--mono); font-size: calc(10px * var(--s)); width: calc(26px * var(--s)); height: calc(26px * var(--s)); display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; border: 1px solid rgba(255,255,255,0.15); color: rgba(255,255,255,0.25); }
+.mn-medals i.won { border-color: var(--amber); color: var(--amber); background: rgba(255,181,71,0.1); }
+@media (max-aspect-ratio: 1/1) { .mn-cards { flex-direction: column; } }

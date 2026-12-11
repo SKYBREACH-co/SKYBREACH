@@ -1,0 +1,366 @@
+// Every Mission 2 (Operation Highwire) constant. Tower Frame (TF): origin at the centre of the roof slab's top
+// surface, +Y up, +X east, -Z north, metres. The street is at y = -268.8. Everything not listed here uses Mission 1's
+// CONFIG unchanged.
+const D2R = Math.PI / 180;
+
+export const HW = {
+  id: 'highwire',
+
+  // ---------------------------------------------------------------- the world
+  frame: {
+    STREET_Y: -268.8,
+    AIR_DENSITY: 1.20,
+    GRAVITY: 9.81
+  },
+
+  tower: {
+    HALF: 21,                     // footprint 42 x 42 m
+    CHAMFER: 4,
+    FLOORS: 64,
+    FLOOR_H: 4.2,
+    HEIGHT: 268.8,
+    FIN_EVERY: 1.5, FIN_W: 0.08, FIN_D: 0.25,
+    SPANDREL_H: 0.6,
+    PANE_W: 1.5, PANE_H: 4.2,
+    REAL_FLOORS: [59, 64],        // floors with real geometry
+    CROWN_FLOORS: [62, 64],
+    CROWN_COLOUR: '#19D3C5',
+    SIGN_TEXT: 'HALCYON', SIGN_H: 4, SIGN_FLOOR: 63,
+    LIT_WINDOWS: 0.35,
+    PARAPET_H: 1.1,
+    BMU_GAP: { x: -21, z: [-3, 3] },
+    MAST: { pos: [18, 0, -18], h: 14, blinkHz: 1 },
+    HVAC: { size: [4.0, 2.4, 2.5], at: [[-15, 0, -15], [15, 0, -15], [15, 0, 12], [-15, 0, 12]] },
+    BMU_BASE: [-17, 0, 17],
+    PENTHOUSE: { x: [-8, 8], z: [-8, 8], h: 5.5 },
+    PAD: { y: 6, across: 22, net: 1.5, netY: 5.5 },
+    PAD_STAIRS: { north: [[0, 0, -15], [0, 6, -11]], south: [[0, 0, 15], [0, 6, 11]] },
+    DOORS: { stairA: [-8, 0, -3], stairB: [8, 0, -3], machine: [0, 0, 8] },
+    ANCHORS_X: [-4.5, -1.5, 1.5, 4.5], ANCHOR_Y: 1.0, ANCHOR_Z: 20.7, BEND_Y: 1.1, BEND_Z: 21.0,
+    ROPE_POINTS: [[-2.2, 6, 0], [2.2, 6, 0]],
+    HOVER: [0, 15, 0]
+  },
+
+  // Floor surfaces and ceilings (TF y)
+  levels: {
+    pad: { floor: 6.0 },
+    roof: { floor: 0 },
+    f63: { floor: -4.2, ceil: -0.6, name: 'FLOOR 63 · PLANT' },
+    f62: { floor: -8.4, ceil: -4.8, name: 'FLOOR 62 · EXECUTIVE' },
+    f61: { floor: -12.6, ceil: -8.8, name: 'FLOOR 61 · MEZZANINE' },
+    f60: { floor: -16.8, ceil: -8.8, name: 'FLOOR 60 · SKY LOUNGE' },
+    f59: { floor: -21.0, ceil: -17.4, name: 'FLOOR 59 · VAULT' }
+  },
+
+  core: {
+    stairA: { x: [-8, -4], z: [-8, 2], door: [-8, -3] },
+    stairB: { x: [4, 8], z: [-8, 2], door: [8, -3] },
+    lifts: { x: [-4, 4], z: [-8, -5.5], each: 2, express: [-2, 0], doorZ: -5.5 },
+    lobby: { x: [-4, 4], z: [-5.5, -2] },
+    services: { x: [-8, 8], z: [2, 8] }
+  },
+
+  grid: { CELL: 0.25, COLS: 168, ROWS: 168, X0: -21, Z0: -21, GLASS: 5 },
+
+  city: {
+    TOWERS: 300, RADIUS: 1500, MIN_H: 40, MAX_H: 220,
+    NEIGHBOURS: [{ pos: [-184, -268.8, -184], h: 200, w: 34 }, { pos: [212, -268.8, 212], h: 240, w: 38 }],
+    NEON: ['LUMEN', 'KAIJU NOODLE', 'PORT CALDER BAY', 'NOVA HOTEL'],
+    POLICE_CARS: 8,
+    NEWS_HELIS: 2, NEWS_R: 400, NEWS_Y: 130,
+    HARBOUR_Z: 700
+  },
+
+  storm: {
+    RAIN_STREAKS: 3000, RAIN_BOX: 24, RAIN_SPEED: 14,
+    WIND_BASE: 11, WIND_GUST: 18, WIND_FROM_DEG: 270,       // from the west: blows towards +X
+    GUST_EVERY: [6, 12], GUST_WARN: 1, GUST_PEAK: 1.5,
+    LIGHTNING_EVERY: [4, 10], FLASH: 0.15, FLICKER_GAP: 0.1, FLICKER: 0.08, THUNDER_DELAY: [0.5, 2],
+    WET_ROUGHNESS: 0.5, WET_COLOUR: 0.8,
+    CD_A: 0.7,                  // standing operator drag area (m^2)
+    PARAPET_ZONE: 3, PUSH_MAX: 0.6, CROUCH_CUT: 0.6,
+    SEARCHLIGHT_EVERY: [40, 70], SEARCHLIGHT_FOR: 3, SEARCHLIGHT_DETECT: 1.6
+  },
+
+  // ---------------------------------------------------------------- helicopters
+  heli: {
+    WRAITH: { length: 15.0, width: 2.4, height: 2.9, cabin: [3.8, 2.2, 1.4], door: 1.75, doorTime: 0.8,
+      rotorR: 8.2, blades: 4, rps: 4.3, tailR: 1.7, tailCant: 20, tailMult: 5, boom: 1.1, mass: 7000 },
+    CORSAIR: { length: 13.0, rotorR: 6.8, blades: 5, rps: 5.5, tailR: 1.3, tailBlades: 3, hitR: 1.4 },
+    BLUR_RPS: 2, BLADE_OPACITY: 0.3, DISC_OPACITY: 0.25,
+    ORBIT: { r: 120, y: 40, v: 8.5, laps: 2, roll: 2, rollHz: 0.4, pitch: 1.5, pitchHz: 0.3, heave: 0.4, heaveHz: 0.25, gustKick: 3, gustKickT: 0.6 },
+    HAWK_ORBIT: { r: 150, y: 55 },
+    HAWK_HOVER: [0, -12, 100],          // 80 m south of the south face, level with the Sky Lounge
+    HOVER_NOISE: { amp: 0.6, f1: 0.15, f2: 0.37, yaw: 3 },
+    HOLD_ORBIT: { r: 150, y: 40 },
+    CORSAIR_HOVER: [0, 9, 0], CORSAIR_CLIMB: 3, CORSAIR_ACCEL_N: 1.5,
+    CRASH: { yawRamp: 0.8, yawRate: 360, impact: 2.5, rest: [10.5, 6, 0] },
+    HULL: 100, HIT_COST: 1, HEAVY_HIT_COST: 5, HIT_CHANCE: 0.25, HIT_RANGE: 200, HULL_BONUS_ABOVE: 75
+  },
+
+  wash: {
+    R: 8.2, SPREAD: 1.5, DEPTH: 15, FORCE: 120, WALK_SLOW: 0.3, SWAY: 2, ACCURACY: 0.7,
+    INDUCED: 11.6, RAIN_DOWN: 10, RAIN_OUT: 12
+  },
+
+  // ---------------------------------------------------------------- ropes
+  fastrope: {
+    SEGMENTS: 24, SEG_LEN: 0.5, THICK: 0.04, BOOM: 1.1, DAMPING: 0.02,
+    BRAKE_MAX: 14, HEAT_K: 0.004, HEAT_COOL: 15, HEAT_LIMIT: 100, HEAT_RED: 80,
+    GRADE: { clean: 4, hard: 6, heavy: 9 }, HARD_DMG: 10, HEAVY_DMG: 30, HEAVY_STAGGER: 1.5,
+    SPACING: 3, RECRUIT_BRAKE_TO: 3, RECRUIT_BRAKE_LAST: 3,
+    MASS: 100
+  },
+
+  rappel: {
+    LOWER: 1.5, CLIMB: 0.3, SIDE_MAX: 1.5, SIDE_SPEED: 1.0, PUSH: 4, LENGTH: 11.5,
+    TARGET_Y: -10.7,               // the Sky Lounge's upper (mezzanine) windows
+    BREACH_OUT: 1.8, BREACH_DOWN: 0.4, BREACH_FIRE_T: 0.5, BREACH_LAND_T: 1.6, BREACH_EXTRA: 1.5,
+    ROLL: 1.0, SLOWMO: 0.3, SLOWMO_EASE: 0.3,
+    ALERT_DELAY: 0.8, FLASH_RADIUS: 6, FLASH_TIME: 1.5,
+    SHAFT_LOWER: 2, SPIN_DAMP: 2, CHARGE_HOLD: 2.0, BREACHER_HOLD: 1.2
+  },
+
+  shaft: {
+    x: [-2, 0], z: [-8, -5.5], BEAM: [-1, -5.8, -6.75], SILL_Y: -21.0, SILL: 0.15, CAR_Y: -80,
+    CABLES: { x: [-1.6, -1.0], z: -7.6, r: 0.02, n: 4 },
+    COUNTERWEIGHT: { pos: [-0.3, -14, -7.7], size: [1.4, 3, 0.3] },
+    PRY: 2.0, PRY_OPEN: 0.9, DROP: 12.6
+  },
+
+  // ---------------------------------------------------------------- glass
+  glass: {
+    LAM: { w: 1.5, h: 4.2, hitsToOpen: 6, cluster: 0.3, shards: [8, 14] },
+    TEMP: { w: 1.2, h: 2.4, shards: [60, 120] },
+    SHARD: { size: [0.03, 0.15], bounce: 0.3, friction: 0.6, cap: 600, killY: -40 },
+    THROUGH_DAMAGE: 0.8, THROUGH_SPREAD: 0.5,
+    COLOUR: '#9FB7C9', OPACITY_IN: 0.25, OPACITY_OUT: 0.85, ROUGHNESS: 0.05,
+    RAGDOLL_BREAK: 3,
+    WIND_SPRAY: 3
+  },
+
+  // ---------------------------------------------------------------- the MR-12
+  sniper: {
+    V0: 850, K: 0.00045, STEP: 1 / 240, MAX_T: 2.5,
+    ZOOM: 6, FOV: 12, ZERO: 150,
+    BREATH_MULT: 0.2, BREATH_MAX: 4, RECOVER_MULT: 1.5, RECOVER_T: 2,
+    BREATH_DEG: 0.4, BREATH_HZ: 0.25, BREATH_Y: 0.2, BREATH_YHZ: 0.5, HELI_K: 0.6,
+    HEART_EVERY: 0.8, HEART_FAST: 0.55, HEART_FAST_T: 4, HEART_BUMP: 0.08, HEART_DEG: 0.15,
+    BOLT: 1.2, MAG: 5, RELOAD: 3.0, DAMAGE: 150, SPARE: 4,
+    TURN_MULT: 0.25,
+    SPOT_RANGE: 250, SPOT_TIME: 3, SPOT_FOV: 100, LIGHTNING_SPOT: 4, LIGHTNING_T: 0.3,
+    NEAR_SUSPICIOUS: 4, NEAR_ALARM: 2,
+    ECHOES: [0.3, 0.7]
+  },
+
+  // ---------------------------------------------------------------- weapons (added to CONFIG.weapons at load)
+  weapons: {
+    mr12: { name: 'MR-12', mag: 5, rpm: 50, auto: false, damage: 150, head: 3, reload: 3.0, reloadEmpty: 3.0,
+      hip: 4.0, ads: 0.05, crouch: 0.7, walk: 1.5, run: 5, bloom: 0, bloomMax: 0, bloomDecay: 6,
+      recoilPitch: 4, recoilYaw: 0.6, adsTime: 0.3, suppressed: false, spare: 4 },
+    ar9: { name: 'AR-9', mag: 30, rpm: 700, damage: 18, head: 2, reload: 2.4 },
+    k60: { name: 'K-60', mag: 100, rpm: 900, damage: 22, head: 2, reload: 5.0 },
+    rookPistol: { name: 'Custom pistol', mag: 8, rpm: 240, damage: 45, head: 2, reload: 1.8 }
+  },
+
+  // ---------------------------------------------------------------- hostiles
+  hostiles: {
+    merc: { hp: 100, plate: 0.6, weapon: 'ar9' },
+    heavy: { hp: 250, torso: 0.4, visorHits: 2, weapon: 'k60', speed: 0.7, burst: [3, 5], moraleBelow: 0.3, flinch: 0.3, scale: 1.12 },
+    sentry: { hp: 80, weapon: 'ar9' },
+    tech: { hp: 60 },
+    gunner: { hp: 100, weapon: 'k60' },
+    rook: { hp: 300, armour: 0.5, weapon: 'rookPistol', crawl: 0.35, height: 1.88 },
+    HELMET_RANGE: 10,
+    GRENADE: { cover: 4, range: 15, fuse: 1.5, radius: 6, damage: 120, scatter: 4, guestRun: 3 },
+    SUPPRESS: { near: 2, add: 25, decay: 40, at: 50, sway: 1.5 },
+    POWER: { lit: 25, dark: 10, cone: 30, detect: 0.6, nvgAccuracy: 0.6, lights: 6 },
+    ROPE_HIT: 0.5,
+    SURRENDER_TECH: 8,
+    PLANT_HEAR: 0.5
+  },
+
+  // Hostile slots: [x, y, z], behaviour, difficulties, optional route ([x, z] pairs)
+  slots: {
+    S1: { pos: [7, 6, 0], kind: 'sentry', loop: { c: [0, 0], r: 7 }, diff: ['recruit', 'operator', 'tierOne'] },
+    S2: { pos: [16, 0, -16], kind: 'sentry', face: Math.PI, diff: ['recruit', 'operator', 'tierOne'] },
+    S3: { pos: [-17, 0, 0], kind: 'sentry', route: [[-17, -6], [-17, 6]], diff: ['recruit', 'operator', 'tierOne'] },
+    S4: { pos: [14, 0, 15], kind: 'sentry', face: -Math.PI / 2, diff: ['operator', 'tierOne'] },
+    S5: { pos: [0, 3, 13], kind: 'sentry', face: 0, diff: ['tierOne'] },
+    P1: { pos: [0, -4.2, 8], kind: 'patrol', route: [[-16, 8], [16, 8], [16, 19.5], [-16, 19.5]], loop: true, diff: ['recruit', 'operator', 'tierOne'] },
+    P2: { pos: [14, -4.2, -13], kind: 'guard', face: 0, diff: ['recruit', 'operator', 'tierOne'] },
+    G1: { pos: [0, -16.2, 9.5], kind: 'guard', face: Math.PI, diff: ['recruit', 'operator', 'tierOne'] },
+    G2: { pos: [12, -12.6, 19], kind: 'patrol', route: [[6, 19], [16, 19]], diff: ['recruit', 'operator', 'tierOne'] },
+    G3: { pos: [-12, -12.6, 19], kind: 'patrol', route: [[-16, 19], [-6, 19]], diff: ['recruit', 'operator', 'tierOne'] },
+    G4: { pos: [-7, -16.8, 14], kind: 'guard', face: Math.PI / 2, hostage: 1, diff: ['recruit', 'operator', 'tierOne'] },
+    G5: { pos: [7, -16.8, 14], kind: 'guard', face: -Math.PI / 2, hostage: 2, diff: ['recruit', 'operator', 'tierOne'] },
+    G6: { pos: [-14, -16.2, -15], kind: 'guard', face: Math.PI, diff: ['recruit', 'operator', 'tierOne'] },
+    HV1: { pos: [15, -16.8, -2], kind: 'heavy', face: Math.PI, diff: ['operator', 'tierOne'] },
+    G8: { pos: [18.5, -12.6, 5], kind: 'patrol', route: [[18.5, -8], [18.5, 18]], diff: ['operator', 'tierOne'] },
+    G9: { pos: [-18.5, -12.6, 5], kind: 'patrol', route: [[-18.5, -8], [-18.5, 18]], diff: ['tierOne'] },
+    G10: { pos: [0, -16.8, -14], kind: 'kitchen', face: Math.PI, delay: 20, diff: ['tierOne'] },
+    E1: { pos: [0, -8.4, 11], kind: 'guard', face: 0, diff: ['recruit', 'operator', 'tierOne'] },
+    E2: { pos: [-14, -8.4, 4], kind: 'patrol', route: [[-18, -10], [-18, 8], [-11, 8], [-11, -10]], loop: true, diff: ['recruit', 'operator', 'tierOne'] },
+    E3: { pos: [-7, -8.4, -18], kind: 'guard', face: 0, diff: ['recruit', 'operator', 'tierOne'] },
+    E4: { pos: [12.5, -8.4, 14], kind: 'guard', face: Math.PI / 2, diff: ['recruit', 'operator', 'tierOne'] },
+    E5: { pos: [8.5, -8.4, -3], kind: 'guard', face: -Math.PI / 2, diff: ['operator', 'tierOne'] },
+    E6: { pos: [14, -8.4, 2], kind: 'patrol', route: [[11, -10], [18, -10], [18, 8], [11, 8]], loop: true, diff: ['tierOne'] },
+    V1: { pos: [0.8, -21.0, -10.8], kind: 'tech', face: 0, diff: ['recruit', 'operator', 'tierOne'] },
+    V2: { pos: [-4, -21.0, -11.5], kind: 'guard', face: Math.PI, diff: ['recruit', 'operator', 'tierOne'] },
+    V3: { pos: [4, -21.0, -11.5], kind: 'guard', face: Math.PI, diff: ['recruit', 'operator', 'tierOne'] },
+    V4: { pos: [-16, -21.0, 0], kind: 'patrol', route: [[-16, -16], [-16, 16], [-12, 16], [-12, -16]], loop: true, diff: ['recruit', 'operator', 'tierOne'] },
+    V5: { pos: [16, -21.0, 0], kind: 'patrol', route: [[16, -16], [16, 16], [12, 16], [12, -16]], loop: true, diff: ['recruit', 'operator', 'tierOne'] },
+    V6: { pos: [0, -21.0, 13], kind: 'guard', face: Math.PI, diff: ['recruit', 'operator', 'tierOne'] },
+    V7: { pos: [3, -21.0, -3], kind: 'guard', face: Math.PI / 2 + 0.6, diff: ['operator', 'tierOne'] },
+    HV2: { pos: [0, -21.0, -8], kind: 'heavy', face: Math.PI, diff: ['tierOne'] },
+    F1: { pos: [15, 0, -12], kind: 'guard', face: Math.PI, diff: ['recruit', 'operator', 'tierOne'] },
+    F2: { pos: [-10, 0, 8], kind: 'guard', face: -Math.PI / 2, diff: ['recruit', 'operator', 'tierOne'] },
+    F3: { pos: [0, 6, -8], kind: 'guard', face: 0, diff: ['recruit', 'operator', 'tierOne'] },
+    F4: { pos: [0, 6, 10], kind: 'guard', face: -Math.PI / 2, diff: ['recruit', 'operator', 'tierOne'] }
+  },
+
+  // ---------------------------------------------------------------- level features
+  plant: {
+    CHILLERS: [[-14, -6, 10, 18], [6, 14, 10, 18]], PUMPS_Z: -12, VENTS: [[-12, -4.2, -6], [12, -4.2, -6]],
+    SWITCHGEAR: { x: [10, 18], z: -16 }, BREAKER: [14, -4.2, -15.5], CUT_HOLD: 3.0
+  },
+  lounge: {
+    KITCHEN: { x: [-8, 8], z: [-20.5, -8.5], ceil: -12.8, doors: [[-6, -8.5], [6, -8.5]] },
+    BARS: { x: [8.5, 20.5], z: [-20.5, -10], y: -16.2 },
+    STAGE: { x: [-5, 5], z: [8, 11], y: -16.2 },
+    HOSTAGES: { centre: [0, -16.8, 14], rows: 8, cols: 12, dx: 0.9, dz: 0.7 },
+    TABLES: 18, TABLE_D: 1.8,
+    SOUTH_BALCONY: { y: -12.6, z: [17, 20.5] },
+    WINGS: { y: -12.6, x: [16.5, 20.5], z: [-10, 20.5] },
+    BALUSTRADE: 1.1,
+    MEZZ_STAIRS: { x: 15.5, top: 12, bottom: 4 },
+    BRIDGE: { x: [-16.5, -8], z: [-4, -2.5] },
+    CHANDELIERS: [[0, -10.5, 14], [-10, -10.5, 14], [10, -10.5, 14], [-10, -10.5, 0], [10, -10.5, 0]],
+    BREACH_X: [-4.5, -1.5, 1.5, 4.5], BREACH_Y: -10.7, LAND_Y: -12.6, LAND_Z: 19,
+    GUEST_WALK: 8, GUEST_SPEED: 1.1
+  },
+  exec: {
+    MEETING: { z: [-20.5, -15.5], x: [-15, -7, 7, 15], w: 6 },
+    RECEPTION: { x: [-3, 3], z: 10 },
+    OFFICE: { x: [12, 20.5], z: [12, 20.5], door: [12, -8.4, 14], desk: [17, -8.4, 17], cctvX: 12.2 },
+    CARD_HOLD: 1.0,
+    WIRES: { T1: { a: [-7.6, -10.3, -5.2], b: [-4.4, -10.3, -5.2], flight: [61, 62] }, T2: { a: [-8.1, -8.1, -4.6], b: [-8.1, -8.1, -1.4] } },
+    WIRE_HOLD: 2.0, WIRE_GLINT: 3, WIRE_BLAST: 5, WIRE_DAMAGE: 150
+  },
+  vault: {
+    RACK_X: [-18, -14, -10, 10, 14, 18], RACK_Z: [[-16, -4], [4, 16]],
+    ROOM: { x: [-6, 6], z: [-20.5, -10] }, DOOR: { pos: [0, -19.4, -10], d: 3.2 }, CORE: [0, -20.0, -16],
+    OFFICE: { x: [-6, 6], z: [10, 16] }, BREACH: [-1, -21.0, -5],
+    DRILL: 360, DRILL_ALARM: 180, JAM_ADD: 60, JAM_HOLD: 4, JAM_RANGE: 20, STOP_HOLD: 3.0, KEEPER_LEFT: 120,
+    SYNC_EVERY: 5
+  },
+  finale: {
+    ARRIVAL: [8, 0, -3], ROOK_PATH: [[8, 0, -3], [6, 0, 10], [0, 0, 15], [0, 6, 11], [0, 6, 3]],
+    HOVER_T: 45, FAIL_ALT: 60, ROTOR_HP: 300,
+    ROTOR_DMG: { mr12: 150, mk7: 34, p9: 28 },
+    MARSH_LAND: [4, 6, 2], ROOK_CRAWL: [8.5, 6, 1],
+    ARREST_HOLD: 1.5, ARREST_DIST: 1.5,
+    FIRE_R: 4, FIRE_DPS: 20,
+    DEBRIS: { n: 3, len: 2, speed: 40 },
+    CRASH_SLOWMO: 0.3, CRASH_SLOWMO_T: 3.0
+  },
+
+  checkpoints: {
+    roof: { id: 'roof', name: 'ROOF', pos: [0, 6, 4], yaw: Math.PI },
+    balcony: { id: 'balcony', name: 'SKY LOUNGE', pos: [0, -12.6, 19], yaw: 0 },
+    vault: { id: 'vault', name: 'FLOOR 59', pos: [-1, -21.0, -4], yaw: Math.PI },
+    stairB: { id: 'stairB', name: 'STAIR B', pos: [9.5, 0, -3], yaw: -Math.PI / 2 }
+  },
+
+  // ---------------------------------------------------------------- Hawk and the Overwatch role
+  hawk: { DELAY: 2.0, COOLDOWN: 25, CIVILIAN_CLEAR: 1 },
+
+  // ---------------------------------------------------------------- timing
+  events: {
+    ROOK_PA_GAP: 30,
+    GUEST_GROUP: 8, GUEST_GROUP_GAP: 6
+  },
+
+  // ---------------------------------------------------------------- difficulty: hostile counts per area
+  counts: {
+    recruit: { sentries: 3, plant: 2, lounge: 6, exec: 4, vault: 6, finale: 4 },
+    operator: { sentries: 4, plant: 2, lounge: 8, exec: 5, vault: 7, finale: 4 },
+    tierOne: { sentries: 5, plant: 2, lounge: 10, exec: 6, vault: 8, finale: 4 }
+  },
+
+  // ---------------------------------------------------------------- scoring
+  scoring: {
+    sentry: 200, sentryHead: 50, cleanRope: 150, windowBreach: 500, hostage: 20, power: 300, wire: 200, card: 200,
+    drillStopped: 1500, coreSecured: 500, coreRecovered: 250, rookArrest: 2000, rookKill: 500, marsh: 1000, hull: 300,
+    neutralised: 200, zipTie: 500, civilian: -500, headshot: 50, knife: 100,
+    TIME_FULL: 1200, TIME_SPAN: 1200, TIME_MAX: 3000,
+    RATINGS: [['S', 14000], ['A', 11000], ['B', 8000], ['C', 5000], ['D', 0]]
+  },
+
+  // ---------------------------------------------------------------- roles
+  roles: {
+    breacher: { chargeHold: 1.2, spareCharges: 2 },
+    tech: { jam: true },
+    overwatch: { name: 'Overwatch', icon: '⌖', primary: 'mr12', sidearm: 'p9', flashbangs: 0, medkits: 1,
+      desc: 'MR-12 marksman rifle from Wraith 2. Online only, one per squad. Joins the squad at the executive floor.' }
+  },
+
+  // ---------------------------------------------------------------- phases and online
+  PHASES: ['COLD_OPEN', 'LOBBY', 'BRIEFING', 'OVERWATCH', 'FASTROPE', 'ROOF', 'PLANT', 'RAPPEL', 'SKYLOUNGE', 'EXEC',
+    'SHAFT', 'VAULT', 'ROOK_REVEAL', 'FINALE', 'CRASH', 'EXTRACTION', 'DEBRIEF'],
+  NET_PHASE: { FASTROPE: 'INSERTION', ROOF: 'INSERTION', PLANT: 'INSERTION', RAPPEL: 'INSERTION' },
+  SUB: { seated: 9, sniping: 10, fastrope: 11, rappel: 12, shaft: 13 },
+
+  DEG: D2R
+};
+
+/** The ten objectives in HUD order (the PLANT one is optional). */
+export const OBJECTIVES = [
+  { id: 'sentries', text: 'Neutralise the rooftop sentries from the helicopter' },
+  { id: 'fastrope', text: 'Fast-rope onto the helipad' },
+  { id: 'roof', text: 'Secure the roof' },
+  { id: 'rappel', text: 'Rappel to floor 61 and breach the Sky Lounge windows' },
+  { id: 'hostages', text: 'Rescue the gala hostages' },
+  { id: 'power', text: 'Optional: cut the tower\'s power in the floor 63 plant room', optional: true },
+  { id: 'card', text: 'Take Rook\'s access card from his office on floor 62' },
+  { id: 'shaft', text: 'Descend the express lift shaft to floor 59' },
+  { id: 'vault', text: 'Stop the vault breach and secure the data core' },
+  { id: 'rook', text: 'Stop Rook\'s escape on the roof' }
+];
+
+/** Mission 2's medals. */
+export const HW_MEDALS = {
+  eagleEye: { name: 'Eagle Eye', desc: 'Every sentry killed with a headshot' },
+  featherRope: { name: 'Feather Rope', desc: 'Every fast-rope graded Clean' },
+  glassAct: { name: 'Glass Act', desc: 'Window breach with no civilian hit in the Sky Lounge' },
+  lightsOut: { name: 'Lights Out', desc: 'Power cut before the window breach' },
+  ghostFloor: { name: 'Ghost Floor', desc: 'Executive floor cleared without an Alarm' },
+  vaultKeeper: { name: 'Vault Keeper', desc: 'Drill stopped with more than 2:00 left' },
+  cuffed: { name: 'Cuffed', desc: 'Rook arrested' },
+  tailGunner: { name: 'Tail Gunner', desc: 'The tail rotor destroyed by a squad member, not Hawk' }
+};
+
+/** Materials (additions to Mission 1's table). */
+export const HW_MATERIALS = {
+  wraith: { colour: '#2F3438', roughness: 0.75, metalness: 0.15 },
+  corsair: { colour: '#0B0C0E', roughness: 0.25, metalness: 0.1, clearcoat: 0.8, pinstripe: '#C9A44A' },
+  glass: { colour: '#9FB7C9', roughness: 0.05, metalness: 0 },
+  mullion: { colour: '#9AA1A8', roughness: 0.35, metalness: 0.9 },
+  spandrel: { colour: '#23272B', roughness: 0.6, metalness: 0.3 },
+  crown: '#19D3C5', sign: '#FFFFFF',
+  pad: { colour: '#2A2D31', roughness: 0.9, metalness: 0.2, yellow: '#F2C230', edge: '#3BFF7A' },
+  membrane: { colour: '#3A3D40', roughness: 0.8, metalness: 0 },
+  marble: { colour: '#E9E6E0', roughness: 0.2, metalness: 0 },
+  gold: { colour: '#C9A44A', roughness: 0.3, metalness: 1.0 },
+  crystal: { colour: '#FFFFFF', roughness: 0.02, bulb: '#FFD9A0' },
+  cloth: { colour: '#F4F1EA', roughness: 0.9 },
+  jacket: { colour: '#121318', roughness: 0.7 }, shirt: { colour: '#F2F2F2', roughness: 0.8 },
+  pipe: { colour: '#4F6B4F', roughness: 0.6, metalness: 0.3 }, machine: { colour: '#7D8288', roughness: 0.5, metalness: 0.6 },
+  rack: { colour: '#121417', roughness: 0.5, metalness: 0.4, red: '#FF2A2A', green: '#2AFF6A' },
+  vaultDoor: { colour: '#8F969E', roughness: 0.35, metalness: 1.0 },
+  core: { colour: '#7FE9FF', roughness: 0.05, emissive: '#3FD8FF', emissiveIntensity: 1.5 },
+  merc: { colour: '#2B2D30', roughness: 0.85 }, armband: '#E2621B',
+  coat: { colour: '#3A3C40', roughness: 0.75, wet: 0.4 },
+  gowns: ['#0F5E4A', '#6B1E2E', '#B8913E', '#1C2240', '#A9ADB3', '#111114'],
+  jackets: ['#121318', '#141A2E']
+};

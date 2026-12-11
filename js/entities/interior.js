@@ -66,9 +66,9 @@ export const interactables = [];
 export function addInteractable(def) { interactables.push(def); return def; }
 
 /** The nearest interaction offered where the player stands, or null. at() gives a label, or [label, distance]. */
-function pickInteraction(p) {
+export function pickInteraction(p, list = interactables) {
   let best = null, bestD = Infinity;
-  for (const it of interactables) {
+  for (const it of list) {
     if (p.deck === 'crew' && !it.crew) continue;
     const r = it.at(p);
     if (!r) continue;
@@ -78,14 +78,14 @@ function pickInteraction(p) {
   return best;
 }
 /** A hold in progress lapses when its interaction is no longer the one offered. */
-function releaseHold(p, pick) {
+export function releaseHold(p, pick, list = interactables) {
   if (!p.holdFor || (pick && pick.it.id === p.holdFor)) return;
-  const it = interactables.find((x) => x.id === p.holdFor);
+  const it = list.find((x) => x.id === p.holdFor);
   p.holdFor = null; p.holdK = 0;
   if (it && it.onRelease) it.onRelease(p);
 }
 /** Run one interaction; true when it consumed the context key this step. */
-function stepInteraction(p, pick, dt) {
+export function stepInteraction(p, pick, dt) {
   const inp = G.input, it = pick.it;
   if (!it.hold) {
     p.prompt('action', pick.label);

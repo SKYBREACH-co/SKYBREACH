@@ -1,0 +1,220 @@
+// Mission 2, Operation Highwire, behind the mission interface (see ../index.js). Its world (Port Calder in the storm,
+// Halcyon Tower's real top floors and roof) is built when the mission is chosen and freed entirely on dispose. While it
+// is active, its TowerSpace stands in for Mission 1's airliner and cabin (G.world.airliner and G.world.cabin), so the
+// shared combat, AI, effects and gore run in the Tower Frame unchanged, and its own phase machine, scoring, effects,
+// gore and people occupy the same slots of G that Mission 1's do.
+import * as THREE from 'three';
+import { G } from '../../state.js';
+import { HW, OBJECTIVES, HW_MEDALS } from './config.js';
+import { TowerSpace } from './space.js';
+import { Storm } from './systems/storm.js';
+import { buildCity } from './models/city.js';
+import { buildTowerExterior, buildRoof, buildStructure, FLOORS } from './models/tower.js';
+import { BAG, resetKit } from './models/kit.js';
+import { Effects } from '../../effects.js';
+import { Gore } from '../../gore.js';
+import { HighwirePhases } from './phases.js';
+import { yieldFrame } from '../../utils.js';
+import { installSounds, uninstallSounds } from './sound.js';
+
+const OCCUPANTS = ['phases', 'director', 'scoring', 'online', 'fx', 'gore', 'hijackers', 'passengers', 'crew', 'events', 'mission', 'drones'];
+const FLOOR_IDS = FLOORS.map((f) => f[0]);
+
+/**
+ * Build Port Calder, the storm and Halcyon Tower under `root`. Used for the mission itself and, once at boot, for its
+ * Mission Select picture (opts.hero skips everything the picture can't see).
+ */
+async function buildTowerWorld(root, quality, renderer, progress = () => {}, opts = {}) {
+  const space = new TowerSpace(root);
+  progress(0.1, 'Gathering the storm…');
+  const storm = new Storm(root, quality);
+  await yieldFrame();
+  progress(0.25, 'Lighting Port Calder…');
+  const city = buildCity(quality);
+  root.add(city.group);
+  await yieldFrame();
+  progress(0.45, 'Raising Halcyon Tower…');
+  const exterior = buildTowerExterior(space);
+  root.add(exterior.group);
+  const roof = buildRoof(space, root);
+  await yieldFrame();
+  progress(0.6, 'Fitting out the top floors…');
+  const floors = opts.hero ? {} : buildStructure(space, root);
+  space.finish();
+  return { space, storm, city, exterior, roof, floors };
+}
+
+const highwire = {
+  id: 'highwire',
+  title: 'Operation Highwire',
+  subtitle: 'Halcyon Tower · 268 m above Port Calder in a storm',
+  blurb: 'Snipe the roof from a circling helicopter, fast-rope onto the helipad, rappel down the glass and crash a gala held hostage, then stop Rook before his helicopter leaves the roof.',
+  frame: 'TF',
+  config: HW,
+  clips: {},
+  voiceLines: [],
+  loadingLabel: 'Raising Halcyon Tower…',
+  heroLabel: 'The tower in the storm',
+  ready: false,
+  objectives: OBJECTIVES,
+  w: null,                  // this mission's world while it is built
+
+  /** Build the world and this mission's occupants of G; report progress 0..1. */
+  async build(G, onProgress = () => {}) {
+    installSounds();
+    const sc = G.world.scene;
+    const root = new THREE.Group(); root.name = 'highwire';
+    sc.add(root);
+    const w = await buildTowerWorld(root, G.quality, G.render.r, onProgress);
+    w.root = root;
+    this.w = w;
+    w.storm.apply(sc, G.render.r);
+    G.world.tower = w;
+    G.world.airliner = w.space;
+    G.world.cabin = w.space;
+    G.world.cockpit = null;
+    onProgress(0.8, 'Briefing the team…');
+    // the mission's own occupants of G
+    for (const k of OCCUPANTS) G[k] = null;
+    G.hijackers = []; G.passengers = null; G.crew = []; G.drones = null; G.director = null; G.scoring = null; G.online = null;
+    G.fx = new Effects(w.space, w.space);
+    G.gore = new Gore(w.space, w.space, G.fx);
+    G.phases = new HighwirePhases(this);
+    await yieldFrame();
+    onProgress(0.9, 'Warming up shaders…');
+    G.render.r.compile(sc, G.render.camera);
+    this.titleCamera(G);
+    if (G.local) { G.local.setSpace(root); G.local.setState('menu'); }
+    onProgress(1, 'Ready');
+  },
+
+  /** The title camera: a slow circle round the tower's crown in the rain. */
+  titleCamera(G) {
+    G.rig.setMode('orbit', { space: null });
+    G.rig.target.set(0, -6, 0);
+    G.rig.orbitR = 95; G.rig.orbitH = 22;
+  },
+
+  /** Free everything this mission made: geometry, materials, textures, render targets, sounds and its occupants of G. */
+  dispose(G) {
+    if (G.phases && G.phases.quitToTitle && G.phase !== 'MENU') G.phases.quitToTitle();
+    if (G.phases && G.phases.dispose) G.phases.dispose();
+    if (G.fx) G.fx.clear();
+    if (G.gore) G.gore.clear();
+    for (const h of G.hijackers || []) h.dispose();
+    const w = this.w;
+    if (w) {
+      BAG.sweep(w.root);
+      w.root.removeFromParent();
+      w.space.dispose();
+      this.w = null;
+    }
+    // effects and gore made their own pooled meshes under the tower root: swept above with it
+    BAG.dispose();
+    resetKit();
+    const sc = G.world.scene;
+    sc.fog = null; sc.environment = null;
+    G.world.tower = null;
+    if (G.audio) { G.audio.stopVoices(); G.audio.stopAllLoops(); }
+    uninstallSounds();
+    for (const k of OCCUPANTS) G[k] = null;
+  },
+
+  phases: Object.fromEntries(HW.PHASES.map((name) => [name, {
+    enter(G) { G.phases.go(name); },
+    update(G, dt) { if (G.phase === name) G.phases.step(dt); },
+    exit() {}
+  }])),
+
+  spawn(G, difficulty, rng) { if (G.phases && G.phases.spawnAll) G.phases.spawnAll(difficulty, rng); },
+
+  hud: { objectives: OBJECTIVES.map((o) => o.text), widgets: [] },
+
+  scoring: { table: HW.scoring, medals: HW_MEDALS, thresholds: HW.scoring.RATINGS },
+
+  net: {
+    encodeNpc(h) { return [h.id, h.pos.x.toFixed(2), h.pos.y.toFixed(2), h.pos.z.toFixed(2), Math.round(h.yaw * 180 / Math.PI), h.state, Math.round(h.hp)].join('|'); },
+    decodeNpc(rec) { const f = rec.split('|'); return { id: f[0], x: +f[1], y: +f[2], z: +f[3], yaw: +f[4] * Math.PI / 180, state: f[5], hp: +f[6] }; },
+    onEvent(e) { if (G.phases && G.phases.onNetEvent) G.phases.onNetEvent(e); }
+  },
+
+  // ---------------------------------------------------------------- per step and frame (world.js calls these while active)
+  step(G, dt) {
+    const w = this.w;
+    if (!w) return;
+    w.storm.step(dt);
+    if (G.phases) G.phases.step(dt);
+    if (G.local) { G.local.step(dt); G.local.a.update(dt); }
+    if (G.fx) G.fx.update(dt);
+    if (G.gore) G.gore.update(dt);
+  },
+  frame(G, realDt) {
+    const w = this.w;
+    if (!w) return;
+    const cam = G.rig.camera;
+    w.city.update(realDt, w.storm.t);
+    this.updateFloors(cam.position);
+    w.storm.frame(realDt, cam);
+    if (G.phases && G.phases.frame) G.phases.frame(realDt);
+    if (G.local) G.local.frame(realDt);
+    if (G.fx) G.fx.frame();
+  },
+  pausedStep() {},
+
+  /**
+   * Only the floor the camera is on and the ones directly above and below it are drawn (the Sky Lounge's two levels
+   * count as one). Outside the tower, floors within 6 m of the camera's height are drawn (the facade rappel).
+   */
+  updateFloors(p) {
+    const w = this.w, sp = w.space;
+    const inside = Math.abs(p.x) < 21 && Math.abs(p.z) < 21 && Math.abs(p.x) + Math.abs(p.z) < 38;
+    let idx = -1;
+    if (inside) {
+      if (p.y > -0.3) idx = -1;
+      else for (let i = 0; i < FLOOR_IDS.length; i++) if (p.y >= sp.level(FLOOR_IDS[i]).y - 0.3) { idx = i; break; }
+    }
+    const lounge = (i) => FLOOR_IDS[i] === 'f60' || FLOOR_IDS[i] === 'f61';
+    for (let i = 0; i < FLOOR_IDS.length; i++) {
+      const g = w.floors[FLOOR_IDS[i]];
+      if (!g) continue;
+      const fy = sp.level(FLOOR_IDS[i]).y;
+      let on;
+      if (inside && p.y > -0.3) on = i === 0;                       // the roof and penthouse: floor 63 below
+      else if (inside) on = Math.abs(i - idx) <= 1 || (lounge(i) && (lounge(idx) || Math.abs(i - idx) <= 2 && (lounge(idx + 1) || lounge(idx - 1))));
+      else on = p.y > fy - 6 && p.y < fy + HW.tower.FLOOR_H + 6;
+      g.visible = on;
+    }
+    const level = inside ? sp.levelAt(p.x, p.y, p.z) : null;
+    sp.localLevel = level;
+    const target = inside && p.y < -0.3 ? 1 : 0;
+    w.storm.indoor += (target - w.storm.indoor) * Math.min(1, 0.15);
+  },
+
+  /** The Mission Select picture: the crown of Halcyon Tower in the rain, lightning over the city. */
+  async hero(G, size) {
+    const scene = new THREE.Scene();
+    const root = new THREE.Group(); scene.add(root);
+    const w = await buildTowerWorld(root, 'medium', G.render.r, () => {}, { hero: true });
+    w.storm.apply(scene, G.render.r);
+    w.storm.flash = 0.22; w.storm.bolt.k = 1; w.storm.shapeBolt();
+    const cam = new THREE.PerspectiveCamera(38, size.w / size.h, 0.5, 26000);
+    cam.position.set(-62, 26, 88);
+    cam.lookAt(0, -10, 0);
+    cam.updateMatrixWorld(true);
+    w.storm.t = 12;
+    w.storm.frame(0, cam);
+    w.city.update(0, 12);
+    return {
+      scene, camera: cam,
+      dispose() {
+        BAG.sweep(root);
+        BAG.dispose();
+        resetKit();
+        w.space.dispose();
+        scene.environment = null;
+      }
+    };
+  }
+};
+
+export default highwire;

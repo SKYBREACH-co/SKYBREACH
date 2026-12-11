@@ -140,19 +140,29 @@ export class Pool {
   releaseAll() { this.free.length = 0; for (const o of this.items) { o._alive = false; this.free.push(o); } }
 }
 
+/**
+ * The event bus. A listener can belong to a mission: one registered while `scope` holds a mission id (see
+ * withScope) only hears events while that mission is the active one (`active()`), so one mission's director,
+ * scoring and online layer never react to another mission's play. Listeners registered with no scope always hear.
+ */
 export class EventBus {
-  constructor() { this.map = new Map(); }
+  constructor() { this.map = new Map(); this.scope = null; this.active = () => null; }
   on(name, fn) {
     if (!this.map.has(name)) this.map.set(name, new Set());
+    if (this.scope) fn.__scope = this.scope;
     this.map.get(name).add(fn);
     return () => this.off(name, fn);
   }
   once(name, fn) { const off = this.on(name, (d) => { off(); fn(d); }); return off; }
   off(name, fn) { const s = this.map.get(name); if (s) s.delete(fn); }
+  /** Run fn with every listener it registers scoped to mission id. */
+  withScope(id, fn) { const prev = this.scope; this.scope = id; try { return fn(); } finally { this.scope = prev; } }
   emit(name, data) {
     const s = this.map.get(name);
     if (!s) return;
+    const act = this.active();
     for (const fn of Array.from(s)) {
+      if (fn.__scope && act && fn.__scope !== act) continue;
       try { fn(data); } catch (e) { console.error('[bus:' + name + ']', e); }
     }
   }

@@ -388,6 +388,7 @@ function shellT(cab, ro, rd, maxT) {
  * Returns out = { t, point, normal, surface } or null. Surfaces: carpet, ceiling, hull, window, plastic, steel, fabric, door.
  */
 export function raycastCabin(cab, ro, rd, maxT, out = {}) {
+  if (cab.raycast) return cab.raycast(ro, rd, maxT, out);
   const crew = ro.y > CB.CREW_REST_FLOOR - 0.05 && ro.z > 12.2 && ro.z < 17.1 && Math.abs(ro.x) < 1.7;
   const grid = crew ? cab.crewGrid : cab.grid;
   const floorY = crew ? CB.CREW_REST_FLOOR : CB.FLOOR_Y;
@@ -500,6 +501,7 @@ function rayCapsuleT(ro, rd, a, b, r) {
 /** Clear straight line between two cabin points (Airliner Frame)? Walls, monuments and closed doors block; seats only below their tops. */
 const _los = { normal: new THREE.Vector3(), point: new THREE.Vector3(), curtains: [] }, _ld = new THREE.Vector3();
 export function cabinLOS(cab, a, b, curtainsBlock = true) {
+  if (cab.los) return cab.los(a, b, curtainsBlock);
   _ld.subVectors(b, a);
   const L = _ld.length();
   if (L < 1e-4) return true;

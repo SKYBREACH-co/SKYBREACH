@@ -6,6 +6,7 @@ import { G } from '../state.js';
 import { CONFIG } from '../config.js';
 import { cabinLOS, gridLOS } from '../physics/collision.js';
 import { clamp, DEG } from '../utils.js';
+import { FP_STATES } from '../entities/player.js';
 
 const AI = CONFIG.ai, HEAR = AI.HEAR;
 const COS_HALF = Math.cos(AI.FOV_DEG / 2 * DEG);
@@ -46,7 +47,7 @@ export function refreshOps(dt) {
 
 function fill(o, p) {
   if (p.local) {
-    if (p.state !== 'interior' || !p.cc || p.deck !== 'main') return false;
+    if (!FP_STATES.has(p.state) || !p.cc || p.deck !== 'main') return false;
     const cc = p.cc, cb = G.combat;
     const down = !!(cb && cb.downed);
     o.pos.copy(cc.pos);
@@ -84,7 +85,7 @@ export function budgetLeft() { return budget.left; }
 export function budgetUsed() { return budget.used; }
 
 /** Is the cabin in Alarm lighting (full white)? Silent and dark lighting shorten sight. */
-export function litCabin() { const m = G.world.cabin.mode; return m === 'alarm' || m === 'dive'; }
+export function litCabin() { const m = G.world.cabin.mode; return m === 'alarm' || m === 'dive' || m === 'lit'; }
 
 const _f = new THREE.Vector3(), _to = new THREE.Vector3();
 /**
@@ -110,7 +111,8 @@ export function canSee(eye, yaw, o, cache, wide = false) {
   if (!v) { const v2 = los(eye, o.chest); if (v2 !== null) v = v2; }
   out.v = v; out.visible = v;
   // crouched behind seat backs or a cart: partly hidden
-  out.low = v && o.crouch && !gridLOS(G.world.cabin.grid, eye.x, eye.z, o.pos.x, o.pos.z, true);
+  const cab = G.world.cabin, g = cab.gridAt ? cab.gridAt(o.pos.y) : cab.grid;
+  out.low = v && o.crouch && !gridLOS(g, eye.x, eye.z, o.pos.x, o.pos.z, true);
   return out;
 }
 

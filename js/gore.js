@@ -232,7 +232,8 @@ export class Gore {
     // a big mist burst and a large spatter behind
     this.mist(cAF, h.dir, 60, 3, 10);
     for (let i = 0; i < 20; i++) { coneDir(_n.set(0, 1, 0), 60, _d).multiplyScalar(rnd(1.5, 4)); fx.blood.emit(cAF.x, cAF.y, cAF.z, _d.x, _d.y, _d.z, rnd(0.5, 1), rnd(0.02, 0.04), 0.012, RED0, RED1, 1, 9.81, 0.3, 1); }
-    if (!this.spatter(cAF, h.dir, 3.5, 3, rnd(0.7, 1.0))) this.splats.add(_a.set(cAF.x, CB.FLOOR_Y, cAF.z).addScaledVector(h.dir, 1.2).setY(CB.FLOOR_Y), _n.set(0, 1, 0), 0.9, 3, _c.set('#6A0808'));
+    const fy = this.floorAt(cAF);
+    if (!this.spatter(cAF, h.dir, 3.5, 3, rnd(0.7, 1.0))) this.splats.add(_a.set(cAF.x, fy, cAF.z).addScaledVector(h.dir, 1.2).setY(fy), _n.set(0, 1, 0), 0.9, 3, _c.set('#6A0808'));
     this.spatter(cAF, coneDir(h.dir, 20, _d), 3.5, 4, rnd(0.5, 0.8));
     fx.sfx('gibSplat', cAF, { gain: 1 }); fx.sfx('bone', cAF, { gain: 0.8, rate: 0.8 });
     if (v.onHeadDestroyed) v.onHeadDestroyed();
@@ -324,26 +325,27 @@ export class Gore {
     g.v.y -= 9.81 * dt;
     const ox = p.x, oz = p.z;
     p.addScaledVector(g.v, dt);
-    const floor = CB.FLOOR_Y + g.r * 0.7;
+    const fy = this.floorAt(p), cy = this.cab.ceilAt ? this.cab.ceilAt(p.x, p.y, p.z) : CB.CEIL_Y;
+    const floor = fy + g.r * 0.7;
     let hit = false;
     if (p.y < floor) {
       p.y = floor;
       if (g.v.y < -0.8) {
         if (g.clean) { if (g.v.y < -1.5) this.fx.sfx('metal', p, { gain: 0.4, rate: 0.7 }); }
-        else { if (g.v.y < -2) this.fx.sfx('gibSplat', p, { gain: 0.35, rate: 1.3 }); if (this.setting !== 'off') this.splats.add(_a.set(p.x, CB.FLOOR_Y, p.z), _n.set(0, 1, 0), rnd(0.12, 0.25), 0, _c.set('#5A0606'), 0.9); }
+        else { if (g.v.y < -2) this.fx.sfx('gibSplat', p, { gain: 0.35, rate: 1.3 }); if (this.setting !== 'off') this.splats.add(_a.set(p.x, fy, p.z), _n.set(0, 1, 0), rnd(0.12, 0.25), 0, _c.set('#5A0606'), 0.9); }
       }
       g.v.y = -g.v.y * 0.25; g.v.x *= 0.55; g.v.z *= 0.55; g.w.multiplyScalar(0.5);
       hit = true;
     }
-    if (p.y > CB.CEIL_Y - g.r) { p.y = CB.CEIL_Y - g.r; g.v.y = -Math.abs(g.v.y) * 0.3; }
+    if (p.y > cy - g.r) { p.y = cy - g.r; g.v.y = -Math.abs(g.v.y) * 0.3; }
     // the hull trim
     const s = this.cab.section(p.z), dy = p.y - s.cy, rr = Math.hypot(p.x, dy), lim = s.r - g.r;
     if (rr > lim) { const k = lim / rr; p.x *= k; const nx = -p.x / lim, ny = -dy / lim; const vn = g.v.x * nx + g.v.y * ny; if (vn < 0) { g.v.x -= 1.5 * vn * nx; g.v.y -= 1.5 * vn * ny; } p.y = s.cy + dy * k; hit = true; }
     // solid grid cells below their tops
-    const grid = this.cab.grid, cc = grid.col(p.x), cr = grid.row(p.z);
+    const grid = this.cab.gridAt ? this.cab.gridAt(p.y) : this.cab.grid, cc = grid.col(p.x), cr = grid.row(p.z);
     if (grid.inside(cc, cr)) {
       const val = grid.data[cr * grid.cols + cc];
-      const top = val === CELL.WALL ? 99 : val === CELL.SEAT ? CB.FLOOR_Y + CB.SEAT_BACK_H : val === CELL.LOW ? CB.FLOOR_Y + 0.95 : -99;
+      const top = val === CELL.WALL ? 99 : val === CELL.SEAT ? fy + CB.SEAT_BACK_H : val === CELL.LOW ? fy + 0.95 : -99;
       if (p.y - g.r < top) {
         if (val !== CELL.WALL && p.y > top - 0.15 && g.v.y < 0) { p.y = top + g.r * 0.7; g.v.y = -g.v.y * 0.2; g.v.x *= 0.6; g.v.z *= 0.6; }
         else {
@@ -360,6 +362,9 @@ export class Gore {
     if (hit) g.w.multiplyScalar(0.9);
     if (g.v.lengthSq() < 0.02 && p.y <= floor + 0.01) { g.rest += dt; if (g.rest > 0.5) g.frozen = true; } else g.rest = 0;
   }
+
+  /** The floor under a point (the cabin's one deck, or the space's own answer in a building with several). */
+  floorAt(p) { return this.cab.floorAt ? this.cab.floorAt(p.x, p.y, p.z) : CB.FLOOR_Y; }
 
   // ---------------------------------------------------------------- close kills, knife, takedowns
   /** Blood arc along a knife's path (AF points). */
@@ -394,21 +399,21 @@ export class Gore {
 
   // ---------------------------------------------------------------- pools and trails
   /** A pool growing under a corpse at an AF floor point. */
-  pool(x, z) {
+  pool(x, z, floorY = CB.FLOOR_Y) {
     if (this.setting === 'off') return;
     let p = this.pools.find((q) => Math.hypot(q.x - x, q.z - z) < 0.3);
     if (p) return p;
     if (this.pools.length >= 40) return null;
-    p = { i: this.pools.length, x, z, y: CB.FLOOR_Y + 0.003 + this.pools.length * 0.0004, t: 0, spin: Math.random() * 6.28, s: rnd(0.85, 1.1) };
+    p = { i: this.pools.length, x, z, y: floorY + 0.003 + this.pools.length * 0.0004, t: 0, spin: Math.random() * 6.28, s: rnd(0.85, 1.1) };
     this.pools.push(p);
     this.poolMesh.count = this.pools.length;
     return p;
   }
   /** A wounded body dragging itself leaves a smear (AF floor point, movement direction). */
-  trail(x, z, dx, dz) {
+  trail(x, z, dx, dz, floorY = CB.FLOOR_Y) {
     if (this.setting === 'off') return;
     const l = Math.hypot(dx, dz) || 1;
-    this.splats.add(_a.set(x, CB.FLOOR_Y, z), _n.set(0, 1, 0), rnd(0.35, 0.5), 2, _c.set('#4E0606'), 0.85, Math.atan2(-dz / l, dx / l));
+    this.splats.add(_a.set(x, floorY, z), _n.set(0, 1, 0), rnd(0.35, 0.5), 2, _c.set('#4E0606'), 0.85, Math.atan2(-dz / l, dx / l));
   }
 
   // ---------------------------------------------------------------- lens blood

@@ -19,6 +19,7 @@ const TORSO = new Set(['chest', 'belly']);
 /** Keep a ragdoll particle (AF position, radius) inside the cabin: hull trim, walls and monuments, seat and cart tops. */
 export function cabinCollide(pos, r) {
   const cab = G.world.cabin;
+  if (cab.collide) return cab.collide(pos, r);
   let moved = false;
   const s = cab.section(pos.z), dy = pos.y - s.cy, rr = Math.hypot(pos.x, dy), lim = s.r - r;
   if (rr > lim) { const k = lim / rr; pos.x *= k; pos.y = s.cy + dy * k; moved = true; }
@@ -54,19 +55,21 @@ export class Hijacker {
     this.id = opts.id || 'h' + (NEXT_ID++);
     this.slot = opts.slot || null;
     this.kind = opts.kind || 'hijacker';
-    this.c = buildCharacter(this.kind, { seed: opts.seed ?? Math.floor(Math.random() * 1e6) });
+    this.c = buildCharacter(opts.model || this.kind, Object.assign({ seed: opts.seed ?? Math.floor(Math.random() * 1e6) }, opts.modelOpts));
     this.c.root.name = this.id;
     this.a = new Animator(this.c, { seed: opts.seed ?? 3 });
     this.c.animator = this.a;
     this.a.combat = true;
     this.weaponId = opts.weapon || (this.kind === 'voss' ? 'pistol' : 'smg');
     this.weapon = buildWeapon(this.weaponId);
-    this.a.setWeapon(this.weapon, this.weaponId === 'pistol' ? 'pistol' : 'rifle');
+    this.a.setWeapon(this.weapon, /pistol/i.test(this.weaponId) ? 'pistol' : 'rifle');
     this.a.setLocoClips('idle', 'patrolWalk', 'run');
     // in the cabin's group: hidden with the cabin outside, drawn with it inside
-    (G.world.cabin ? G.world.cabin.group : G.world.airliner.group).add(this.c.root);
+    (opts.parent || (G.world.cabin ? G.world.cabin.group : G.world.airliner.group)).add(this.c.root);
     this.pos = (opts.pos || new THREE.Vector3(0, CB.FLOOR_Y, 0)).clone();
-    this.pos.y = CB.FLOOR_Y;
+    this.pos.y = opts.floorY ?? CB.FLOOR_Y;
+    this.floorY = this.pos.y;        // the deck he stands on (Mission 2's tower has several)
+    this.grid = opts.grid || null;   // that deck's collision grid (null: the cabin's)
     this.yaw = opts.yaw || 0;
     this.maxHealth = this.kind === 'voss' ? AI.VOSS_HEALTH : AI.HEALTH;
     this.health = this.maxHealth;
@@ -160,7 +163,7 @@ export class Hijacker {
     this.dropWeapon(h ? h.dir : null);
     this.c.root.updateMatrixWorld(true);
     const dir = h && h.dir ? _d.copy(h.dir) : _d.set(0, 0, 0);
-    this.ragdoll = Ragdoll.fromPose(this.c, { dir, damage: h ? h.damage : 30, part: h ? h.part : 'chest', floorY: CB.FLOOR_Y, collide: cabinCollide });
+    this.ragdoll = Ragdoll.fromPose(this.c, { dir, damage: h ? h.damage : 30, part: h ? h.part : 'chest', floorY: this.floorY, collide: cabinCollide });
     this.ragdoll.onFreeze = () => this.onRagdollFrozen();
     this.corpseAt = G.time;
     G.audio.sfx('bodyFall', { pos: G.world.airliner.toWorld(this.pos, new THREE.Vector3()), gain: 0.8, delay: 0.5 });
@@ -177,7 +180,7 @@ export class Hijacker {
     if (G.gore) {
       this.c.joints.chest.updateMatrixWorld(true);
       const p = G.world.airliner.toLocal(this.c.joints.chest.getWorldPosition(_w), _v);
-      G.gore.pool(p.x, p.z);
+      G.gore.pool(p.x, p.z, this.floorY);
     }
   }
 
@@ -277,11 +280,11 @@ export class Hijacker {
       // drags himself back for the first 2 s, leaving a smear
       if (this.woundedT > AI.WOUNDED_TIME - 2 && this.crawlDir) {
         const nx = this.pos.x + this.crawlDir.x * 0.25 * dt, nz = this.pos.z + this.crawlDir.z * 0.25 * dt;
-        const g = G.world.cabin.grid;
+        const g = this.grid || G.world.cabin.grid;
         if (g.walkable(g.col(nx), g.row(nz))) {
           this.pos.x = nx; this.pos.z = nz; this.place();
           this.trailD = (this.trailD || 0) + 0.25 * dt;
-          if (this.trailD > 0.3 && G.gore) { this.trailD = 0; G.gore.trail(this.pos.x, this.pos.z, this.crawlDir.x, this.crawlDir.z); }
+          if (this.trailD > 0.3 && G.gore) { this.trailD = 0; G.gore.trail(this.pos.x, this.pos.z, this.crawlDir.x, this.crawlDir.z, this.floorY); }
         }
       }
       // a puppet waits for the host's word (with a backstop if it never comes)

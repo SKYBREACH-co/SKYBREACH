@@ -190,7 +190,7 @@ export const CONFIG = {
       silent: { led: '#5B4BD6', light: '#B4BCE6', intensity: 0.7, ambient: 0.3, sky: '#2A2E48', ground: '#0D0C12', path: 0.7, spot: 1.2,
         fields: { cove: ['#6A55F0', 2.4], centre: ['#6A55F0', 1.8], main: ['#000000', 0], galley: ['#FFE6C8', 0.7], read: ['#FFD6A0', 5], path: ['#FF9A3C', 1.4], moon: ['#9DB6EC', 1.1], crew: ['#FFC08A', 2.4], emerg: ['#000000', 0] } },
       alarm: { led: '#FFFFFF', light: '#F2F5FF', intensity: 2.0, ambient: 0.4, sky: '#C8D0E0', ground: '#2A2D33', path: 0.5, spot: 2.4,
-        fields: { cove: ['#EEF2FF', 1.7], centre: ['#EEF2FF', 1.3], main: ['#F6F8FF', 2.9], galley: ['#FFFFFF', 1.8], read: ['#FFD6A0', 0], path: ['#FF9A3C', 0.6], moon: ['#9DB6EC', 0.5], crew: ['#FFF0DA', 3.5], emerg: ['#000000', 0] } },
+        fields: { cove: ['#EEF2FF', 1.4], centre: ['#EEF2FF', 1.1], main: ['#F6F8FF', 2.2], galley: ['#FFFFFF', 1.5], read: ['#FFD6A0', 0], path: ['#FF9A3C', 0.6], moon: ['#9DB6EC', 0.5], crew: ['#FFF0DA', 3.5], emerg: ['#000000', 0] } },
       dive: { led: '#FF2A2A', light: '#FF3A20', intensity: 2.0, ambient: 0.16, sky: '#5A1712', ground: '#140404', path: 3, spot: 1.8,
         fields: { cove: ['#FF2A20', 0.8], centre: ['#FF2A20', 0.5], main: ['#000000', 0], galley: ['#FF5040', 0.3], read: ['#FFD6A0', 0], path: ['#FF6A2A', 2.8], moon: ['#9DB6EC', 0.7], crew: ['#FF4A2A', 1.2], emerg: ['#FF1A10', 4] } },
       dark: { led: '#2A2440', light: '#5A5E80', intensity: 0.3, ambient: 0.1, sky: '#16182A', ground: '#050508', path: 0.5, spot: 0,

@@ -21,17 +21,21 @@ export const CLIPS = {
     footL:[[0,2,0,0]], footR:[[0,3,0,0]],
     upperArmL:[[0,2,0,-8]], upperArmR:[[0,2,0,8]], foreArmL:[[0,12,0,0]], foreArmR:[[0,12,0,0]] } },
 
+  // a full gait cycle per leg: heel strike, loading (the knee gives), mid-stance, heel rise, toe-off, the swing with
+  // the knee at its most bent, and the reach for the next strike; the arms and chest counter-swing the hips
   walk: { duration: 1.0, loop: true, speed: 1.4, events: [[0,'stepL'],[0.5,'stepR']],
-    rootY: [[0,0],[0.25,0.03],[0.5,0],[0.75,0.03],[1,0]], keys: {
-    pelvis:[[0,0,4,0],[0.5,0,-4,0],[1,0,4,0]], chest:[[0,-3,-4,0],[0.5,-3,4,0],[1,-3,-4,0]],
-    thighL:[[0,25,0,0],[0.25,5,0,0],[0.5,-20,0,0],[0.7,5,0,0],[1,25,0,0]],
-    shinL:[[0,-5,0,0],[0.25,-10,0,0],[0.5,-15,0,0],[0.7,-60,0,0],[1,-5,0,0]],
-    footL:[[0,10,0,0],[0.25,0,0,0],[0.5,-25,0,0],[0.7,0,0,0],[1,10,0,0]],
-    thighR:[[0,-20,0,0],[0.2,5,0,0],[0.5,25,0,0],[0.75,5,0,0],[1,-20,0,0]],
-    shinR:[[0,-15,0,0],[0.2,-60,0,0],[0.5,-5,0,0],[0.75,-10,0,0],[1,-15,0,0]],
-    footR:[[0,-25,0,0],[0.2,0,0,0],[0.5,10,0,0],[0.75,0,0,0],[1,-25,0,0]],
-    upperArmL:[[0,-15,0,-6],[0.5,15,0,-6],[1,-15,0,-6]], upperArmR:[[0,15,0,6],[0.5,-15,0,6],[1,15,0,6]],
-    foreArmL:[[0,15,0,0],[0.5,25,0,0],[1,15,0,0]], foreArmR:[[0,25,0,0],[0.5,15,0,0],[1,25,0,0]] } },
+    rootY: [[0,-0.005],[0.12,-0.012],[0.3,0.022],[0.5,-0.005],[0.62,-0.012],[0.8,0.022],[1,-0.005]], keys: {
+    pelvis:[[0,0,4,0],[0.5,0,-4,0],[1,0,4,0]], spine:[[0,-2,0,0],[0.25,-3,0,0],[0.5,-2,0,0],[0.75,-3,0,0],[1,-2,0,0]],
+    chest:[[0,-3,-4,0],[0.5,-3,4,0],[1,-3,-4,0]], head:[[0,1,0,0],[0.3,-1,0,0],[0.5,1,0,0],[0.8,-1,0,0],[1,1,0,0]],
+    thighL:[[0,25,0,0],[0.1,22,0,0],[0.3,5,0,0],[0.5,-12,0,0],[0.6,-15,0,0],[0.73,5,0,0],[0.87,26,0,0],[1,25,0,0]],
+    shinL:[[0,-3,0,0],[0.1,-16,0,0],[0.3,-6,0,0],[0.5,-8,0,0],[0.6,-35,0,0],[0.73,-62,0,0],[0.87,-30,0,0],[1,-3,0,0]],
+    footL:[[0,8,0,0],[0.1,0,0,0],[0.3,-3,0,0],[0.5,-10,0,0],[0.6,-22,0,0],[0.73,-5,0,0],[0.87,2,0,0],[1,8,0,0]],
+    thighR:[[0,-12,0,0],[0.1,-15,0,0],[0.23,5,0,0],[0.37,26,0,0],[0.5,25,0,0],[0.6,22,0,0],[0.8,5,0,0],[1,-12,0,0]],
+    shinR:[[0,-8,0,0],[0.1,-35,0,0],[0.23,-62,0,0],[0.37,-30,0,0],[0.5,-3,0,0],[0.6,-16,0,0],[0.8,-6,0,0],[1,-8,0,0]],
+    footR:[[0,-10,0,0],[0.1,-22,0,0],[0.23,-5,0,0],[0.37,2,0,0],[0.5,8,0,0],[0.6,0,0,0],[0.8,-3,0,0],[1,-10,0,0]],
+    upperArmL:[[0,-16,0,-6],[0.5,16,0,-6],[1,-16,0,-6]], upperArmR:[[0,16,0,6],[0.5,-16,0,6],[1,16,0,6]],
+    foreArmL:[[0,12,0,0],[0.25,16,0,0],[0.5,28,0,0],[0.75,16,0,0],[1,12,0,0]], foreArmR:[[0,28,0,0],[0.25,16,0,0],[0.5,12,0,0],[0.75,16,0,0],[1,28,0,0]],
+    handL:[[0,-4,0,0],[0.5,6,0,0],[1,-4,0,0]], handR:[[0,6,0,0],[0.5,-4,0,0],[1,6,0,0]] } },
 
   run: { duration: 0.7, loop: true, speed: 3.5, events: [[0,'stepL'],[0.35,'stepR']],
     rootY: [[0,0],[0.12,-0.04],[0.25,0.04],[0.35,0],[0.47,-0.04],[0.6,0.04],[0.7,0]], keys: {
@@ -473,19 +477,16 @@ const _e = new THREE.Euler();
 const _q = new THREE.Quaternion();
 const D = Math.PI / 180;
 
-function sampleLinear(keys, t, col) {
+// One Euler column of raw keys at time t, on the same C1 curve the compiled tracks play.
+function sampleLinear(keys, t, col, loopLen = 0) {
   if (keys.length === 1) return keys[0][col];
-  if (t <= keys[0][0]) return keys[0][col];
-  for (let i = 0; i < keys.length - 1; i++) {
-    const a = keys[i], b = keys[i + 1];
-    if (t <= b[0]) { const u = (t - a[0]) / Math.max(1e-6, b[0] - a[0]); const s = u * u * (3 - 2 * u); return a[col] + (b[col] - a[col]) * s; }
-  }
-  return keys[keys.length - 1][col];
+  const T = Float32Array.from(keys.map((k) => k[0])), V = Float32Array.from(keys.map((k) => k[col] || 0));
+  return sampleScalar({ t: T, v: V, m: tangents(T, V, 1, loopLen) }, t);
 }
 
 function mirrorName(j) { return j.endsWith('L') ? j.slice(0, -1) + 'R' : j.endsWith('R') ? j.slice(0, -1) + 'L' : j; }
 
-function compileTrack(keys, joint, clampIt) {
+function compileTrack(keys, joint, clampIt, loopLen = 0) {
   const n = keys.length;
   const t = new Float32Array(n), q = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
@@ -497,11 +498,46 @@ function compileTrack(keys, joint, clampIt) {
     if (i > 0) { const d = q[(i - 1) * 4] * _q.x + q[(i - 1) * 4 + 1] * _q.y + q[(i - 1) * 4 + 2] * _q.z + q[(i - 1) * 4 + 3] * _q.w; if (d < 0) { _q.x *= -1; _q.y *= -1; _q.z *= -1; _q.w *= -1; } }
     q[i * 4] = _q.x; q[i * 4 + 1] = _q.y; q[i * 4 + 2] = _q.z; q[i * 4 + 3] = _q.w;
   }
-  return { t, q };
+  return { t, q, m: tangents(t, q, 4, loopLen) };
 }
-function scalarTrack(keys) {
+/**
+ * Catmull-Rom tangents (per second) for a keyed track of `dim` components, so playback passes through every key
+ * without stopping there. A looping track that spans its whole clip wraps its end tangents round the loop; any other
+ * track eases in and out of its first and last keys.
+ */
+function tangents(t, v, dim, loopLen) {
+  const n = t.length;
+  if (n < 2) return null;
+  const m = new Float32Array(n * dim);
+  const wraps = loopLen > 0 && n > 2 && Math.abs(t[0]) < 1e-4 && Math.abs(t[n - 1] - loopLen) < 1e-3;
+  for (let i = 0; i < n; i++) {
+    let a, b, ta, tb;
+    if (i > 0 && i < n - 1) { a = i - 1; b = i + 1; ta = t[a]; tb = t[b]; }
+    else if (wraps) {
+      a = n - 2; b = 1;
+      if (i === 0) { ta = t[n - 2] - loopLen; tb = t[1]; } else { ta = t[n - 2]; tb = t[1] + loopLen; }
+    } else continue;
+    const span = Math.max(1e-4, tb - ta);
+    // quaternion neighbours on the far side of the hemisphere from this key are flipped before differencing
+    let sa = 1, sb = 1;
+    if (dim === 4) {
+      let da = 0, db = 0;
+      for (let k = 0; k < 4; k++) { da += v[a * 4 + k] * v[i * 4 + k]; db += v[b * 4 + k] * v[i * 4 + k]; }
+      if (da < 0) sa = -1; if (db < 0) sb = -1;
+    }
+    for (let k = 0; k < dim; k++) m[i * dim + k] = (sb * v[b * dim + k] - sa * v[a * dim + k]) / span;
+  }
+  return m;
+}
+// cubic Hermite basis on one segment
+function hermite(p0, m0, p1, m1, h, u) {
+  const u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * p0 + (u3 - 2 * u2 + u) * h * m0 + (-2 * u3 + 3 * u2) * p1 + (u3 - u2) * h * m1;
+}
+function scalarTrack(keys, loopLen = 0) {
   if (!keys) return null;
-  return { t: Float32Array.from(keys.map((k) => k[0])), v: Float32Array.from(keys.map((k) => k[1])) };
+  const t = Float32Array.from(keys.map((k) => k[0])), v = Float32Array.from(keys.map((k) => k[1]));
+  return { t, v, m: tangents(t, v, 1, loopLen) };
 }
 function vecTrack(keys) {
   if (!keys) return null;
@@ -529,7 +565,8 @@ export function compileClip(name, def, mirror = false) {
       for (const k of sh) times.add(k[0]);
       for (let tt = 0; tt < def.duration; tt += 0.1) times.add(Math.round(tt * 1000) / 1000);
       const sorted = [...times].sort((a, b) => a - b);
-      keys['foot' + s] = sorted.map((tt) => [tt, -(sampleLinear(th, tt, 1) + sampleLinear(sh, tt, 1)), 0, 0]);
+      const L = def.loop ? def.duration : 0;
+      keys['foot' + s] = sorted.map((tt) => [tt, -(sampleLinear(th, tt, 1, L) + sampleLinear(sh, tt, 1, L)), 0, 0]);
     }
   }
   const tracks = new Array(JOINTS.length).fill(null);
@@ -538,7 +575,7 @@ export function compileClip(name, def, mirror = false) {
   for (const j in keys) {
     const idx = JOINT_INDEX[j];
     if (idx === undefined) continue;
-    tracks[idx] = compileTrack(keys[j], j, clampIt);
+    tracks[idx] = compileTrack(keys[j], j, clampIt, def.loop ? def.duration : 0);
     mask[idx] = 1;
   }
   for (let i = 0; i < JOINTS.length; i++) {
@@ -552,8 +589,8 @@ export function compileClip(name, def, mirror = false) {
     flight: !!def.flight, armed: !!def.armed, hold: !!def.hold,
     events: (def.events || []).slice().sort((a, b) => a[0] - b[0]),
     tracks, mask,
-    rootY: scalarTrack(def.rootY), rootZ: scalarTrack(def.rootZ),
-    rootRot: def.rootRot ? compileTrack(def.rootRot, 'root', false) : null,
+    rootY: scalarTrack(def.rootY, def.loop ? def.duration : 0), rootZ: scalarTrack(def.rootZ, def.loop ? def.duration : 0),
+    rootRot: def.rootRot ? compileTrack(def.rootRot, 'root', false, def.loop ? def.duration : 0) : null,
     ikL: vecTrack(def.ikL && def.ikL.map(flip)), ikR: vecTrack(def.ikR && def.ikR.map(flip)),
     ikLW: scalarTrack(def.ikLW), ikRW: scalarTrack(def.ikRW),
     weapon: def.weapon ? compileTrack(def.weapon, 'weapon', false) : null
@@ -583,7 +620,17 @@ export function sampleTrack(track, t, out, o, ease = true) {
   if (t >= T[n - 1]) { const b = (n - 1) * 4; out[o] = Qa[b]; out[o + 1] = Qa[b + 1]; out[o + 2] = Qa[b + 2]; out[o + 3] = Qa[b + 3]; return; }
   let i = 0;
   while (i < n - 2 && t > T[i + 1]) i++;
-  let u = (t - T[i]) / Math.max(1e-6, T[i + 1] - T[i]);
+  const h = Math.max(1e-6, T[i + 1] - T[i]);
+  let u = (t - T[i]) / h;
+  const M = track.m;
+  if (ease && M) {
+    // C1 Hermite through the keys on the quaternion components, then renormalised
+    let len = 0;
+    for (let k = 0; k < 4; k++) { const x = hermite(Qa[i * 4 + k], M[i * 4 + k], Qa[(i + 1) * 4 + k], M[(i + 1) * 4 + k], h, u); out[o + k] = x; len += x * x; }
+    len = 1 / Math.sqrt(len || 1);
+    for (let k = 0; k < 4; k++) out[o + k] *= len;
+    return;
+  }
   if (ease) u = u * u * (3 - 2 * u);
   slerpArr(Qa, i * 4, Qa, (i + 1) * 4, u, out, o);
 }
@@ -593,7 +640,9 @@ export function sampleScalar(track, t) {
   if (t >= T[n - 1]) return V[n - 1];
   let i = 0;
   while (i < n - 2 && t > T[i + 1]) i++;
-  let u = (t - T[i]) / Math.max(1e-6, T[i + 1] - T[i]);
+  const h = Math.max(1e-6, T[i + 1] - T[i]);
+  let u = (t - T[i]) / h;
+  if (track.m) return hermite(V[i], track.m[i], V[i + 1], track.m[i + 1], h, u);
   u = u * u * (3 - 2 * u);
   return V[i] + (V[i + 1] - V[i]) * u;
 }

@@ -194,6 +194,7 @@ export class Animator {
 
     // ---- procedural layers
     const flight = this._isFlight();
+    if (!flight) this._secondary(dt, P, fullW);
     if (flight) {
       const t = this.time * 6;
       for (let k = 0; k < LIMBS.length; k++) {
@@ -266,6 +267,67 @@ export class Animator {
     // ---- weapon placement and hand IK
     if (this.weapon) this._weaponIK(hold, held, ue, dt);
     if (c.updateNVG) c.updateNVG(dt);
+  }
+
+  /**
+   * Secondary motion from how the body is actually moving (measured from the root, whoever drives it): the torso
+   * leans against acceleration and into turns on under-damped springs, so it overshoots and settles; the head leads
+   * into turns and steadies against the lean; the hips drop over the swing leg in time with the gait; at rest the
+   * weight drifts from foot to foot and the eyes wander.
+   */
+  _secondary(dt, P, fullW) {
+    const r = this.c.root, sc = this._sec || (this._sec = { x: r.position.x, z: r.position.z, yaw: 0, vF: 0, vS: 0, yawRate: 0, aF: 0,
+      px: 0, pv: 0, rz: 0, rv: 0, hy: 0, hv: 0, glance: 0, glanceT: 2 + Math.random() * 3, fresh: true });
+    const q = r.quaternion, yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+    const dx = r.position.x - sc.x, dz = r.position.z - sc.z;
+    sc.x = r.position.x; sc.z = r.position.z;
+    let dy = yaw - sc.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); sc.yaw = yaw;
+    const h = Math.max(dt, 1e-3);
+    // teleports and the first frame give no impulse
+    if (sc.fresh || dx * dx + dz * dz > (12 * h) ** 2) { sc.fresh = false; return; }
+    const sy = Math.sin(yaw), cy = Math.cos(yaw);
+    const vF = (-dx * sy - dz * cy) / h, vS = (dx * cy - dz * sy) / h;
+    const aF = Math.max(-25, Math.min(25, (vF - sc.vF) / h));
+    sc.vF += (vF - sc.vF) * Math.min(1, dt * 12); sc.vS += (vS - sc.vS) * Math.min(1, dt * 12);
+    sc.aF += (aF - sc.aF) * Math.min(1, dt * 10);
+    sc.yawRate += (Math.max(-8, Math.min(8, dy / h)) - sc.yawRate) * Math.min(1, dt * 10);
+    const free = 1 - fullW;
+    // targets: pitch forward when speeding up (back when stopping), roll into the turn in proportion to speed
+    const tPitch = Math.max(-0.14, Math.min(0.14, -sc.aF * 0.022)) * free;
+    const tRoll = Math.max(-0.2, Math.min(0.2, sc.yawRate * Math.max(0, sc.vF) * 0.045 + sc.vS * 0.02)) * free;
+    const w = this._locoWeights(), rest = w.wi * free;
+    // at rest, with nothing else holding the eyes, they wander now and then
+    if (rest > 0.05 && this.lookYaw === 0 && this.lookPitch === 0 && this.aimWeight < 0.5) {
+      sc.glanceT -= dt;
+      if (sc.glanceT <= 0) { sc.glanceT = 1.5 + Math.random() * 4; sc.glance = Math.random() < 0.6 ? (Math.random() - 0.5) * 0.9 : 0; }
+    } else sc.glance = 0;
+    const tHead = Math.max(-0.45, Math.min(0.45, sc.yawRate * 0.14 + sc.glance * rest)) * free * (1 - this.aimWeight * 0.7);
+    const n = Math.min(8, Math.ceil(dt * 240)), hs = dt / n;
+    for (let i = 0; i < n; i++) {
+      sc.pv += ((tPitch - sc.px) * 55 - sc.pv * 8) * hs; sc.px += sc.pv * hs;
+      sc.rv += ((tRoll - sc.rz) * 45 - sc.rv * 7.5) * hs; sc.rz += sc.rv * hs;
+      sc.hv += ((tHead - sc.hy) * 70 - sc.hv * 13) * hs; sc.hy += sc.hv * hs;
+    }
+    addEuler(P, J.spine, sc.px * 0.45, 0, sc.rz * 0.5);
+    addEuler(P, J.chest, sc.px * 0.55, 0, sc.rz * 0.4);
+    // the head steadies against the lean and leads into the turn
+    addEuler(P, J.neck, -sc.px * 0.4, sc.hy * 0.4, -sc.rz * 0.35);
+    addEuler(P, J.head, -sc.px * 0.35, sc.hy * 0.6, -sc.rz * 0.45);
+    // gait: the pelvis rolls down over the swing leg, the chest counters it
+    const gait = (w.ww + w.wr * 0.6) * free;
+    if (gait > 0.01) {
+      const roll = Math.sin(this.phase * Math.PI * 2) * 3.2 * D * gait;
+      addEuler(P, J.pelvis, 0, 0, roll);
+      addEuler(P, J.chest, 0, 0, -roll * 0.7);
+    }
+    // at rest: the weight shifts from foot to foot
+    if (rest > 0.05) {
+      const t = this.time;
+      const shift = noise.noise2(this.seed * 0.37, t * 0.18) * 2.6 * D * rest;
+      addEuler(P, J.pelvis, 0, 0, shift);
+      addEuler(P, J.spine, 0, 0, -shift * 0.6);
+      addEuler(P, J.thighL, 0, 0, -shift * 0.5); addEuler(P, J.thighR, 0, 0, -shift * 0.5);
+    }
   }
 
   _isFlight() {

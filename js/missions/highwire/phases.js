@@ -87,6 +87,12 @@ export class HighwirePhases {
     G.rig.setMode('debug', { space: null });
     G.rig.localPos.set(-40, 22, 70);
     G.rig.yaw = -0.5; G.rig.pitch = -0.25;
+    // the helicopters fly their whole programme: the run in, the orbits, the hover, the Corsair's arrival and lift-off
+    const f = G.world.tower.fleet;
+    f.toAirStation();
+    f.briefing(70);
+    this.after(150, () => f.ropeHover().then(() => this.after(20, () => f.holdOrbit())));
+    this.after(160, () => f.corsairArrive().then(() => this.after(15, () => f.corsairLift())));
     if (G.hud) G.hud.toast('HALCYON TOWER — FLIGHT CAMERA', '#19D3C5', 4);
   }
   quitToTitle() {

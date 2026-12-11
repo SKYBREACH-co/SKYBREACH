@@ -37,7 +37,60 @@ export const HW_SFX = {
   hwGlassTear(a, o, t) { a.burst(o, t, { dur: 0.6, filter: 'bandpass', freq: 1400, q: 0.8, gain: 0.7 }); a.tone(o, t, { type: 'sawtooth', f0: 120, f1: 60, dur: 0.5, gain: 0.15 }); for (let i = 0; i < 8; i++) a.tone(o, t + 0.2 + Math.random() * 0.8, { type: 'triangle', f0: 2500 + Math.random() * 3000, dur: 0.08, gain: 0.07 }); }
 };
 
+/**
+ * A helicopter heard from outside: blade slap (brown noise whose level beats at the blade-pass frequency, rps x blades),
+ * the turbine whine and the tail rotor's buzz. Positioned at the rotor hub.
+ */
+function rotorLoop(blades, whine) {
+  return {
+    level: 0.9, spatial: true, ref: 18, tc: 0.2,
+    build(a, L) {
+      L.beat = a.ctx.createGain(); L.beat.gain.value = 0.55; L.beat.connect(L.out);
+      const body = chain(a, L, 'brown', [['lowpass', 380], ['peaking', 90, 1.2]], 1.4);
+      body.g.disconnect(); body.g.connect(L.beat);
+      L.slap = chain(a, L, 'pink', [['bandpass', 520, 1.4]], 0.0);
+      L.slap.g.disconnect(); L.slap.g.connect(L.beat);
+      L.lfo = a.ctx.createOscillator(); L.lfo.type = 'sawtooth'; L.lfo.frequency.value = 4.3 * blades;
+      L.depth = a.ctx.createGain(); L.depth.gain.value = 0.45;
+      L.lfo.connect(L.depth); L.depth.connect(L.beat.gain); L.lfo.start(); L.nodes.push(L.lfo);
+      L.whine = osc(a, L, 'sine', whine, 0.03); L.whine2 = osc(a, L, 'sine', whine * 2.02, 0.01);
+      L.tail = osc(a, L, 'sawtooth', 86, 0.0);
+    },
+    set(a, L, p) {
+      const rps = p.rps || 0, k = Math.min(1, rps / 4.3), t = a.now;
+      setP(L.lfo.frequency, Math.max(0.5, rps * (p.blades || blades)), t, 0.1);
+      setP(L.slap.g.gain, 0.12 + k * 0.4, t, 0.2);
+      setP(L.whine.o.frequency, whine * (0.45 + 0.55 * k), t, 0.4);
+      setP(L.whine2.o.frequency, whine * 2.02 * (0.45 + 0.55 * k), t, 0.4);
+      setP(L.tail.o.frequency, Math.max(10, rps * 5 * 4), t, 0.1);
+      setP(L.tail.g.gain, 0.012 * k, t, 0.2);
+    }
+  };
+}
+
 export const HW_LOOPS = {
+  hwRotorW1: rotorLoop(4, 1250),
+  hwRotorW2: rotorLoop(4, 1180),
+  hwRotorC: rotorLoop(5, 1700),
+  /** Inside the cabin, through the headset: a low, muffled beat that opens up when the doors are open. */
+  hwRotorCabin: {
+    level: 0.8, tc: 0.25,
+    build(a, L) {
+      L.lp = a.ctx.createBiquadFilter(); L.lp.type = 'lowpass'; L.lp.frequency.value = 260; L.lp.connect(L.out);
+      L.beat = a.ctx.createGain(); L.beat.gain.value = 0.6; L.beat.connect(L.lp);
+      const s = a.src('brown'); const g = a.ctx.createGain(); g.gain.value = 1.6; s.connect(g); g.connect(L.beat); s.start(0, Math.random()); L.nodes.push(s);
+      L.lfo = a.ctx.createOscillator(); L.lfo.type = 'sawtooth'; L.lfo.frequency.value = 17;
+      const d = a.ctx.createGain(); d.gain.value = 0.35; L.lfo.connect(d); d.connect(L.beat.gain); L.lfo.start(); L.nodes.push(L.lfo);
+      L.hum = osc(a, L, 'triangle', 115, 0.05, L.lp);
+      L.air = chain(a, L, 'white', [['highpass', 2500]], 0.0);
+    },
+    set(a, L, p) {
+      const t = a.now;
+      setP(L.lfo.frequency, Math.max(0.5, (p.rps || 4.3) * 4), t, 0.1);
+      setP(L.lp.frequency, p.open ? 900 : 260, t, 0.3);
+      setP(L.air.g.gain, p.open ? 0.12 : 0, t, 0.3);
+    }
+  },
   hwRain: {
     level: 0.5, tc: 0.4,
     build(a, L) {

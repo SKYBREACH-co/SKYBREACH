@@ -8,6 +8,7 @@ import { mulberry32 } from '../../../utils.js';
 import { BAG, lightPoints, textCanvas, canvas, canvasTex, mat } from './kit.js';
 import { merge, box, cyl, xform } from '../../../models/geom.js';
 import { STORM_U } from '../systems/storm.js';
+import { AIR_STATION } from '../paths.js';
 
 const C = HW.city, STREET = HW.frame.STREET_Y;
 
@@ -178,6 +179,7 @@ export function buildCity(quality) {
     const bx = Math.round((rng() * 2 - 1) * C.RADIUS / BLOCK), bz = Math.round((rng() * 2 - 1) * C.RADIUS / BLOCK);
     const cx = bx * BLOCK + BLOCK / 2, cz = bz * BLOCK + BLOCK / 2;
     if (Math.hypot(cx, cz) > C.RADIUS || tooClose(cx, cz, 110) || cz > C.HARBOUR_Z - 40) continue;
+    if (Math.hypot(cx - AIR_STATION.origin.x, cz - AIR_STATION.origin.z) < 170) continue;     // the air station apron
     if (C.NEIGHBOURS.some((n) => Math.hypot(cx - n.pos[0], cz - n.pos[2]) < 70)) continue;
     // one or two buildings per block
     const n = rng() < 0.35 ? 2 : 1;

@@ -16,6 +16,8 @@ import { Gore } from '../../gore.js';
 import { HighwirePhases } from './phases.js';
 import { yieldFrame } from '../../utils.js';
 import { installSounds, uninstallSounds } from './sound.js';
+import { Fleet } from './systems/fleet.js';
+import { resetHeliTextures } from './models/helicopter.js';
 
 const OCCUPANTS = ['phases', 'director', 'scoring', 'online', 'fx', 'gore', 'hijackers', 'passengers', 'crew', 'events', 'mission', 'drones'];
 const FLOOR_IDS = FLOORS.map((f) => f[0]);
@@ -41,7 +43,9 @@ async function buildTowerWorld(root, quality, renderer, progress = () => {}, opt
   progress(0.6, 'Fitting out the top floors…');
   const floors = opts.hero ? {} : buildStructure(space, root);
   space.finish();
-  return { space, storm, city, exterior, roof, floors };
+  progress(0.7, 'Fuelling the helicopters…');
+  const fleet = opts.hero ? null : new Fleet(root);
+  return { space, storm, city, exterior, roof, floors, fleet };
 }
 
 const highwire = {
@@ -111,7 +115,7 @@ const highwire = {
     }
     // effects and gore made their own pooled meshes under the tower root: swept above with it
     BAG.dispose();
-    resetKit();
+    resetKit(); resetHeliTextures();
     const sc = G.world.scene;
     sc.fog = null; sc.environment = null;
     G.world.tower = null;
@@ -143,6 +147,7 @@ const highwire = {
     const w = this.w;
     if (!w) return;
     w.storm.step(dt);
+    w.fleet.step(dt, w.storm, w.space);
     if (G.phases) G.phases.step(dt);
     if (G.local) { G.local.step(dt); G.local.a.update(dt); }
     if (G.fx) G.fx.update(dt);
@@ -155,6 +160,7 @@ const highwire = {
     w.city.update(realDt, w.storm.t);
     this.updateFloors(cam.position);
     w.storm.frame(realDt, cam);
+    w.fleet.frame(realDt, cam);
     if (G.phases && G.phases.frame) G.phases.frame(realDt);
     if (G.local) G.local.frame(realDt);
     if (G.fx) G.fx.frame();

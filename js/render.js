@@ -164,6 +164,7 @@ export class Renderer {
 
     this.pixelRatio = 1;
     this.prCap = 1.5;
+    this.preRender = []; // (renderer, camera) => void, run before the composer each frame (offscreen passes)
     this.dyn = { acc: 0, frames: 0, highTime: 0 };
     this.letterbox = false;
     this.vmEnabled = false;
@@ -262,6 +263,7 @@ export class Renderer {
     this.nvg.time.value = G.realTime;
     this.r.info.reset();
     updateSoldiers();
+    for (const f of this.preRender) f(this.r, this.camera);
     this.composer.render(realDt);
     G.debug.drawCalls = this.r.info.render.calls;
     G.debug.tris = this.r.info.render.triangles;

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { G } from '../state.js';
 import { CONFIG } from '../config.js';
 import { loftSections, latheZ, airfoil, airfoilSection, merge, box, xform } from './geom.js';
-import { makeLivery, makePanelNormal, makeLogo, makeHatchDecal, makeSpinner, makeGlow } from '../textures.js';
+import { makeLivery, makePanelNormal, makePaintWear, makeLogo, makeHatchDecal, makeSpinner, makeGlow } from '../textures.js';
 import { clamp, lerp, smoothstep, DEG } from '../utils.js';
 
 const A = CONFIG.airliner;
@@ -54,9 +54,10 @@ export function buildAirliner(qualityName = 'medium') {
   const livery = makeLivery(q.livery || 2048);
   const panelN = makePanelNormal(512, 4, 8, [5, 16]);
   const panelW = makePanelNormal(256, 4, 4, [6, 6]);
+  const wear = makePaintWear(256);
   const mats = {
-    paint: new THREE.MeshPhysicalMaterial({ color: 0xFFFFFF, map: livery.map, normalMap: panelN, normalScale: new THREE.Vector2(0.15, 0.15),
-      roughness: 0.35, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.2, emissive: new THREE.Color('#FFB46B'), emissiveMap: livery.emissive, emissiveIntensity: 0.6 }),
+    paint: new THREE.MeshPhysicalMaterial({ color: 0xFFFFFF, map: livery.map, normalMap: panelN, normalScale: new THREE.Vector2(0.32, 0.32),
+      roughness: 1, roughnessMap: wear, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.12, emissive: new THREE.Color('#FFB46B'), emissiveMap: livery.emissive, emissiveIntensity: 0.6 }),
     belly: new THREE.MeshPhysicalMaterial({ color: '#14213D', roughness: 0.35, metalness: 0, clearcoat: 0.6 }),
     wing: new THREE.MeshStandardMaterial({ color: '#B9BEC5', roughness: 0.45, metalness: 0.2, normalMap: panelW, normalScale: new THREE.Vector2(0.15, 0.15) }),
     nacelle: new THREE.MeshPhysicalMaterial({ color: '#E3E6EA', roughness: 0.3, metalness: 0.1, clearcoat: 0.5 }),
@@ -64,7 +65,9 @@ export function buildAirliner(qualityName = 'medium') {
     fan: new THREE.MeshStandardMaterial({ color: '#6E737A', roughness: 0.35, metalness: 0.9, side: THREE.DoubleSide }),
     exhaust: new THREE.MeshStandardMaterial({ color: '#4A4D52', roughness: 0.5, metalness: 0.8 }),
     duct: new THREE.MeshStandardMaterial({ color: '#2A2D31', roughness: 0.6, metalness: 0.5, side: THREE.BackSide }),
-    glass: new THREE.MeshPhysicalMaterial({ color: '#0B1220', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.85, emissive: new THREE.Color('#1E4060'), emissiveIntensity: 0.35, clearcoat: 1 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#122232', roughness: 0.03, metalness: 0, transparent: true, opacity: 0.9, emissive: new THREE.Color('#1E4060'), emissiveIntensity: 0.3,
+      clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.4 }),
+    frame: new THREE.MeshPhysicalMaterial({ color: '#141619', roughness: 0.35, metalness: 0.1, clearcoat: 0.5, clearcoatRoughness: 0.15 }),
     spinner: new THREE.MeshStandardMaterial({ map: makeSpinner(128), roughness: 0.4, metalness: 0.6 }),
     blur: new THREE.MeshBasicMaterial({ color: '#8A9099', transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }),
     dark: new THREE.MeshStandardMaterial({ color: '#1A1C1F', roughness: 0.7, metalness: 0.3 }),
@@ -342,35 +345,44 @@ export function buildAirliner(qualityName = 'medium') {
     hazes.push(h);
   }
 
-  // ---------------- Cockpit windows: 6 dark glass panels on the nose skin (FrontSide: clear from inside)
+  // ---------------- Cockpit windows: 6 glass panels on the nose skin (FrontSide: clear from inside), each in a dark
+  // painted frame; the frames merge into the black band that runs round the flight deck.
   {
-    const gs = [];
+    const gs = [], fs = [];
     const P = new THREE.Vector3(), Nn = new THREE.Vector3();
     const panels = A.COCKPIT_WINDOWS; // shared with the cockpit's inner shell, so the openings line up
+    const patch = (side, t0, t1, z0, z1, off, nu = 6, nv = 4) => {
+      const pos = [], idx = [];
+      for (let i = 0; i <= nv; i++) for (let j = 0; j <= nu; j++) {
+        const th = lerp(t0, t1, j / nu) * DEG * side;
+        const z = lerp(z0, z1, i / nv);
+        fuselageSurface(side > 0 ? th : 2 * Math.PI + th, z, P, Nn);
+        P.addScaledVector(Nn, off);
+        pos.push(P.x, P.y, P.z);
+      }
+      for (let i = 0; i < nv; i++) for (let j = 0; j < nu; j++) {
+        const a = i * (nu + 1) + j, b = a + 1, c = a + nu + 1, d = c + 1;
+        if (side > 0) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx); g.computeVertexNormals();
+      return g;
+    };
+    const FW = 2.6, FZ = 0.07; // frame width: degrees round the nose, metres along it
     for (const side of [1, -1]) {
       for (const [t0, t1, z0, z1] of panels) {
-        const pos = [], idx = [];
-        const nu = 6, nv = 4;
-        for (let i = 0; i <= nv; i++) for (let j = 0; j <= nu; j++) {
-          const th = lerp(t0, t1, j / nu) * DEG * side;
-          const z = lerp(z0, z1, i / nv);
-          fuselageSurface(side > 0 ? th : 2 * Math.PI + th, z, P, Nn);
-          P.addScaledVector(Nn, 0.02);
-          pos.push(P.x, P.y, P.z);
-        }
-        for (let i = 0; i < nv; i++) for (let j = 0; j < nu; j++) {
-          const a = i * (nu + 1) + j, b = a + 1, c = a + nu + 1, d = c + 1;
-          if (side > 0) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d);
-        }
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        g.setIndex(idx); g.computeVertexNormals();
-        gs.push(g);
+        gs.push(patch(side, t0, t1, z0, z1, 0.02));
+        fs.push(patch(side, t0 - FW, t0, z0 - FZ, z1 + FZ, 0.016, 2, 4), patch(side, t1, t1 + FW, z0 - FZ, z1 + FZ, 0.016, 2, 4),
+          patch(side, t0, t1, z0 - FZ, z0, 0.016, 6, 1), patch(side, t0, t1, z1, z1 + FZ, 0.016, 6, 1));
       }
     }
     const glass = new THREE.Mesh(merge(gs), mats.glass);
     glass.renderOrder = 1;
     body.add(glass);
+    const frames = new THREE.Mesh(merge(fs), mats.frame);
+    frames.castShadow = false;
+    body.add(frames);
   }
 
   // ---------------- Roof details: blade antennas, satcom radome, service hatch

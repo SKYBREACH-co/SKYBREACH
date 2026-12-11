@@ -221,6 +221,24 @@ export function makePanelNormal(size = 512, seamsU = 4, seamsV = 8, repeat = [5,
   return tex(c, { srgb: false, repeat });
 }
 
+/** Paint wear for an airliner skin (roughness in G): faint streaks along the airflow and a mottled polish. */
+export function makePaintWear(size = 256, seed = 11) {
+  const c = canvas(size, size), g = c.getContext('2d');
+  const sx = new Simplex(mulberry32(seed));
+  const img = g.createImageData(size, size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = x / size, v = y / size, a = u * Math.PI * 2, b = v * Math.PI * 2;
+    // streaks: fast across the flow (u), slow along it (v); tileable on a torus
+    const streak = sx.noise3(Math.cos(a) * 9, Math.sin(a) * 9, Math.cos(b) * 0.8 + Math.sin(b) * 0.6);
+    const mottle = sx.noise3(Math.cos(a) * 2.5 + 5, Math.sin(a) * 2.5, Math.sin(b) * 2.5 + Math.cos(b) * 1.5);
+    const r = clamp(0.36 + streak * 0.09 + mottle * 0.06, 0.2, 0.6);
+    const i = (y * size + x) * 4;
+    img.data[i] = 255; img.data[i + 1] = Math.round(r * 255); img.data[i + 2] = 0; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return tex(c, { srgb: false, repeat: [4, 3] });
+}
+
 export function makeCamo(colours, size = 512, seed = 7) {
   const c = canvas(size, size), g = c.getContext('2d');
   const sx = new Simplex(mulberry32(seed));

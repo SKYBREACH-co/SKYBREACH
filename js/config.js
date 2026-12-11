@@ -460,10 +460,10 @@ export const CONFIG = {
 };
 
 export const QUALITY = {
-  low: { name: 'Low', pixelRatio: 1.0, shadows: 0, bloom: false, clouds: 150, cityLights: 5000, livery: 2048, fx: 0, rigLod: 1, seaWaves: false },
-  medium: { name: 'Medium', pixelRatio: 1.5, shadows: 1024, bloom: true, clouds: 250, cityLights: 10000, livery: 2048, fx: 0, rigLod: 1, seaWaves: true },
-  high: { name: 'High', pixelRatio: 2.0, shadows: 2048, bloom: true, clouds: 400, cityLights: 20000, livery: 4096, fx: 1, rigLod: 2, seaWaves: true },
-  ultra: { name: 'Ultra', pixelRatio: 2.0, shadows: 4096, bloom: true, clouds: 600, cityLights: 20000, livery: 4096, fx: 2, rigLod: 2, seaWaves: true }
+  low: { name: 'Low', pixelRatio: 1.0, shadows: 0, bloom: false, cloudSteps: 7, cloudShadow: false, cloudDetail: false, cloudScale: 0.5, cityLights: 5000, livery: 2048, fx: 0, rigLod: 1, seaWaves: false },
+  medium: { name: 'Medium', pixelRatio: 1.5, shadows: 1024, bloom: true, cloudSteps: 12, cloudShadow: true, cloudDetail: true, cloudScale: 0.5, cityLights: 10000, livery: 2048, fx: 0, rigLod: 1, seaWaves: true },
+  high: { name: 'High', pixelRatio: 2.0, shadows: 2048, bloom: true, cloudSteps: 18, cloudShadow: true, cloudDetail: true, cloudScale: 0.75, cityLights: 20000, livery: 4096, fx: 1, rigLod: 2, seaWaves: true },
+  ultra: { name: 'Ultra', pixelRatio: 2.0, shadows: 4096, bloom: true, cloudSteps: 26, cloudShadow: true, cloudDetail: true, cloudScale: 1, cityLights: 20000, livery: 4096, fx: 2, rigLod: 2, seaWaves: true }
 };
 
 export const DIFFICULTY = {

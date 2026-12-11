@@ -69,6 +69,10 @@ export async function buildWorld(progress) {
   const env = buildEnvironment(G.quality, G.weather);
   render.scene.add(env.group);
   G.world.env = env;
+  // the exterior is lit by its own sky: night above, the moonlit cloud deck below
+  env.bakeEnv(render.r);
+  render.scene.environment = env.envMap;
+  render.preRender.push((r, cam) => env.deck.prerender(r, cam));
   await yieldFrame();
 
   progress(0.3, 'Building aircraft…');

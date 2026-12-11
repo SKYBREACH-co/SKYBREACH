@@ -1,4 +1,5 @@
-// Night sky, moon, stars, cloud layers, flight-level wisps, sea, coastline city lights, rain, lightning and dawn.
+// Night sky, moon, stars, the raymarched cloud deck, flight-level wisps, sea, coastline towns, rain, lightning, dawn
+// and the sky reflection map the exterior is lit with.
 // Everything below the airliner scrolls past at +85 m/s along Z (Airliner Frame) and wraps in tiles.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
@@ -6,9 +7,15 @@ import { G } from '../state.js';
 import { CONFIG, QUALITY } from '../config.js';
 import { mulberry32, Simplex, clamp, lerp, DEG } from '../utils.js';
 import { makeCloudPuff, makeMoon, makeSeaNormal, makeGlow } from '../textures.js';
+import { buildCloudDeck } from './clouds.js';
+import { SkyEnv } from './skyenv.js';
 
 const E = CONFIG.env;
 const AIR = CONFIG.physics.AIR_SPEED;
+// Hemisphere fill at night: the sky reflection map supplies most of the ambient light now.
+const HEMI_NIGHT = 0.32;
+// Moonlight: a cool, only slightly blue white (a saturated blue turns white paint lilac under ACES).
+const MOON_COL = 0xC2CDE6;
 
 const NOISE_GLSL = `
   float hash13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -34,18 +41,23 @@ export function buildEnvironment(qualityName, weather) {
   const domeMat = new THREE.ShaderMaterial({
     uniforms: {
       zenith: { value: new THREE.Color(E.ZENITH) }, horizon: { value: new THREE.Color(E.HORIZON) },
-      below: { value: new THREE.Color('#0E1424') }, moonDir: { value: moonDir }, flash: { value: 0 },
-      dawn: { value: 0 }, storm: { value: storm ? 1 : 0 }, sunDir: { value: sunDir }, opacity: { value: 1 }
+      below: { value: new THREE.Color('#0E1424') }, haze: { value: new THREE.Color('#1B2440') }, moonDir: { value: moonDir }, flash: { value: 0 },
+      dawn: { value: 0 }, storm: { value: storm ? 1 : 0 }, sunDir: { value: sunDir }, opacity: { value: 1 },
+      twilight: { value: 0 }, twZen: { value: new THREE.Color('#1C3058') }, twHor: { value: new THREE.Color('#6A7398') }
     },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: NOISE_GLSL + `
-      uniform vec3 zenith, horizon, below, moonDir, sunDir; uniform float flash, dawn, storm, opacity;
+      uniform vec3 zenith, horizon, below, haze, moonDir, sunDir, twZen, twHor; uniform float flash, dawn, storm, opacity, twilight;
       varying vec3 vDir;
       void main(){
         vec3 d = normalize(vDir);
         float h = d.y;
         vec3 col = mix(horizon, zenith, pow(clamp(h, 0.0, 1.0), 0.45));
-        col = mix(col, below, smoothstep(0.0, -0.08, h));
+        // civil twilight: the whole sky lifts to a deep blue before the sun-side glow takes over
+        col = mix(col, mix(twHor, twZen, pow(clamp(h, 0.0, 1.0), 0.5)), twilight * (1.0 - storm * 0.6));
+        // moonlit haze over the cloud deck: a bright band at the horizon, the deck colour below it
+        col = mix(col, haze, exp(-max(h, 0.0) * 28.0) * 0.75);
+        col = mix(col, mix(haze, below, smoothstep(-0.02, -0.25, h)), smoothstep(0.0, -0.015, h));
         // milky way: a tilted great circle with noisy dust
         vec3 bn = normalize(vec3(0.55, 0.35, 0.76));
         float band = exp(-pow(dot(d, bn) * 6.0, 2.0));
@@ -126,7 +138,7 @@ export function buildEnvironment(qualityName, weather) {
   group.add(moon);
 
   // ---------------- Lights
-  const moonLight = new THREE.DirectionalLight(0xB8C8FF, 0.9);
+  const moonLight = new THREE.DirectionalLight(MOON_COL, 0.9);
   moonLight.castShadow = q.shadows > 0;
   moonLight.shadow.mapSize.set(Math.max(512, q.shadows), Math.max(512, q.shadows));
   const sc = moonLight.shadow.camera;
@@ -135,86 +147,14 @@ export function buildEnvironment(qualityName, weather) {
   moonLight.shadow.normalBias = 0.03;
   group.add(moonLight);
   group.add(moonLight.target);
-  const hemi = new THREE.HemisphereLight(0x2A3858, 0x05070A, 0.55);
+  const hemi = new THREE.HemisphereLight(0x2A3858, 0x05070A, HEMI_NIGHT);
   group.add(hemi);
   const flashLight = new THREE.DirectionalLight(0xC8D4FF, 0);
   flashLight.position.set(200, 900, -300);
   group.add(flashLight);
 
-  // ---------------- Cloud layer (instanced soft billboards)
   const puff = makeCloudPuff(128, 3);
-  const cloudMat = new THREE.ShaderMaterial({
-    uniforms: {
-      map: { value: puff }, uOffset: { value: 0 }, uTile: { value: E.CLOUD_TILE }, uCam: { value: new THREE.Vector3() },
-      uTop: { value: new THREE.Color(storm ? '#2E3650' : '#7E92B8') }, uBelly: { value: new THREE.Color(storm ? '#0B0E18' : '#1A2236') },
-      uFlash: { value: 0 }, uDawnTop: { value: new THREE.Color('#FFC08A') }, uDawnBelly: { value: new THREE.Color('#7A5E72') }, uDawn: { value: 0 },
-      uFlashPos: { value: new THREE.Vector3() }
-    },
-    vertexShader: `
-      uniform float uOffset, uTile; uniform vec3 uCam; uniform vec3 uFlashPos;
-      attribute float aSeed;
-      varying vec2 vUv; varying float vFade; varying float vAbove; varying float vSeed; varying float vFlashD;
-      void main(){
-        vec3 c = vec3(instanceMatrix[3]);
-        float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
-        c.z = mod(c.z + uOffset - uCam.z + uTile * 0.5, uTile) - uTile * 0.5 + uCam.z;
-        c.x = mod(c.x - uCam.x + uTile * 0.5, uTile) - uTile * 0.5 + uCam.x;
-        float hd = length(c.xz - uCam.xz);
-        vFade = 1.0 - smoothstep(uTile * 0.32, uTile * 0.48, hd);
-        vAbove = clamp((uCam.y - c.y) / 500.0, 0.0, 1.0);
-        vFlashD = length(c - uFlashPos);
-        vec4 mv = viewMatrix * vec4(c, 1.0);
-        mv.xy += position.xy * vec2(sx, sy);
-        gl_Position = projectionMatrix * mv;
-        vUv = uv; vSeed = aSeed;
-      }`,
-    fragmentShader: `
-      uniform sampler2D map; uniform vec3 uTop, uBelly, uDawnTop, uDawnBelly; uniform float uFlash, uDawn;
-      varying vec2 vUv; varying float vFade; varying float vAbove; varying float vSeed; varying float vFlashD;
-      void main(){
-        vec2 uv = vUv;
-        if (vSeed > 0.5) uv.x = 1.0 - uv.x;
-        float a = texture2D(map, uv).a;
-        if (a < 0.01) discard;
-        float lit = clamp(vUv.y * 0.7 + vAbove * 0.55 - 0.15 + (vSeed - 0.5) * 0.2, 0.0, 1.0);
-        vec3 top = mix(uTop, uDawnTop, uDawn), belly = mix(uBelly, uDawnBelly, uDawn);
-        vec3 col = mix(belly, top, lit);
-        col += vec3(0.75, 0.8, 1.0) * uFlash * (0.25 + 1.6 * exp(-vFlashD / 1800.0));
-        gl_FragColor = vec4(col, min(1.0, a * 1.25) * vFade);
-      }`,
-    transparent: true, depthWrite: false
-  });
-  const maxClouds = QUALITY.ultra.clouds;
-  const cloudGeo = new THREE.PlaneGeometry(1, 1);
-  const seeds = new Float32Array(maxClouds);
-  const clouds = new THREE.InstancedMesh(cloudGeo, cloudMat, maxClouds);
   const m4 = new THREE.Matrix4(), pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
-  {
-    let i = 0;
-    const clumps = Math.ceil(maxClouds / 6);
-    const sx = new Simplex(rng);
-    while (i < maxClouds) {
-      // clumps arranged with noise so there are gaps through to the sea
-      let cx, cz, tries = 0;
-      do { cx = (rng() - 0.5) * E.CLOUD_TILE; cz = (rng() - 0.5) * E.CLOUD_TILE; tries++; } while (sx.noise2(cx / 2600, cz / 2600) < -0.1 && tries < 20);
-      const cy = lerp(E.CLOUD_Y[0], E.CLOUD_Y[1], rng());
-      const n = 4 + Math.floor(rng() * 5);
-      for (let k = 0; k < n && i < maxClouds; k++, i++) {
-        const w = 220 + rng() * 380;
-        pos.set(cx + (rng() - 0.5) * 700, cy + (rng() - 0.5) * 120, cz + (rng() - 0.5) * 700);
-        scl.set(w, w * (0.42 + rng() * 0.2), 1);
-        m4.compose(pos, quat, scl);
-        clouds.setMatrixAt(i, m4);
-        seeds[i] = rng();
-      }
-      void clumps;
-    }
-  }
-  cloudGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
-  clouds.count = q.clouds;
-  clouds.frustumCulled = false;
-  clouds.renderOrder = -3;
-  group.add(clouds);
 
   // ---------------- Flight-level wisps streaming past at 85 m/s
   const wispMat = new THREE.ShaderMaterial({
@@ -255,6 +195,7 @@ export function buildEnvironment(qualityName, weather) {
 
   // ---------------- Sea and coastline (shared land mask), 3,000 m below
   const TILE = E.GROUND_TILE;
+  let cityCount = 0;
   const maskSize = 512;
   const maskCanvas = document.createElement('canvas');
   maskCanvas.width = maskCanvas.height = maskSize;
@@ -276,17 +217,94 @@ export function buildEnvironment(qualityName, weather) {
   mg.putImageData(mimg, 0, 0);
   const maskTex = new THREE.CanvasTexture(maskCanvas);
   maskTex.wrapS = maskTex.wrapT = THREE.RepeatWrapping;
+  // ---------------- Coastal towns: street-grid lights (Points) plus a matching glow carpet baked into a texture
+  // that the land shader adds and the cloud deck picks up on its belly.
+  const maxCity = QUALITY.ultra.cityLights;
+  const cPos = new Float32Array(maxCity * 3), cCol = new Float32Array(maxCity * 3), cSize = new Float32Array(maxCity);
+  const GLOW = 1024;
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = glowCanvas.height = GLOW;
+  const gg = glowCanvas.getContext('2d');
+  gg.fillStyle = '#000'; gg.fillRect(0, 0, GLOW, GLOW);
+  gg.globalCompositeOperation = 'lighter';
+  const sodium = new THREE.Color('#FFA552'), led = new THREE.Color('#E6EEFF'), warm = new THREE.Color('#FFC27A');
+  const towns = [];
+  for (let k = 0; k < 900 && towns.length < 48; k++) {
+    const u = rng(), v = rng(), l = landAt(u, v);
+    if (l < 0.09 || l > 0.4) continue;
+    const big = rng() < 0.3;
+    // radius in tile units (a 24 km tile): towns of 0.6 to 2 km, villages of 150 to 400 m
+    towns.push({ u, v, r: big ? 0.025 + rng() * 0.06 : 0.006 + rng() * 0.012, a: rng() * Math.PI, w: big ? 3 : 1 });
+  }
+  const wsum = towns.reduce((t, c) => t + c.w * c.r * c.r, 0);
+  const glowDot = (u, v, col, b, px) => {
+    gg.fillStyle = `rgba(${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)},${Math.min(1, b).toFixed(3)})`;
+    const x = u * GLOW, y = v * GLOW;
+    gg.fillRect(x, y, px, px);
+    if (x < 2) gg.fillRect(x + GLOW, y, px, px);
+    if (y < 2) gg.fillRect(x, y + GLOW, px, px);
+  };
+  for (const c of towns) { // soft sky glow over each town
+    for (const [ox, oy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = (c.u + ox) * GLOW, y = (c.v + oy) * GLOW, R = c.r * GLOW * 1.6;
+      if (x + R < 0 || y + R < 0 || x - R > GLOW || y - R > GLOW) continue;
+      const gr = gg.createRadialGradient(x, y, 0, x, y, R);
+      gr.addColorStop(0, 'rgba(255,150,70,0.10)'); gr.addColorStop(1, 'rgba(255,150,70,0)');
+      gg.fillStyle = gr; gg.fillRect(x - R, y - R, R * 2, R * 2);
+    }
+  }
+  {
+    let i = 0, guard = 0;
+    while (i < maxCity && guard++ < maxCity * 6) {
+      // pick a town weighted by area
+      let pick = rng() * wsum, c = towns[0];
+      for (const t of towns) { pick -= t.w * t.r * t.r; if (pick <= 0) { c = t; break; } }
+      let a, b;
+      const road = rng();
+      if (road < 0.12) { // arterial roads leaving town, gently curving
+        const ra = c.a + Math.floor(rng() * 4) * (Math.PI / 2) + (rng() - 0.5) * 0.3;
+        const d = c.r * (0.4 + rng() * 2.2);
+        a = Math.cos(ra) * d + Math.sin(d * 90) * c.r * 0.08; b = Math.sin(ra) * d;
+      } else { // streets: dense core thinning outwards, snapped to a rotated grid
+        const rr = c.r * Math.pow(rng(), 0.75) * (rng() < 0.75 ? 1 : 1.5);
+        const th = rng() * Math.PI * 2;
+        a = Math.cos(th) * rr; b = Math.sin(th) * rr;
+        const g = 0.0016; // ~38 m blocks
+        if (rng() < 0.5) a = Math.round(a / g) * g; else b = Math.round(b / g) * g;
+      }
+      const ca = Math.cos(c.a), sa = Math.sin(c.a);
+      let u = c.u + a * ca - b * sa, v = c.v + a * sa + b * ca;
+      u = ((u % 1) + 1) % 1; v = ((v % 1) + 1) % 1;
+      if (landAt(u, v) < 0.06) continue;
+      cPos[i * 3] = (u - 0.5) * TILE; cPos[i * 3 + 1] = E.SEA_Y + 8; cPos[i * 3 + 2] = (v - 0.5) * TILE;
+      const pr = rng();
+      const col = road < 0.12 ? sodium : pr < 0.62 ? sodium : pr < 0.85 ? warm : led;
+      const br = (road < 0.12 ? 0.55 : 0.3) + Math.pow(rng(), 3) * 0.9;
+      cCol[i * 3] = col.r * br; cCol[i * 3 + 1] = col.g * br; cCol[i * 3 + 2] = col.b * br;
+      cSize[i] = 1.1 + Math.pow(rng(), 2) * 1.4;
+      glowDot(u, v, col, br * 0.22, 1);
+      i++;
+    }
+    cityCount = i;
+  }
+  const cityTex = new THREE.CanvasTexture(glowCanvas);
+  cityTex.colorSpace = THREE.SRGBColorSpace;
+  cityTex.wrapS = cityTex.wrapT = THREE.RepeatWrapping;
+  cityTex.minFilter = THREE.LinearMipmapLinearFilter;
+  cityTex.anisotropy = 4;
+
   const seaNormal = makeSeaNormal(256);
   const seaMat = new THREE.ShaderMaterial({
     uniforms: {
       uOffset: { value: 0 }, uTile: { value: TILE }, uMask: { value: maskTex }, uNormal: { value: seaNormal },
       uMoon: { value: moonDir }, uCam: { value: new THREE.Vector3() }, uSea: { value: new THREE.Color('#0A1A2A') },
       uLand: { value: new THREE.Color('#06080A') }, uFar: { value: new THREE.Color(E.HORIZON) }, uWaves: { value: q.seaWaves ? 1 : 0 },
-      uTime: { value: 0 }, uFlash: { value: 0 }, uDawn: { value: 0 }, uSun: { value: sunDir }, uStorm: { value: storm ? 1 : 0 }
+      uTime: { value: 0 }, uFlash: { value: 0 }, uDawn: { value: 0 }, uSun: { value: sunDir }, uStorm: { value: storm ? 1 : 0 },
+      uCityGlow: { value: cityTex }, uCityGain: { value: 1.6 }
     },
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
-      uniform float uOffset, uTile, uWaves, uTime, uFlash, uDawn, uStorm; uniform sampler2D uMask, uNormal; uniform vec3 uMoon, uCam, uSea, uLand, uFar, uSun;
+      uniform float uOffset, uTile, uWaves, uTime, uFlash, uDawn, uStorm, uCityGain; uniform sampler2D uMask, uNormal, uCityGlow; uniform vec3 uMoon, uCam, uSea, uLand, uFar, uSun;
       varying vec3 vW;
       void main(){
         vec2 p = vec2(vW.x, vW.z - uOffset);
@@ -304,9 +322,10 @@ export function buildEnvironment(qualityName, weather) {
         vec3 sea = uSea * (0.6 + 0.4 * fres) + vec3(0.75, 0.82, 1.0) * glint * (1.0 - uStorm * 0.85) * (1.0 - land);
         sea += vec3(1.0, 0.55, 0.25) * uDawn * pow(max(dot(r, uSun), 0.0), 40.0) * 2.0 * (1.0 - land);
         vec3 col = mix(sea, uLand, land);
+        col += texture2D(uCityGlow, p / uTile, 0.8).rgb * uCityGain * (1.0 - uDawn * 0.85);
         col += vec3(0.5, 0.55, 0.7) * uFlash * 0.15;
         float dist = length(vW.xz - uCam.xz);
-        col = mix(col, uFar * 0.55, smoothstep(9000.0, 30000.0, dist));
+        col = mix(col, uFar, smoothstep(5000.0, 30000.0, dist) * 0.92);
         gl_FragColor = vec4(col, 1.0);
       }`,
     depthWrite: false
@@ -317,40 +336,6 @@ export function buildEnvironment(qualityName, weather) {
   sea.frustumCulled = false;
   group.add(sea);
 
-  // City lights along the coast (Points), plus ship lights at sea.
-  const maxCity = QUALITY.ultra.cityLights;
-  const cPos = new Float32Array(maxCity * 3), cCol = new Float32Array(maxCity * 3), cSize = new Float32Array(maxCity);
-  const sodium = new THREE.Color('#FFB060'), led = new THREE.Color('#E8F0FF');
-  {
-    // city centres near the coastline
-    const centres = [];
-    for (let k = 0; k < 400 && centres.length < 60; k++) {
-      const u = rng(), v = rng();
-      const l = landAt(u, v);
-      if (l > 0.08 && l < 0.35) centres.push([u, v, 0.004 + rng() * 0.012, rng()]);
-    }
-    let i = 0;
-    while (i < maxCity) {
-      const c = centres[Math.floor(rng() * centres.length)];
-      // radial falloff plus street grid alignment
-      const r = Math.pow(rng(), 1.8) * c[2];
-      const a = rng() * Math.PI * 2;
-      let u = c[0] + Math.cos(a) * r, v = c[1] + Math.sin(a) * r;
-      if (rng() < 0.22) { // roads radiating out
-        const ra = Math.floor(rng() * 6) * (Math.PI / 3) + c[3];
-        const d = rng() * c[2] * 3;
-        u = c[0] + Math.cos(ra) * d; v = c[1] + Math.sin(ra) * d;
-      }
-      u = ((u % 1) + 1) % 1; v = ((v % 1) + 1) % 1;
-      if (landAt(u, v) < 0.06) continue;
-      cPos[i * 3] = (u - 0.5) * TILE; cPos[i * 3 + 1] = E.SEA_Y + 8; cPos[i * 3 + 2] = (v - 0.5) * TILE;
-      const col = rng() < 0.7 ? sodium : led;
-      const b = 0.6 + rng() * 0.9;
-      cCol[i * 3] = col.r * b; cCol[i * 3 + 1] = col.g * b; cCol[i * 3 + 2] = col.b * b;
-      cSize[i] = 2 + rng() * 2;
-      i++;
-    }
-  }
   const cityGeo = new THREE.BufferGeometry();
   cityGeo.setAttribute('position', new THREE.BufferAttribute(cPos, 3));
   cityGeo.setAttribute('aCol', new THREE.BufferAttribute(cCol, 3));
@@ -368,8 +353,9 @@ export function buildEnvironment(qualityName, weather) {
   const city = new THREE.Points(cityGeo, cityMat);
   city.frustumCulled = false;
   city.renderOrder = -5;
-  city.geometry.setDrawRange(0, q.cityLights);
+  city.geometry.setDrawRange(0, Math.min(cityCount, q.cityLights));
   group.add(city);
+
 
   // ships: a handful of red/green/white points over open water
   const shipPos = [], shipCol = [];
@@ -387,6 +373,12 @@ export function buildEnvironment(qualityName, weather) {
   ships.frustumCulled = false;
   ships.renderOrder = -5;
   group.add(ships);
+
+  // ---------------- Cloud deck (raymarched slab, see clouds.js)
+  const deck = buildCloudDeck({ slab: E.CLOUD_Y, cityTex, cityTile: TILE, storm, quality: q });
+  const cloudMat = deck.material;
+  const clouds = deck.mesh;
+  group.add(clouds);
 
   // ---------------- Rain (Night Storm): streaks in a camera-relative box, slanted along the relative wind
   const RAIN = E.RAIN;
@@ -425,14 +417,58 @@ export function buildEnvironment(qualityName, weather) {
   };
   const glow = makeGlow(64);
 
+  // Cloud-deck light and the sky reflection map follow the weather and time of day.
+  const skyEnv = new SkyEnv();
+  const C_ = (h) => new THREE.Color(h);
+  const PAL = {
+    moon: new THREE.Color(MOON_COL), sun: C_('#FFC890'),
+    top: C_('#2C3854'), topStorm: C_('#181D2A'), belly: C_('#0B0F18'), bellyStorm: C_('#06080C'),
+    dawnTop: C_('#68728E'), dawnBelly: C_('#2A2E3E'), haze: C_(E.HORIZON), dawnHaze: C_('#8E8898'),
+    zenith: C_(E.ZENITH), dawnZenith: C_('#36547E')
+  };
+  const _lc = new THREE.Color(), _a = new THREE.Color(), _b = new THREE.Color();
+  const bakeParams = { zenith: new THREE.Color(), horizon: new THREE.Color(), deckLit: new THREE.Color(), deckShade: new THREE.Color(), moonDir, sunDir, dawn: 0, storm: false };
+  function applyDeckLight(sunK, dawnBlend) {
+    const u = cloudMat.uniforms;
+    // direct light reaching the tops (about albedo / pi of the light, like a Lambert surface facing it)
+    _lc.copy(PAL.moon).multiplyScalar(state.storm ? 0.35 : 0.9).lerp(_a.copy(PAL.sun).multiplyScalar(2.6), sunK).multiplyScalar(0.34);
+    u.uLightCol.value.copy(_lc);
+    u.uLight.value.copy(sunK > 0.01 ? sunDir : moonDir);
+    u.uTop.value.copy(state.storm ? PAL.topStorm : PAL.top);
+    u.uBelly.value.copy(state.storm ? PAL.bellyStorm : PAL.belly);
+    u.uDawnTop.value.copy(PAL.dawnTop); u.uDawnBelly.value.copy(PAL.dawnBelly);
+    // airlight over the deck: what the far deck fades into, matched by the dome's horizon band
+    u.uHaze.value.copy(_lc).multiplyScalar(0.5).add(state.storm ? PAL.topStorm : PAL.top).lerp(PAL.dawnHaze, dawnBlend);
+    domeMat.uniforms.haze.value.copy(u.uHaze.value);
+    seaMat.uniforms.uFar.value.copy(u.uHaze.value).multiplyScalar(0.8);
+    u.uCityGain.value = 0.9 * (1 - dawnBlend);
+    u.uCover.value = state.storm ? 0.84 : 0.55;
+    u.uStorm.value = state.storm ? 1 : 0;
+    // what the airliner sees in its paint: sky above, this deck below
+    bakeParams.zenith.copy(PAL.zenith).lerp(PAL.dawnZenith, dawnBlend);
+    bakeParams.horizon.copy(u.uHaze.value);
+    _b.copy(state.storm ? PAL.topStorm : PAL.top).lerp(PAL.dawnTop, u.uDawn.value);
+    bakeParams.deckLit.copy(_lc).multiplyScalar(0.8).add(_b);
+    bakeParams.deckShade.copy(_lc).multiplyScalar(0.22).add(_b).multiplyScalar(0.7);
+    bakeParams.dawn = dawnBlend; bakeParams.storm = state.storm;
+  }
+  let bakedKey = '';
+
   const env = {
-    group, moonDir, sunDir, moonLight, hemi, sky, dome, clouds, wisps, sea, city, rain, stars, moon, glow,
+    group, moonDir, sunDir, moonLight, hemi, sky, dome, clouds, deck, wisps, sea, city, rain, stars, moon, glow, skyEnv,
     state,
+    /** The prefiltered sky reflection map (one texture for the life of the game; rebaked in place). */
+    get envMap() { return skyEnv.texture; },
+    bakeEnv(renderer) {
+      if (!renderer) return null;
+      bakedKey = (state.storm ? 's' : 'c') + Math.round(state.dawn * 25);
+      return skyEnv.bake(renderer, bakeParams);
+    },
     get flashLevel() { return state.flash; },
     setQuality(name) {
       const qq = QUALITY[name] || QUALITY.medium;
-      clouds.count = qq.clouds;
-      city.geometry.setDrawRange(0, qq.cityLights);
+      deck.setQuality(qq);
+      city.geometry.setDrawRange(0, Math.min(cityCount, qq.cityLights));
       seaMat.uniforms.uWaves.value = qq.seaWaves ? 1 : 0;
       moonLight.castShadow = qq.shadows > 0;
       if (qq.shadows > 0 && moonLight.shadow.mapSize.x !== qq.shadows) {
@@ -445,8 +481,6 @@ export function buildEnvironment(qualityName, weather) {
       state.storm = st; state.weather = w;
       domeMat.uniforms.storm.value = st ? 1 : 0;
       starMat.uniforms.fade.value = st ? 0.08 : 1;
-      cloudMat.uniforms.uTop.value.set(st ? '#2E3650' : '#7E92B8');
-      cloudMat.uniforms.uBelly.value.set(st ? '#0B0E18' : '#1A2236');
       wispMat.uniforms.uCol.value.set(st ? '#3A4258' : '#6E7FA4');
       wispMat.uniforms.uAlpha.value = st ? 0.32 : 0.16;
       seaMat.uniforms.uStorm.value = st ? 1 : 0;
@@ -458,6 +492,7 @@ export function buildEnvironment(qualityName, weather) {
     },
     setInterior(on) {
       state.interior = on;
+      deck.setDirect(on);
       wisps.visible = !on;
       rain.visible = state.storm && !on;
     },
@@ -467,9 +502,12 @@ export function buildEnvironment(qualityName, weather) {
       const dawnBlend = clamp((t - 0.25) / 0.45, 0, 1);
       const elev = lerp(-8, 4, clamp(t, 0, 1)) * DEG;
       sunDir.set(-0.35, Math.sin(elev), -Math.cos(elev)).normalize();
-      sky.visible = dawnBlend > 0.001;
+      // the physical sky only takes over near sunrise; before that the dome carries the twilight
+      const skyK = clamp((t - 0.58) / 0.36, 0, 1);
+      sky.visible = skyK > 0.001;
       sky.material.uniforms.sunPosition.value.copy(sunDir);
-      domeMat.uniforms.opacity.value = 1 - dawnBlend;
+      domeMat.uniforms.opacity.value = 1 - skyK;
+      domeMat.uniforms.twilight.value = dawnBlend * 0.9;
       domeMat.uniforms.dawn.value = clamp(t * 3, 0, 1);
       starMat.uniforms.fade.value = (state.storm ? 0.08 : 1) * (1 - dawnBlend);
       cloudMat.uniforms.uDawn.value = clamp((t - 0.2) / 0.6, 0, 1);
@@ -477,13 +515,14 @@ export function buildEnvironment(qualityName, weather) {
       cityMat.uniforms.uDim.value = 1 - dawnBlend * 0.85;
       moon.material.opacity = 1 - dawnBlend * 0.7;
       const sunK = clamp((t - 0.45) / 0.55, 0, 1);
-      moonLight.color.set(0xB8C8FF).lerp(new THREE.Color(0xFFC890), sunK);
+      moonLight.color.set(MOON_COL).lerp(new THREE.Color(0xFFC890), sunK);
       moonLight.intensity = lerp(state.storm ? 0.35 : 0.9, 2.6, sunK);
       hemi.color.set(0x2A3858).lerp(new THREE.Color(0x9AB0D8), sunK);
       hemi.groundColor.set(0x05070A).lerp(new THREE.Color(0x3A2A20), sunK);
-      hemi.intensity = lerp(0.55, 1.2, sunK);
+      hemi.intensity = lerp(HEMI_NIGHT, 1.0, sunK);
       if (G.render) G.render.setExposure(lerp(CONFIG.render.EXPOSURE_NIGHT, CONFIG.render.EXPOSURE_DAY, sunK));
       env.lightDir = sunK > 0.01 ? sunDir : moonDir;
+      applyDeckLight(sunK, dawnBlend);
     },
     lightDir: moonDir,
     flash(strength = 1) {
@@ -508,9 +547,10 @@ export function buildEnvironment(qualityName, weather) {
       const pr = G.render ? G.render.pixelRatio : 1;
       starMat.uniforms.pr.value = pr;
       cityMat.uniforms.pr.value = pr;
-      cloudMat.uniforms.uOffset.value = state.offset % E.CLOUD_TILE;
-      cloudMat.uniforms.uCam.value.copy(camPos);
+      deck.update(state.offset, state.offset % TILE, G.render && G.render.camera, G.render && G.render.height * G.render.pixelRatio);
       cloudMat.uniforms.uFlashPos.value.copy(state.flashPos);
+      // rebake the reflection map when the weather or the sky has moved on (the dawn runs through ~25 bakes)
+      if (G.render && skyEnv.target && bakedKey !== (state.storm ? 's' : 'c') + Math.round(state.dawn * 25)) env.bakeEnv(G.render.r);
       wispMat.uniforms.uOffset.value = state.offset % 420;
       wispMat.uniforms.uCam.value.copy(camPos);
       seaMat.uniforms.uOffset.value = state.offset % TILE;

@@ -101,7 +101,7 @@ function poseBody(name, shape, world, detail) {
   const parts = [bakeBody(bodyGeometry(shape, detail), world)];
   if (name === 'seatedIdle2') parts.push(bakeRigid(phoneGeometry(), world.handR, 1));
   if (name === 'seatedIdle3') parts.push(bakeRigid(blanketGeometry(), world.pelvis, 0));
-  parts.push(bakeRigid(hoodGeometry(), world.chest, 1));
+  parts.push(bakeRigid(hoodGeometry(detail < 0.5), world.chest, 1));
   return join(parts);
 }
 /** The head with every accessory (each switched per passenger by its bit in the accessory mask). */
@@ -112,9 +112,9 @@ function headAll(fem, lo) {
 }
 
 const BASE_SHAPE = { fem: 0, heavy: 0 }, FEM_SHAPE = { fem: 1, heavy: 0 }, HEAVY_SHAPE = { fem: 0, heavy: 1 };
-const LODS = [{ body: 0.75, lo: false }, { body: 0.45, lo: true }];
+const LODS = [{ body: 0.7, lo: false }, { body: 0.4, lo: true }];
 /** Passengers nearer the camera than this (metres) get the detailed meshes. */
-const NEAR = 6.5;
+const NEAR = 5.5;
 let ASSETS = null;
 /** Baked once per session for each level of detail: the posed bodies, the head and the hair styles. */
 function assets() {

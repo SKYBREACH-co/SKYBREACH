@@ -107,7 +107,7 @@ export function lightPoints(list, { hz = 1, time, size = 1, fog = true, additive
         float on = aAux.z < 0.5 ? 1.0 : (aAux.z < 1.5 ? step(ph, 0.5) * (0.25 + 0.75 * smoothstep(0.5, 0.35, ph)) : 1.0);
         vCol = aAux.z > 1.5 ? (ph < 0.5 ? aCol : aCol2) * (0.6 + 0.4 * step(0.5, fract(ph * 4.0))) : aCol;
         // a light right by the camera (a nav light beside the door you ride at) would fill the view: fade it out
-        vOn = on * smoothstep(1.2, 3.5, -mvPosition.z);
+        vOn = on * smoothstep(2.0, 8.0, -mvPosition.z);
         gl_PointSize = clamp(aAux.x * uScale / max(1.0, -mvPosition.z), 1.5, 64.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>

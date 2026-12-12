@@ -648,3 +648,14 @@ body.menu-open #hud { opacity: 0; transition: opacity 0.15s; }
 .hw-marks .sp::before { content: ''; position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; box-sizing: border-box; border: 3px solid transparent;
   border-top-color: #FFD24A; border-left-color: #FFD24A; border-right-color: #FFD24A; opacity: calc(0.35 + var(--k) * 0.65); clip-path: inset(0 calc(100% - var(--k) * 100%) 0 0); }
 .hw-marks .sp.hot::before { border-top-color: var(--red); border-left-color: var(--red); border-right-color: var(--red); }
+/* Mission 2: the fast-rope readout, right middle */
+.hw-rope { right: calc(28px * var(--s) + var(--sar)); top: 50%; transform: translateY(-50%); width: calc(150px * var(--s)); font-family: var(--mono); color: var(--text); text-shadow: 0 1px 3px #000; }
+.hw-rope .rp { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; margin-bottom: 6px; }
+.hw-rope .rp span { margin-right: auto; font-size: calc(11px * var(--s)); letter-spacing: 0.18em; color: var(--dim); }
+.hw-rope .rp b { font-size: calc(26px * var(--s)); font-weight: 600; }
+.hw-rope .rp em { font-style: normal; font-size: calc(11px * var(--s)); color: var(--dim); width: calc(26px * var(--s)); }
+.hw-rope .rh span { display: block; font-size: calc(11px * var(--s)); letter-spacing: 0.18em; color: var(--dim); margin-bottom: 4px; }
+.hw-rope .rh .bar { height: 6px; background: rgba(255,255,255,0.14); }
+.hw-rope .rh .bar i { display: block; height: 100%; width: 0; background: var(--amber); transition: width 0.1s; }
+.hw-rope .rh.hot .bar i { background: var(--red); }
+.hw-rope .rh.smoke span { color: var(--red); animation: livepulse 0.6s steps(2) infinite; }

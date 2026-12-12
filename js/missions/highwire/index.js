@@ -30,12 +30,18 @@ import { HighwireHud } from './hud.js';
 import { Ragdoll } from '../../anim/ragdoll.js';
 import { resetHostileKit } from './ai/hostiles.js';
 import './states.js';
+import './outside.js';
 import { TOUCH_LAYOUTS } from '../../ui/touch.js';
 
 // Touch fallback buttons for Mission 2's own situations (Multiplayer, controls: SCOPE, BREATH, ...)
 const HW_TOUCH = {
-  sniper: [['FIRE', 'fire', 'big'], ['SCOPE', 'ads'], ['BREATH', 'run'], ['RELOAD', 'reload'], ['TAG', 'mark']]
+  sniper: [['FIRE', 'fire', 'big'], ['SCOPE', 'ads'], ['BREATH', 'run'], ['RELOAD', 'reload'], ['TAG', 'mark']],
+  // the stick slides (up) and turns round the rope (left and right)
+  rope: [['GRAB', 'action', 'big'], ['BRAKE', 'run']],
+  hwRoof: [['ACTION', 'action', 'big'], ['RUN', 'run'], ['CROUCH', 'crouch']]
 };
+/** What a player carries for Mission 2 (built on use) and drops when the mission is freed. */
+const PLAYER_FIELDS = ['hwWalker', 'hwWalk', 'hwBody', 'hwRope', 'hwLand', 'hwDown', 'hwDownAt', 'hwSeat', 'hwRole', 'hwCrouch'];
 
 const OCCUPANTS = ['phases', 'director', 'scoring', 'online', 'fx', 'gore', 'hijackers', 'passengers', 'crew', 'events', 'mission', 'drones'];
 const FLOOR_IDS = FLOORS.map((f) => f[0]);
@@ -146,6 +152,14 @@ const highwire = {
     if (this.cine) { this.cine.stop(); this.cine = null; }
     if (this.hudLayer) { this.hudLayer.dispose(); this.hudLayer = null; }
     if (G.phases && G.phases.dispose) G.phases.dispose();
+    for (const p of G.players.values()) {
+      if (p.hwGuns) {
+        if (p.a) p.a.setWeapon(null);
+        for (const m of Object.values(p.hwGuns)) if (m) m.removeFromParent();
+        delete p.hwGuns;
+      }
+      for (const k of PLAYER_FIELDS) delete p[k];
+    }
     if (G.fx) G.fx.clear();
     if (G.gore) G.gore.clear();
     for (const h of G.hijackers || []) h.dispose();

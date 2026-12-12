@@ -109,7 +109,30 @@ export const HW = {
     BRAKE_MAX: 14, HEAT_K: 0.004, HEAT_COOL: 15, HEAT_LIMIT: 100, HEAT_RED: 80,
     GRADE: { clean: 4, hard: 6, heavy: 9 }, HARD_DMG: 10, HEAVY_DMG: 30, HEAVY_STAGGER: 1.5,
     SPACING: 3, RECRUIT_BRAKE_TO: 3, RECRUIT_BRAKE_LAST: 3,
-    MASS: 100
+    MASS: 100,
+    GRIP: 0.6,                      // the brake held with neither W nor Shift (x 14 m/s^2): a working grip
+    BRAKE_RAMP: 8,                  // how fast the grip changes (per second)
+    ITER: 10,                       // constraint passes per step
+    WIND_K: 0.12, RIDER_DRAG: 0.02, // drag towards the wind's velocity (per second) on the rope and on a rider
+    WASH_DOWN: 7, WASH_OUT: 4,      // rotor wash on the rope (m/s^2 at the axis, falling to 0 at 1.5R)
+    FLOOR_FRICTION: 0.7, SETTLE_T: 1.5,
+    GRAB_S: 0.4,                    // hands this far down the rope when you take it at the door
+    HANG: 1.95,                     // hands to feet, hanging on the rope
+    STAND_OFF: 0.22,                // the body's centre from the rope's line
+    TURN: 1.6,                      // A / D round the rope (rad/s)
+    DOOR_T: 1.4,                    // the right door sliding open on the run in (doorSlide)
+    DEPLOY_DELAY: 0.8, READY_T: 1.2,// the ropes go out this long after the hover; grabbable this long after that
+    DROP_DELAY: 1.5,                // after the last touchdown the crew chief lets the ropes go
+    LAND_T: 0.6,                    // ropeLand
+    POPUP_T: 1.6,
+    CAM: { dist: 4, up: 1.6, pitch: -20, fov: 66 }
+  },
+
+  // ---------------------------------------------------------------- third person outdoors (the roof, the pad)
+  roof: {
+    WALK: 1.6, RUN: 4.0, CROUCH: 0.9, ACCEL: 10, RADIUS: 0.3, TURN: 10,
+    CAM: { dist: 3.5, up: 1.55, pitch: -10, fov: 66, side: 0.45 },
+    STAIR_ENTER: 0.6                // within this of a stair's end (and inside its width) you step on to it
   },
 
   rappel: {
@@ -161,7 +184,10 @@ export const HW = {
     BODY_RANGE: 22, BODY_FOV: 110, BODY_REACT: 1.5,
     FIRST_SHOT: [0.6, 1.6], BURST: [3, 6], BURST_GAP: [1.2, 2.6], FLASH_SCALE: 3.5,
     BEAM_R: 2.4, BEAM_LEN: 16, BEAM_OPACITY: 0.16,
-    TAG_CONE: 3, HAWK_GOOD_GAP: 6, TRACER_SPEED: 900
+    TAG_CONE: 3, HAWK_GOOD_GAP: 6, TRACER_SPEED: 900,
+    SHOOT_RANGE: 90,                // a sentry on ALARM fires on an operator in the open within this
+    HIT_RANGE: 45,                  // Mission 1's hit roll falls to nothing at 45 m
+    HOVER_ALARM: 1.5                // a survivor raises the Alarm this long after Wraith 1 settles into the rope hover
   },
 
   // ---------------------------------------------------------------- weapons (added to CONFIG.weapons at load)

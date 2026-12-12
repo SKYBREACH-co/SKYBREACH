@@ -28,12 +28,17 @@ export function spawnHostile(w, id, o = {}) {
   return h;
 }
 
-/** S1-S5 by difficulty (Recruit 3, Operator 4, Tier One 5), each with a seeded patrol phase. */
-export function spawnSentries(w, difficulty, rng) {
+/**
+ * S1-S5 by difficulty (Recruit 3, Operator 4, Tier One 5), each with a seeded patrol phase. only (a Set of ids):
+ * just those (a checkpoint's survivors), drawing the same numbers from rng so each keeps its phase.
+ */
+export function spawnSentries(w, difficulty, rng, only = null) {
   const out = [];
   for (const id of slotsFor('sentry', difficulty)) {
-    const h = spawnHostile(w, id, { type: 'sentry', model: 'sentry', seed: Math.floor(rng() * 1e6) });
-    h.brain = new SentryBrain(h, { slot: id, def: HW.slots[id], phase: rng() });
+    const seed = Math.floor(rng() * 1e6), phase = rng();
+    if (only && !only.has(id)) continue;
+    const h = spawnHostile(w, id, { type: 'sentry', model: 'sentry', seed });
+    h.brain = new SentryBrain(h, { slot: id, def: HW.slots[id], phase });
     h.place();
     h.a.update(0);
     out.push(h);
@@ -41,10 +46,10 @@ export function spawnSentries(w, difficulty, rng) {
   return out;
 }
 
-/** Every hostile this milestone places (the later areas add theirs as they are built). */
-export function spawnAll(w, difficulty, rng) {
+/** Every hostile this milestone places (the later areas add theirs as they are built); o.only limits it to those ids. */
+export function spawnAll(w, difficulty, rng, o = {}) {
   for (const h of G.hijackers) h.dispose();
   G.hijackers = [];
-  G.hijackers.push(...spawnSentries(w, difficulty, rng));
+  G.hijackers.push(...spawnSentries(w, difficulty, rng, o.only || null));
   return G.hijackers;
 }

@@ -61,6 +61,25 @@ export const HW_SFX = {
   /** A glove creaking as it tightens on a rope. */
   hwGloveRope(a, o, t) { a.burst(o, t, { dur: 0.35, freq: 700, freq2: 500, q: 5, gain: 0.25, noise: 'brown', attack: 0.08 }); },
   /** The hologram projector powering up. */
+  // ---------------------------------------------------------------- the fast-rope
+  /** The crew chief kicks the rope bag out of the door: a heavy flap and the rope whipping out and down. */
+  hwRopeThrow(a, o, t) {
+    a.burst(o, t, { dur: 0.08, filter: 'lowpass', freq: 500, gain: 0.7, noise: 'brown' });
+    a.burst(o, t + 0.05, { dur: 0.9, filter: 'bandpass', freq: 900, freq2: 300, q: 0.8, gain: 0.45, noise: 'pink', attack: 0.04 });
+    for (let i = 0; i < 3; i++) a.burst(o, t + 0.35 + i * 0.22, { dur: 0.05, filter: 'bandpass', freq: 1400 - i * 250, q: 1.5, gain: 0.3 - i * 0.07 });
+  },
+  /** Both ropes let go at the top: a whip of the rope falling and the coils slapping the wet deck. */
+  hwRopeDrop(a, o, t) {
+    a.burst(o, t, { dur: 0.7, filter: 'bandpass', freq: 1100, freq2: 400, q: 0.9, gain: 0.35, noise: 'pink', attack: 0.05 });
+    for (let i = 0; i < 6; i++) a.burst(o, t + 0.75 + i * (0.08 + Math.random() * 0.06), { dur: 0.07, filter: 'lowpass', freq: 600 + Math.random() * 300, gain: 0.5 - i * 0.06, noise: 'brown' });
+  },
+  /** Boots on to the deck off the rope (opts.gain grows with the touchdown speed), knees and kit taking it. */
+  hwRopeLand(a, o, t, r) {
+    a.burst(o, t, { dur: 0.09, filter: 'lowpass', freq: 420 * r, gain: 0.9, noise: 'brown' });
+    a.tone(o, t, { f0: 85, f1: 45, dur: 0.14, gain: 0.5 });
+    a.burst(o, t + 0.02, { dur: 0.15, filter: 'bandpass', freq: 3000, q: 0.9, gain: 0.22, noise: 'pink' });
+    a.pings(o, t + 0.06, [1250 * r, 1900 * r], 0.06, 0.08);
+  },
   hwHoloOn(a, o, t) { a.tone(o, t, { type: 'sine', f0: 220, f1: 880, dur: 0.6, gain: 0.12, attack: 0.2 }); a.burst(o, t, { dur: 0.5, filter: 'highpass', freq: 6000, gain: 0.08, attack: 0.2 }); },
   /** A hologram element lighting up. */
   hwHoloPing(a, o, t, r) { a.tone(o, t, { type: 'sine', f0: 1320 * r, dur: 0.18, gain: 0.08 }); a.tone(o, t + 0.05, { type: 'sine', f0: 1980 * r, dur: 0.14, gain: 0.05 }); },
@@ -155,6 +174,21 @@ export const HW_LOOPS = {
       setP(L.lfo.frequency, Math.max(0.5, (p.rps || 4.3) * 4), t, 0.1);
       setP(L.lp.frequency, p.open ? 900 : 260, t, 0.3);
       setP(L.air.g.gain, p.open ? 0.12 : 0, t, 0.3);
+    }
+  },
+  /** The gloves on the braid as you slide: a dry rush that rises with speed and grinds when you brake. */
+  hwRopeSlide: {
+    level: 0.6, tc: 0.06, bus: 'sfx',
+    build(a, L) {
+      L.rush = chain(a, L, 'pink', [['bandpass', 900, 0.8]], 0.0);
+      L.grind = chain(a, L, 'brown', [['bandpass', 380, 2.5]], 0.0);
+    },
+    set(a, L, p) {
+      const v = Math.min(1, (p.speed || 0) / 10), b = Math.min(1, p.brake || 0), t = a.now;
+      setP(L.rush.g.gain, v * 0.5, t, 0.05);
+      setP(L.rush.last.frequency, 600 + v * 1600, t, 0.08);
+      setP(L.grind.g.gain, v * b * 1.4, t, 0.05);
+      setP(L.grind.last.frequency, 260 + b * 300 + v * 200, t, 0.08);
     }
   },
   hwRain: {

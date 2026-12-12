@@ -1,8 +1,10 @@
 // Mission 2's phase machine: the shared contract the player, menus and HUD call (go, startSolo, quitToTitle,
 // checkpoint, restartCheckpoint, onPlayerState, onPlayerOut, slowMo, fade, after, addScore, fail, step) over
 // Operation Highwire's own phases: COLD_OPEN, LOBBY, BRIEFING, OVERWATCH (the sentries, the tower's alert and Wraith
-// 1's hull) and the run in to the FASTROPE hover; each later phase joins with its milestone. Slow motion, fades and
-// timers are Mission 1's, borrowed unchanged.
+// 1's hull), FASTROPE (the run in, the hover and the ropes) and ROOF; each later phase joins with its milestone. A
+// checkpoint keeps what a restart needs (the score, the survivors, the alert). Slow motion, fades and timers are
+// Mission 1's, borrowed unchanged.
+import * as THREE from 'three';
 import { G } from '../../state.js';
 import { CONFIG, DIFFICULTY } from '../../config.js';
 import { mulberry32, dailySeed } from '../../utils.js';
@@ -11,6 +13,7 @@ import { LocalPlayer } from '../../entities/player.js';
 import { HW } from './config.js';
 import { hwOffAll } from './hwbus.js';
 import { Overwatch } from './systems/overwatch.js';
+import { Insertion } from './systems/insertion.js';
 import { spawnAll } from './spawns.js';
 
 const PM = PhaseMachine.prototype;
@@ -44,7 +47,10 @@ export class HighwirePhases {
     this.restarters = {};
     this.fadeEl = document.getElementById('fade');
     this.overwatch = new Overwatch(mission);
+    this.insertion = new Insertion(mission);
+    this.snaps = {};
     this.restarters.orbit = () => this.restartOrbit();
+    this.restarters.roof = () => this.restartRoof();
     G.mission = freshHighwire();
     G.events = { step() {}, reset() {} };
     G.phase = 'MENU';
@@ -81,10 +87,12 @@ export class HighwirePhases {
     this.failed = null;
     if (G.hud) G.hud.hideFail();
     if (this.overwatch) this.overwatch.stop();
+    if (this.insertion) this.insertion.reset();
+    this.snaps = {};
     G.bus.emit('mission:reset');
   }
   /** Hostiles for the difficulty, placed from the layout seed (the sentries stand on the roof from the start). */
-  spawnAll(difficulty = G.difficulty, rng = G.rng.layout) { spawnAll(this.w, difficulty, rng); }
+  spawnAll(difficulty = G.difficulty, rng = G.rng.layout, o = {}) { spawnAll(this.w, difficulty, rng, o); }
   /**
    * Solo: seed and reset, then the cold open (opts.coldOpen: Mission 2 chosen in Mission Select) or straight into the
    * air station lobby (a restart, or the lobby's own mission setup).
@@ -165,14 +173,29 @@ export class HighwirePhases {
     G.bus.emit('overwatch:end', { why, sentries: st.sentries });
     this.beginFastrope();
   }
-  /** FASTROPE: Wraith 1 flares into its hover 15 m over the helipad, facing north; the squad rides it in. */
+  /**
+   * FASTROPE: Wraith 1 flares into its hover 9 m over the helipad (y 15), facing north, the squad kneeling in its side
+   * doors; the ropes go out at the hover (systems/insertion.js). The Overwatch role stays aboard Wraith 2.
+   */
   beginFastrope() {
     const w = this.w, f = w.fleet;
     this.go('FASTROPE');
     const p = this.ensureLocal();
-    p.setState('hwSeated', { heli: p.hwSeat && p.hwSeat.heli === 'wraith2' ? 'wraith2' : 'wraith1', side: 'left' });
+    if (p.hwSeat && p.hwSeat.heli === 'wraith2') p.setState('hwSeated', { heli: 'wraith2', side: 'left' });
+    else p.setState('hwDoor');
+    this.insertion.start();
     G.audio.musicMode('hwDrums');
+    if (G.hud) G.hud.banner('FAST-ROPE', 'W slide · Shift brake · land at 4 m/s or less', '#56D8FF');
     f.ropeHover().then(() => { if (G.phase === 'FASTROPE') G.bus.emit('heli:hover', { id: 'wraith1' }); });
+  }
+  /** ROOF: everyone still in the fight is on the deck; the ropes are let go and Wraith 1 pulls off to its holding orbit. */
+  beginRoof() {
+    if (G.phase !== 'FASTROPE') return;
+    this.go('ROOF');
+    this.objectiveDone('fastrope');
+    this.w.fleet.holdOrbit();
+    G.audio.musicMode('hwStorm');
+    if (G.hud) G.hud.banner('ROOF', 'Secure the roof: the helipad, the bulkhead, the HVAC and the BMU gantry', '#56D8FF');
   }
   objectiveDone(id) {
     const m = G.mission;
@@ -237,24 +260,78 @@ export class HighwirePhases {
     const m = G.mission, keep = { score: m.score, points: m.points.length, startedAt: m.startedAt };
     const p = this.ensureLocal();
     p.locked = false;
-    if (p.state === 'hwSniping') p.setState('hwSeated', { heli: 'wraith1', side: 'left' });
+    if (p.state !== 'hwSeated') p.setState('hwSeated', { heli: 'wraith1', side: 'left' });
+    p.health = CONFIG.player.HEALTH; p.hurtFlash = 0;
     G.mission = freshHighwire();
     G.mission.startedAt = keep.startedAt;
     this.failed = null;
+    this.insertion.reset();
+    this.snaps = {};
     if (G.fx) G.fx.clear();
     if (G.gore) G.gore.clear();
     this.spawnAll();
     G.phase = 'BRIEFING';
     this.devJump('OVERWATCH');
   }
-  /** Test shortcuts (?mission=highwire&phase=): COLD_OPEN, LOBBY, BRIEFING (seated in Wraith 1), OVERWATCH (in orbit). */
+  /**
+   * Back to the roof as it was at the first touchdown: the same sentries alive on their patrols, the same alert,
+   * the score and stats as they were; the ropes lying coiled on the deck, Wraith 1 in its holding orbit.
+   */
+  restartRoof() {
+    const snap = this.snaps.roof, p = this.ensureLocal();
+    if (!snap) { this.restartOrbit(); return; }
+    this.restoreSnap(snap);
+    const w = this.w, f = w.fleet;
+    this.spawnAll(G.difficulty, mulberry32(G.seed ^ 0x4857), { only: snap.alive });
+    if (snap.alarm) for (const h of G.hijackers) if (h.brain && h.brain.onAlarm) h.brain.onAlarm();
+    w.station.group.visible = false;
+    w.storm.shelters[0] = null;
+    f.atOrbitEntry();
+    f.w1.m.setDoor('left', 1); f.w1.m.setDoor('right', 1); f.w1.m.cabinLight.intensity = HW.cine.CABIN_RED;
+    f.holdOrbit(true);
+    f.setRiding(null);
+    this.insertion.reset();
+    this.insertion.layCoiled();
+    G.phase = 'FASTROPE';
+    this.go('ROOF');
+    p.locked = false; p.health = CONFIG.player.HEALTH; p.hurtFlash = 0;
+    const cp = HW.checkpoints.roof;
+    p.setState('hwRoof', { pos: new THREE.Vector3(...cp.pos), yaw: cp.yaw });
+    G.audio.musicMode('hwStorm');
+  }
+  /** What a checkpoint keeps for its restart. */
+  takeSnap() {
+    const m = G.mission;
+    return {
+      score: m.score, points: m.points.length, stats: JSON.parse(JSON.stringify(m.stats)), alarm: m.alarm, alert: m.alert, everAlarm: !!m.everAlarm,
+      done: [...(m.done || [])], hull: m.highwire.wraith1Hull, civilianHits: m.civilianHits,
+      alive: new Set(G.hijackers.filter((h) => h.hostile).map((h) => h.id))
+    };
+  }
+  restoreSnap(snap) {
+    const m = G.mission;
+    m.result = null; m.reason = ''; m.endedAt = 0;
+    m.score = snap.score; m.points.length = Math.min(m.points.length, snap.points);
+    m.stats = JSON.parse(JSON.stringify(snap.stats));
+    m.alarm = snap.alarm; m.alert = snap.alert; m.everAlarm = snap.everAlarm; m.highwire.alarm = snap.alarm;
+    m.done = new Set(snap.done); m.highwire.wraith1Hull = snap.hull; m.civilianHits = snap.civilianHits;
+    m.outPlayers.clear();
+    this.failed = null;
+    if (G.hud) G.hud.hideFail();
+    if (G.fx) G.fx.clear();
+    if (G.gore) G.gore.clear();
+  }
+  /**
+   * Test shortcuts (?mission=highwire&phase=): COLD_OPEN, LOBBY, BRIEFING (seated in Wraith 1), OVERWATCH (in orbit),
+   * FASTROPE (the run in to the hover, the sentries as they stand), ROOF (on the deck after the fast-rope).
+   */
   devJump(ph) {
     const p = this.ensureLocal();
     if (ph === 'COLD_OPEN') { this.playColdOpen(); return; }
     if (ph === 'LOBBY') return;
     p.setState('hwSeated', { heli: 'wraith1', side: 'left' });
     if (ph === 'BRIEFING') { this.startBriefing(); return; }
-    if (ph === 'OVERWATCH') {
+    if (ph === 'OVERWATCH' || ph === 'FASTROPE' || ph === 'ROOF') {
       const f = this.w.fleet;
       this.go('BRIEFING');
       this.cine.seatCabin();
@@ -263,6 +340,13 @@ export class HighwirePhases {
       f.w2.m.setDoor('left', 1); f.w2.m.setDoor('right', 0);
       f.setRiding(f.w1, true);
       this.beginOverwatch();
+      if (ph === 'OVERWATCH') return;
+      this.overwatch.stop();
+      this.beginFastrope();
+      if (ph === 'FASTROPE') return;
+      G.mission.checkpoint = 'roof';
+      this.snaps.roof = this.takeSnap();
+      this.restartRoof();
     }
   }
   quitToTitle() {
@@ -285,6 +369,7 @@ export class HighwirePhases {
   // ---------------------------------------------------------------- checkpoints
   checkpoint(id, silent = false) {
     G.mission.checkpoint = id;
+    this.snaps[id] = this.takeSnap();
     G.bus.emit('checkpoint', { id });
     const cp = HW.checkpoints[id];
     if (!silent && G.hud) G.hud.toast('CHECKPOINT — ' + (cp ? cp.name : id.toUpperCase()), '#56D8FF', 2);
@@ -322,7 +407,8 @@ export class HighwirePhases {
     }
     G.phaseTime = (G.phaseTime || 0) + dt;
     this.overwatch.step(dt);
+    this.insertion.step(dt);
   }
-  frame(realDt) { this.overwatch.frame(realDt); }
-  dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); }
+  frame(realDt) { this.overwatch.frame(realDt); this.insertion.frame(); }
+  dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); this.insertion.dispose(); }
 }

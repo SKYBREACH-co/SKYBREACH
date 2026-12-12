@@ -4,11 +4,13 @@
 // (1/3 per second at point-blank, nothing beyond 250 m, four times as fast in a lightning flash); full, the sentry
 // radios and the tower goes to ALARM. An MR-12 round landing within 4 m makes him suspicious at once, within 2 m he
 // raises the alarm. After the alarm the sentries fire at Wraith 1 (OVERWATCH and FASTROPE): each round hits with
-// chance 0.25 x (1 - d / 200) and costs a hull point.
+// chance 0.25 x (1 - d / 200) and costs a hull point. Once the squad is on the ropes or the roof, a sentry on ALARM
+// shoots at the nearest operator he can see instead (Mission 1's hit roll; half the chance at a rider on a rope).
 import * as THREE from 'three';
 import { G } from '../../../state.js';
 import { HW } from '../config.js';
 import { BAG } from '../models/kit.js';
+import { CONFIG, DIFFICULTY } from '../../../config.js';
 import { clamp, dampAngle, wrapAngle } from '../../../utils.js';
 
 const SN = HW.sniper, HE = HW.heli, D2R = HW.DEG;
@@ -121,7 +123,9 @@ export class SentryBrain {
     if (!h.hostile) { h.speed = 0; return; }
     this.t += dt;
     const heli = this.heli;
-    if (this.mode === 'alarm' && heli && this.heliInPlay()) this.engageHeli(dt, heli);
+    const op = this.mode === 'alarm' ? this.pickOperator(dt) : null;
+    if (op) this.engageOperator(dt, op);
+    else if (this.mode === 'alarm' && heli && this.heliInPlay()) this.engageHeli(dt, heli);
     else if (this.mode === 'suspicious') this.searchStep(dt);
     else this.patrolStep(dt);
     // spotting Wraith 1 and bodies on the roof (sight lines at 10 Hz)
@@ -264,6 +268,84 @@ export class SentryBrain {
     this.shootHeli(heli);
     F.burst--;
     F.next = F.burst > 0 ? 60 / HW.weapons.ar9.rpm : rand(SE.BURST_GAP[0], SE.BURST_GAP[1]);
+  }
+
+  // ---------------------------------------------------------------- ALARM: firing at the squad on the ropes and the roof
+  /**
+   * The operator to shoot at: the nearest one in the open (on a rope or the roof, see Player.hwBody) with a clear line,
+   * re-chosen twice a second. Returns the target's hwBody, or null.
+   */
+  pickOperator(dt) {
+    this.pickT = (this.pickT || 0) - dt;
+    if (this.pickT > 0) return this.target && this.target.exposed && this.target.alive ? this.target : null;
+    this.pickT = 0.5;
+    const h = this.h, sp = G.world.tower.space;
+    const eye = _w.copy(h.pos); eye.y += 1.55;
+    let best = null, bd = SE.SHOOT_RANGE;
+    for (const p of G.players.values()) {
+      const b = p.hwBody;
+      if (!b || !b.exposed || !b.alive) continue;
+      const d = eye.distanceTo(b.chest);
+      if (d < bd && sp.los(eye, b.chest)) { bd = d; best = b; }
+    }
+    this.target = best;
+    return best;
+  }
+  engageOperator(dt, b) {
+    const h = this.h;
+    h.speed = 0;
+    _d.subVectors(b.chest, h.pos);
+    const want = Math.atan2(-_d.x, -_d.z);
+    h.yaw = dampAngle(h.yaw, want, 5, dt);
+    this.lookYaw = dampAngle(this.lookYaw, 0, 6, dt);
+    const elev = Math.atan2(_d.y - 1.4, Math.hypot(_d.x, _d.z));
+    this.aimPitch = dampAngle(this.aimPitch, clamp(elev, -0.9, 1.2), 6, dt);
+    h.a.setAim(this.aimPitch, 1);
+    if (Math.abs(wrapAngle(want - h.yaw)) > 0.3) return;
+    const F = this.fire;
+    F.next -= dt;
+    if (F.next > 0) return;
+    if (F.burst <= 0) F.burst = Math.round(rand(SE.BURST[0], SE.BURST[1]));
+    this.shootOperator(b);
+    F.burst--;
+    F.next = F.burst > 0 ? 60 / HW.weapons.ar9.rpm : rand(SE.BURST_GAP[0], SE.BURST_GAP[1]);
+  }
+  /**
+   * One AR-9 round at an operator: Mission 1's hit roll (difficulty accuracy x sqrt(1 - d / 45), moving x0.75, running
+   * x0.5), x0.5 at a rider on a rope, x0.7 from inside a rotor's wash. A hit lands on a rolled body part; a miss
+   * strikes within 0.6 m of them.
+   */
+  shootOperator(b) {
+    const h = this.h, def = CONFIG.weapons.ar9, AIc = CONFIG.ai;
+    const muzzle = this.muzzle(_m).clone();
+    const d = muzzle.distanceTo(b.chest);
+    const acc = (DIFFICULTY[G.difficulty] || DIFFICULTY.operator).accuracy;
+    const wash = G.world.tower.fleet.wash.accuracyMult(h.pos);
+    const moveF = b.still ? 1 : b.running ? 0.5 : 0.75;
+    const chance = acc * Math.sqrt(clamp(1 - d / SE.HIT_RANGE, 0, 1)) * moveF * (b.onRope ? HW.hostiles.ROPE_HIT : 1) * wash;
+    const dir = _d.subVectors(b.chest, muzzle).normalize().clone();
+    G.fx.muzzle(muzzle, dir, SE.FLASH_SCALE * 0.6, false);
+    h.a.kick(0.5);
+    G.audio.sfx('hwAR9', { pos: muzzle, gain: 0.95, rate: rand(0.95, 1.05), ref: 8 });
+    G.bus.emit('npc:shot', { id: h.id, target: b.id, pos: muzzle, dir });
+    const ow = G.phases && G.phases.overwatch;
+    if (Math.random() < chance) {
+      const R = AIc.PART_ROLL, headP = G.difficulty === 'tierOne' ? AIc.HEAD_ROLL_TIER_ONE : R.head, r = Math.random();
+      const part = r < headP ? 'head' : r < headP + R.torso ? 'chest' : r < headP + R.torso + R.arms ? 'arm' : 'leg';
+      const mult = part === 'head' ? def.head : part === 'chest' ? 1 : 0.75;
+      if (ow) ow.tracers.add(muzzle, b.chest, SE.TRACER_SPEED, 6, [1, 0.75, 0.45]);
+      if (b.player && b.player.local) b.player.damage(def.damage * mult, { part, dir, from: muzzle, weapon: 'ar9', by: h.id, onRope: b.onRope });
+      else G.bus.emit('npc:hit', { target: b.id, amount: def.damage * mult, info: { part, weapon: 'ar9', by: h.id } });
+      return;
+    }
+    _v.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.25, AIc.MISS_RADIUS));
+    const aim = _w.copy(b.chest).add(_v);
+    const md = aim.sub(muzzle).normalize();
+    const env = G.world.tower.space.raycast(muzzle, md, 120, _hit);
+    const end = env ? env.point.clone() : muzzle.clone().addScaledVector(md, 120);
+    if (ow) ow.tracers.add(muzzle, end, SE.TRACER_SPEED, 6, [1, 0.75, 0.45]);
+    if (env) G.fx.impact(env.point.clone(), env.normal.clone(), env.surface === 'glass' ? 'window' : env.surface === 'metal' ? 'steel' : env.surface, md.clone(), { gain: 0.5 });
+    if (b.player && b.player.local && d > 2 && Math.random() < 0.4) G.audio.sfx('hwSnap', { gain: 0.5, rate: rand(0.9, 1.15) });
   }
   muzzle(out) {
     const w = this.h.weapon, s = w && w.userData.sockets && w.userData.sockets.muzzle;

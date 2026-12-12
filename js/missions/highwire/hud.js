@@ -3,14 +3,19 @@
 // the objective top left, the squad's boarding state top right in the lobby, and the ten objectives on Tab. In
 // OVERWATCH: the MR-12's scope (black ring vignette that slides with the sway, mil-dot reticle zeroed at 150 m, the
 // range under the reticle, wind arrow and speed, the ballistic dot on Recruit and Operator, breath bar, rounds),
-// the rifle's crosshair and rounds unscoped, Wraith 1's hull bar top centre, tag diamonds and spot warnings.
+// the rifle's crosshair and rounds unscoped, Wraith 1's hull bar top centre, tag diamonds and spot warnings. On the
+// fast-rope: slide speed (coloured by the touchdown grade it would earn), height to the deck and glove heat, right
+// middle, and the landing grade popup. In the open (rope, roof, downed): Mission 1's health and bleed-out panels.
 import * as THREE from 'three';
 import { G } from '../../state.js';
-import { DIFFICULTY, ROLES } from '../../config.js';
+import { CONFIG, DIFFICULTY, ROLES } from '../../config.js';
 import { el, formatTime, clamp } from '../../utils.js';
 import { HW, OBJECTIVES } from './config.js';
+import { hwOn } from './hwbus.js';
 
-const S = HW.sniper;
+const S = HW.sniper, FR = HW.fastrope;
+const GRADE_COLOUR = { clean: '#56D8FF', hard: '#FFC24A', heavy: '#FF8A3A', downed: '#FF4A3A' };
+const OUTSIDE = new Set(['hwFastrope', 'hwRoof', 'hwDowned']);
 const _p = new THREE.Vector3();
 const MIL = 0.18 / Math.PI;    // one milliradian in degrees (0.0573)
 
@@ -53,6 +58,17 @@ export class HighwireHud {
     // markers over sentries: tags (diamonds) and spot warnings
     this.marks = [];
     this.markRoot = mk('hw-marks');
+    // the fast-rope: speed, height to the deck, glove heat
+    const rope = mk('hw-rope');
+    rope.innerHTML = '<div class="rp"><span>SLIDE</span><b class="sp"></b><em>M/S</em></div><div class="rp"><span>DECK</span><b class="ht"></b><em>M</em></div>' +
+      '<div class="rh"><span>GLOVES</span><div class="bar"><i></i></div></div>';
+    Object.assign(this.els, { rope, rSp: rope.querySelector('.sp'), rHt: rope.querySelector('.ht'), rHeat: rope.querySelector('.bar i'), rH: rope.querySelector('.rh') });
+    // touchdown grades on the shared popup, held a little longer than a hit's
+    hwOn('hw:popup', (d) => {
+      if (!d || !G.local || d.id !== undefined && d.id !== G.local.id) return;
+      hud.popup(d.text, GRADE_COLOUR[d.kind] || '#E6EDF3');
+      hud.popT = FR.POPUP_T;
+    });
   }
 
   /** The objective in play: the lobby's own, or the phase's, with what is left of it. */
@@ -97,6 +113,43 @@ export class HighwireHud {
     this.updateScope(sniping && info.scope.on ? info.scope : null);
     this.updateRifle(sniping && !info.scope.on ? info.scope : null);
     this.updateMarks(on && G.phase === 'OVERWATCH');
+    this.updateRope(on && p.state === 'hwFastrope' ? info.rope : null);
+    this.updateOutside(hud, p, info, on && OUTSIDE.has(p.state), realDt);
+  }
+
+  // ---------------------------------------------------------------- the fast-rope and the open
+  updateRope(r) {
+    const E = this.els;
+    show(E.rope, !!r);
+    if (!r) return;
+    const g = r.speed <= FR.GRADE.clean ? 'clean' : r.speed <= FR.GRADE.hard ? 'hard' : r.speed <= FR.GRADE.heavy ? 'heavy' : 'downed';
+    setText(E.rSp, r.speed.toFixed(1));
+    if (E.rSp._g !== g) { E.rSp._g = g; E.rSp.style.color = GRADE_COLOUR[g]; }
+    setText(E.rHt, r.height.toFixed(1));
+    const k = clamp(r.heat / FR.HEAT_LIMIT, 0, 1), w = (k * 100).toFixed(1) + '%';
+    if (E.rHeat._w !== w) { E.rHeat._w = w; E.rHeat.style.width = w; }
+    E.rH.classList.toggle('hot', !!r.hot);
+    E.rH.classList.toggle('smoke', !!r.smoking);
+  }
+  /** Health in the open (Mission 1's interior panel), the bleed-out panel, and the heartbeat under 40. */
+  updateOutside(hud, p, info, on, realDt) {
+    if (!on) return;
+    const down = p.state === 'hwDowned' && !!info.downed;
+    show(hud.ihealth, !down);
+    if (!down) {
+      hud.ihFill.style.width = clamp(p.health, 0, 100) + '%';
+      hud.ihFill.style.background = p.health < CONFIG.player.LOW_HEALTH ? '#FF4A3A' : '#56D8FF';
+      setText(hud.ihNum, String(Math.ceil(p.health)));
+    }
+    show(hud.down, down && !hud.failOn);
+    if (down) {
+      const sec = Math.ceil(info.downed.left);
+      setText(hud.downS, 'BLEEDING OUT  0:' + String(sec).padStart(2, '0') + (G.mode === 'solo' ? '' : '  ·  HOLD ON FOR A MEDIC'));
+    }
+    if (!down && p.health < CONFIG.player.LOW_HEALTH && p.health > 0) {
+      this.heartT = (this.heartT || 0) - realDt;
+      if (this.heartT <= 0) { this.heartT = 0.6 + p.health / CONFIG.player.LOW_HEALTH * 0.6; G.audio.sfx('heartbeat', { gain: 0.5 }); }
+    }
   }
 
   // ---------------------------------------------------------------- OVERWATCH

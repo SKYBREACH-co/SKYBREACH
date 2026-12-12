@@ -108,6 +108,30 @@ about 6 s at 120 m (much quicker in a lightning flash), or a miss landing within
 miss within 4 m makes him suspicious. After an Alarm the sentries fire on Wraith 1: its hull (top centre) losing all 100
 points fails the mission and restarts the orbit. The phase ends when every sentry is down or the second lap is flown.
 
+**Fast-rope (from Wraith 1's side doors to the helipad):**
+
+| Key | Action |
+| --- | --- |
+| F | Grab the rope at the door once the crew chief has thrown it out |
+| W | Slide: eases the brake right off |
+| Left Shift | Brake (hold): up to 14 m/s² of grip |
+| A / D | Turn round the rope |
+| I J K L | Look round (the camera sits 4 m behind and above you) |
+
+Wraith 1 runs in and holds a hover 9 m over the helipad with both doors open; the squad goes down two at a time, one per
+rope, and a rider cannot close to within 3 m of the one below. With neither key held you keep a working grip and pick up
+speed slowly; W lets you drop almost freely. Braking heats the gloves: past 100 they smoke and only grip half as hard
+(the bar on the right turns red above 80), and they cool while you ease off. The speed on the right is coloured by the
+landing it would earn: **Clean** at 4 m/s or less (+150), **Hard** up to 6 m/s (10 damage), **Heavy** up to 9 m/s (30
+damage and a 1.5 s stagger), and faster than that you are down. On Recruit the gloves bring you to 3 m/s over the last 3 m
+by themselves. The rope swings with the helicopter and the rotor wash, and if the roof is not clear, surviving sentries
+fire at the riders (at half their usual accuracy). The first touchdown sets the roof checkpoint; once everyone is down the
+crew chief lets the ropes fall and Wraith 1 pulls off to its holding orbit.
+
+**On the roof:** W A S D walk, Shift run, C crouch, I J K L turn the camera (3.5 m over your shoulder). The rotor wash
+pushes you outwards and slows you walking into it. Down in the open, you have 45 s to bleed out (20 s if you go down
+again within a minute); solo, F restarts from the checkpoint.
+
 ### Controls (hardware keyboard)
 
 The left hand stays on WASD and the right hand on I J K L for the camera. No mouse or trackpad is used during play.
@@ -291,7 +315,7 @@ These URL parameters are for development:
 - `?dev` exposes test helpers on `G.dev`.
 - `?debug=anim|audio|fly` opens the animation viewer, the sound board or a free camera.
 - `?mission=highwire&solo` starts Mission 2 at the air station lobby (skipping the cold open), and
-  `&phase=COLD_OPEN|LOBBY|BRIEFING|OVERWATCH` jumps to that point.
+  `&phase=COLD_OPEN|LOBBY|BRIEFING|OVERWATCH|FASTROPE|ROOF` jumps to that point.
 
 ## Notes on Mission 2's layout
 

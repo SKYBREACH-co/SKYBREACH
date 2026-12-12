@@ -79,14 +79,14 @@ export class StationWalker {
   }
 }
 
-function placeUpright(p, pos, yaw) { p.c.root.position.copy(pos); p.c.root.quaternion.setFromAxisAngle(_up, yaw); }
-function footsteps(p, speed, dt, sound) {
+export function placeUpright(p, pos, yaw) { p.c.root.position.copy(pos); p.c.root.quaternion.setFromAxisAngle(_up, yaw); }
+export function footsteps(p, speed, dt, sound) {
   if (speed < 0.2) return;
   const prev = p.footPhase || 0;
   p.footPhase = prev + speed * dt / (speed > 2.5 ? 1.2 : 0.75);
   if (Math.floor(prev) !== Math.floor(p.footPhase)) { G.audio.sfx(sound, { gain: speed > 2.5 ? 0.8 : 0.5, rate: 0.9 + Math.random() * 0.2 }); if (Math.random() < 0.4) G.audio.sfx('gear', { gain: 0.4 }); }
 }
-function tower() { return G.world.tower; }
+export function tower() { return G.world.tower; }
 
 /** The seat in a Wraith's cabin for a player (model frame): the squad on the forward bench, Overwatch in the door. */
 function seatFor(heliId, slot) {

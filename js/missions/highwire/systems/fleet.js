@@ -69,10 +69,18 @@ export class Fleet {
       this.w1.fly(approachToHover(from), { speed: 14, onEnd: () => { this.w1.hover(V(HW.tower.HOVER), 0); this.w1.hoverP.k = 1; resolve(); } });
     });
   }
-  /** After the fast-rope: pull off to the 150 m holding orbit. */
-  holdOrbit() {
-    const R = H.HOLD_ORBIT;
-    this.w1.orbit({ r: R.r, y: R.y, v: H.ORBIT.v * 1.4, dir: 1, a0: Math.atan2(-this.w1.pos.z, this.w1.pos.x) });
+  /**
+   * After the fast-rope: pull off forwards out of the hover, climbing, and curl left on to the 150 m holding orbit at
+   * its north point (anticlockwise from above, so heading west there). instant: already on the orbit (a restart).
+   */
+  holdOrbit(instant = false) {
+    const R = H.HOLD_ORBIT, w1 = this.w1, aE = Math.PI / 2 + 0.25;
+    const orbit = () => w1.orbit({ r: R.r, y: R.y, v: H.ORBIT.v * 1.4, dir: 1, a0: aE });
+    w1.spinUp(w1.fullRps); w1.sway = 1;
+    if (instant) { w1.rps = w1.fullRps; w1.place(orbitPoint(aE, R.r, R.y), aE); orbit(); return; }
+    const p0 = w1.pos.clone();
+    const curve = new THREE.CatmullRomCurve3([p0, V([p0.x + 1, p0.y + 5, p0.z - 35]), V([12, (p0.y + R.y) / 2 + 6, -100]), orbitPoint(Math.PI / 2, R.r, R.y), orbitPoint(aE, R.r, R.y)]);
+    w1.fly(curve, { speed: 16, onEnd: orbit });
   }
   /** Hawk's hover 80 m south of the tower, level with the Sky Lounge (the Overwatch role's interior position). */
   hawkHover() { this.w2.fly(new THREE.CatmullRomCurve3([this.w2.pos.clone(), V([0, 10, 150]), V(H.HAWK_HOVER)]), { speed: 18, onEnd: () => this.w2.hover(V(H.HAWK_HOVER), Math.PI) }); }

@@ -91,6 +91,7 @@ export class HighwirePhases {
     if (this.overwatch) this.overwatch.stop();
     if (this.insertion) this.insertion.reset();
     if (this.roof) this.roof.reset();
+    if (this.glass) this.glass.reset();
     this.snaps = {};
     G.bus.emit('mission:reset');
   }
@@ -275,6 +276,7 @@ export class HighwirePhases {
     if (G.combat) { G.combat.reset(); G.combat.setup(p); }
     if (G.fx) G.fx.clear();
     if (G.gore) G.gore.clear();
+    if (this.glass) this.glass.reset();
     this.spawnAll();
     G.phase = 'BRIEFING';
     this.devJump('OVERWATCH');
@@ -314,7 +316,8 @@ export class HighwirePhases {
     return {
       score: m.score, points: m.points.length, stats: JSON.parse(JSON.stringify(m.stats)), alarm: m.alarm, alert: m.alert, everAlarm: !!m.everAlarm,
       done: [...(m.done || [])], hull: m.highwire.wraith1Hull, civilianHits: m.civilianHits,
-      alive: new Set(G.hijackers.filter((h) => h.hostile).map((h) => h.id))
+      alive: new Set(G.hijackers.filter((h) => h.hostile).map((h) => h.id)),
+      glass: this.glass ? this.glass.snapshot() : null
     };
   }
   restoreSnap(snap) {
@@ -329,7 +332,11 @@ export class HighwirePhases {
     if (G.hud) G.hud.hideFail();
     if (G.fx) G.fx.clear();
     if (G.gore) G.gore.clear();
+    // the glass as it was (after gore's clear: the blood on it counts towards the decal cap again)
+    if (this.glass) this.glass.restore(snap.glass);
   }
+  /** The tower's breakable glass (none in the Mission Select picture). */
+  get glass() { return this.w && this.w.space ? this.w.space.glass : null; }
   /**
    * Test shortcuts (?mission=highwire&phase=): COLD_OPEN, LOBBY, BRIEFING (seated in Wraith 1), OVERWATCH (in orbit),
    * FASTROPE (the run in to the hover, the sentries as they stand), ROOF (on the deck after the fast-rope).

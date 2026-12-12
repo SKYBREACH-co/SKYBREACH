@@ -144,6 +144,24 @@ reloading turn your body to the crosshair. The rotor wash pushes you outwards an
   flashbangs within 30 m.
 - **Securing the roof.** The roof is secure once every sentry is down. A sentry shot at the BMU gap can go over it.
 
+**Glass.** Halcyon Tower's glass breaks under rounds, bodies and frame charges:
+
+- **The curtain wall** (every pane on floors 61 to 63, and the south face of floor 60) is laminated. Each round leaves a
+  hole with a spider-web crack and carries on through with 80% of its damage and up to 0.5° more spread. Six hits within
+  30 cm open a ragged hole you can shoot and see through. A frame charge tears the whole pane out: it sags, then falls as
+  8 to 14 large pieces that break up where they land. The other panes on floors 59 and 60 are fixed and stop rounds, as
+  do the dark spandrels between the floors.
+- **Tempered glass** (the Sky Lounge's balustrades, the bar platforms' rails and the screens behind the bars) bursts into
+  60 to 120 small cubes on the first round. A body thrown into it faster than 3 m/s breaks it and leaves blood-smeared
+  shards in the frame; slower, the glass holds it.
+- **The glass floor** of the bar platforms cracks under fire but never breaks, and stops the round.
+- **A blown window lets the storm in.** Rain sprays 3 m into the room, papers and napkins lift off the floor and fly, the
+  drapes beside the opening billow and flap, and the wind roars.
+- **Blood on glass** sticks to the pane, and on Full three drips run 0.6 m down it over 4 s (Reduced: splats only; Off:
+  none). Splats on glass count towards Mission 1's decal cap (300 on Full, 100 on Reduced; glass may take half), and at
+  most 600 shards are out at once (the oldest go first). Settled shards stay where they fell.
+- Sight lines pass through all glass, cracked or whole: a hostile can see you through a pane.
+
 Down in the open, you have 45 s to bleed out (20 s if you go down again within a minute); solo, F restarts from the
 checkpoint.
 
@@ -340,3 +358,6 @@ These URL parameters are for development:
 - **Rooftop sentry S2.** The specification stands S2 at (+16, 0, −16), which is inside the north-east HVAC unit
   (4.0 × 2.5 m, centred at (+15, 0, −15)). S2 stands just east of the unit instead, at (+17.8, 0, −16), between it and
   the lattice mast, still facing south.
+- **Drapes.** The specification has curtains flapping at blown-out panes but lists no curtains in the rooms. Floor-length
+  drapes hang beside the Sky Lounge's breakable windows (the mezzanine's and the south side of the hall), one at each
+  pane's left-hand fin, so there is something for the wind to move.

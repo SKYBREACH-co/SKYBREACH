@@ -175,17 +175,23 @@ export function buildSkyLounge(space, groups) {
     [[LV.WINGS.x[0], LV.WINGS.z[0]], [LV.WINGS.x[1], LV.WINGS.z[0]]], [[-LV.WINGS.x[1], LV.WINGS.z[0]], [-LV.WINGS.x[0], LV.WINGS.z[0]]],
     [[LV.BRIDGE.x[0], LV.BRIDGE.z[0]], [LV.BRIDGE.x[1], LV.BRIDGE.z[0]]], [[LV.BRIDGE.x[0], LV.BRIDGE.z[1]], [LV.BRIDGE.x[1], LV.BRIDGE.z[1]]]
   ];
-  const balGlass = [], rails = [];
-  const BH = LV.BALUSTRADE;
+  // each run is cut into tempered panes no wider than 1.2 m (the glass system draws and breaks them), with gilt posts
+  // between them; the handrail stops rounds
+  const rails = [];
+  const BH = LV.BALUSTRADE, TW = HW.glass.TEMP_PANEL;
+  let balN = 0;
   for (const [[ax, az], [bx, bz]] of balLines) {
     const len = Math.hypot(bx - ax, bz - az), cx = (ax + bx) / 2, cz = (az + bz) / 2, rot = [0, -Math.atan2(bz - az, bx - ax), 0];
-    balGlass.push(box(len, BH - 0.08, 0.02, [cx, yM + (BH - 0.08) / 2, cz], rot));
+    const n = Math.ceil(len / TW), tx = (bx - ax) / len, tz = (bz - az) / len;
+    for (let k = 0; k < n; k++) {
+      const m = (k + 0.5) / n;
+      space.addPane({ id: 'bal' + balN++, kind: 'temp', centre: [ax + (bx - ax) * m, yM + 0.04 + (BH - 0.08) / 2, az + (bz - az) * m], normal: [-tz, 0, tx], up: [0, 1, 0], w: len / n - 0.03, h: BH - 0.08, level: 'f61' });
+      if (k) rails.push(box(0.035, BH - 0.02, 0.035, [ax + (bx - ax) * k / n, yM + (BH - 0.02) / 2, az + (bz - az) * k / n]));
+    }
     rails.push(box(len, 0.05, 0.08, [cx, yM + BH, cz], rot));
     const xa = Math.min(ax, bx) - 0.04, xb = Math.max(ax, bx) + 0.04, za = Math.min(az, bz) - 0.04, zb = Math.max(az, bz) + 0.04;
-    f61.box(xa, xb, yM, yM + BH, za, zb, 'glass', { kind: 'balustrade' });
+    f61.box(xa, xb, yM + BH - 0.03, yM + BH + 0.03, za, zb, 'metal', { kind: 'handrail' });
   }
-  const balMat = mat({ colour: '#cfe4ea', roughness: 0.05, metalness: 0 }, { physical: true, transparent: true, opacity: 0.18, depthWrite: false });
-  group.add(new THREE.Mesh(BAG.add(merge(balGlass)), balMat));
   group.add(new THREE.Mesh(BAG.add(merge(rails)), giltMat));
 
   // ---------------------------------------------------------------- the mezzanine stairs (two straight flights)
@@ -275,11 +281,30 @@ export function buildSkyLounge(space, groups) {
     f60.solid(Math.min(ca, cb), Math.max(ca, cb), -15.85, -15.15, B.y + 1.1 - y0, 'plastic', CELL.LOW);
     for (let k = 0; k < 3; k++) barGeos.push(box(Math.abs(cb - ca), 0.04, 0.35, [(ca + cb) / 2, B.y + 1.2 + k * 0.5, -20.2]));
     for (let k = 0; k < 3; k++) for (let x = Math.min(ca, cb) + 0.2; x < Math.max(ca, cb) - 0.2; x += 0.16 + rng() * 0.1) bottleSpots.push([x, B.y + 1.22 + k * 0.5, -20.2 + (rng() - 0.5) * 0.1, 0.8 + rng() * 0.5]);
-    f60.solid(Math.min(ca, cb), Math.max(ca, cb), -20.5, -20, 2.8, 'glass', CELL.WALL);
-    // the platform's edge rail on the hall side (east-west) except at the steps
-    platFrame.push(box(0.04, 1.0, B.z[1] - B.z[0], [sx > 0 ? xa : xb, B.y + 0.5, zc]));
-    f60.box(sx > 0 ? xa - 0.05 : xb - 0.05, sx > 0 ? xa + 0.05 : xb + 0.05, B.y, B.y + 1.0, B.z[0], B.z[1], 'glass', { kind: 'rail' });
-    f60.cells(sx > 0 ? xa - 0.1 : xb - 0.1, sx > 0 ? xa + 0.1 : xb + 0.1, B.z[0], B.z[1], CELL.WALL);
+    // behind the shelves, a tempered glass screen lit from behind (2.2 m tall, panes no wider than 1.2 m)
+    f60.cells(Math.min(ca, cb), Math.max(ca, cb), -20.5, -20, CELL.WALL);
+    const sw = Math.abs(cb - ca), sn = Math.ceil(sw / TW), sh = y0 + 2.8 - B.y;
+    for (let k = 0; k < sn; k++) {
+      space.addPane({ id: 'barBack' + (sx > 0 ? 'E' : 'W') + k, kind: 'temp', centre: [Math.min(ca, cb) + sw * (k + 0.5) / sn, B.y + sh / 2, -20.45], normal: [0, 0, 1], up: [0, 1, 0], w: sw / sn - 0.03, h: sh - 0.04, level: 'f60' });
+      if (k) platFrame.push(box(0.04, sh, 0.06, [Math.min(ca, cb) + sw * k / sn, B.y + sh / 2, -20.45]));
+    }
+    platFrame.push(box(sw, 0.06, 0.08, [(ca + cb) / 2, B.y + sh, -20.45]));
+    // the platform's edge rail on the hall side (north-south): tempered glass under a dark handrail
+    const ex = sx > 0 ? xa : xb, rl = B.z[1] - B.z[0], rn = Math.ceil(rl / TW);
+    for (let k = 0; k < rn; k++) {
+      space.addPane({ id: 'barRail' + (sx > 0 ? 'E' : 'W') + k, kind: 'temp', centre: [ex, B.y + 0.03 + 0.47, B.z[0] + rl * (k + 0.5) / rn], normal: [1, 0, 0], up: [0, 1, 0], w: rl / rn - 0.03, h: 0.94, level: 'f60' });
+      if (k) platFrame.push(box(0.04, 0.98, 0.04, [ex, B.y + 0.49, B.z[0] + rl * k / rn]));
+    }
+    platFrame.push(box(0.07, 0.05, rl, [ex, B.y + 1.0, zc]));
+    f60.box(ex - 0.05, ex + 0.05, B.y + 0.97, B.y + 1.03, B.z[0], B.z[1], 'metal', { kind: 'handrail' });
+    f60.cells(ex - 0.1, ex + 0.1, B.z[0], B.z[1], CELL.WALL);
+    // the glass floor: 1.5 m panels in thin dark frames (they crack, never break)
+    const FP = HW.glass.FLOOR_PANEL, fnx = Math.round((xb - xa) / FP), fnz = Math.round((B.z[1] - B.z[0]) / FP), fw = (xb - xa) / fnx, fd = (B.z[1] - B.z[0]) / fnz;
+    for (let i = 0; i < fnx; i++) for (let j = 0; j < fnz; j++) {
+      space.addPane({ id: 'barFloor' + (sx > 0 ? 'E' : 'W') + (i * fnz + j), kind: 'floor', centre: [xa + fw * (i + 0.5), B.y, B.z[0] + fd * (j + 0.5)], normal: [0, 1, 0], up: [0, 0, -1], w: fw, h: fd, level: 'f60' });
+    }
+    for (let i = 1; i < fnx; i++) platFrame.push(box(0.03, 0.008, B.z[1] - B.z[0], [xa + fw * i, B.y + 0.002, zc]));
+    for (let j = 1; j < fnz; j++) platFrame.push(box(xb - xa, 0.008, 0.03, [cx, B.y + 0.002, B.z[0] + fd * j]));
   }
   const glassFloorMat = mat({ colour: '#bfe0e8', roughness: 0.05, metalness: 0 }, { physical: true, transparent: true, opacity: 0.35, depthWrite: false });
   const glassFloor = new THREE.Mesh(BAG.add(merge(platGlass)), glassFloorMat);

@@ -36,6 +36,7 @@ export class Gore {
     this.group = new THREE.Group(); this.group.name = 'gore';
     cabin.group.add(this.group);
     this.splats = new DecalSet(this.group, makeBloodSplats(), 3, 2, GO.DECALS_FULL, { roughness: 0.22 });
+    this.glassDecals = 0;                 // splats drawn on panes of glass (Mission 2): they count towards the cap
     // blood pools: glossy lobed discs, one instance per corpse
     const pg = new THREE.CircleGeometry(1, 28); pg.rotateX(-Math.PI / 2);
     this.poolMesh = new THREE.InstancedMesh(pg, new THREE.MeshStandardMaterial({ color: '#FFFFFF', alphaMap: makePoolBlob(), roughness: 0.15, metalness: 0.05,
@@ -132,8 +133,29 @@ export class Gore {
   spatter(from, dir, range, cell, size) {
     const hit = raycastCabin(this.cab, from, dir, range, _ray);
     if (!hit) return false;
+    // a pane of glass (Mission 2) takes the splat itself: drawn on the pane, counted towards the decal cap
+    if (hit.pane && this.cab.glass && this.cab.glass.bleed(hit.pane, hit.point, size, dir)) return true;
     this.splats.add(hit.point, hit.normal, size, cell, _c.set(Math.random() < 0.5 ? '#6A0808' : '#7A0A0A'), 1);
     return true;
+  }
+
+  /** The decal cap for the current gore setting (Mission 1's caps; blood on glass counts towards them). */
+  decalCap() { const m = this.setting; return m === 'full' ? GO.DECALS_FULL : m === 'reduced' ? GO.DECALS_REDUCED : 0; }
+  /**
+   * A splat drawn on a pane of glass takes one decal from the cap: the other decals' share shrinks to make room (the
+   * oldest fade). Glass may hold at most half the cap; false when it is full (or gore is off).
+   */
+  takeGlassDecal() {
+    const cap = this.decalCap();
+    if (this.glassDecals >= cap / 2) return false;
+    this.glassDecals++;
+    this.splats.setCap(cap - this.glassDecals);
+    return true;
+  }
+  /** The splats on glass now (a pane with blood on it broke, or a checkpoint put them back): the other decals get the rest of the cap. */
+  setGlassDecals(n) {
+    this.glassDecals = Math.max(0, n);
+    this.splats.setCap(Math.max(0, this.decalCap() - this.glassDecals));
   }
 
   /** A blood drop reaching the floor leaves a small decal (throttled so sprays don't flood the cap). */
@@ -434,7 +456,7 @@ export class Gore {
   // ---------------------------------------------------------------- per step
   update(dt) {
     const mode = this.setting;
-    if (mode !== this.mode) { this.mode = mode; this.splats.setCap(mode === 'full' ? GO.DECALS_FULL : mode === 'reduced' ? GO.DECALS_REDUCED : 0); }
+    if (mode !== this.mode) { this.mode = mode; this.splats.setCap(Math.max(0, this.decalCap() - this.glassDecals)); }
     if (this.dropT > 0) this.dropT -= dt;
     this.splats.update(dt);
     for (const g of this.gibs) if (!g.frozen) this.stepGib(g, dt);
@@ -495,6 +517,8 @@ export class Gore {
   /** Mission reset: every decal, pool, gib and spurt goes (bodies are their owners' to remove). */
   clear() {
     this.splats.clear();
+    this.glassDecals = 0;
+    this.splats.setCap(this.decalCap());
     for (const g of this.gibs) if (g.obj.parent) g.obj.parent.remove(g.obj);
     this.gibs.length = 0; this.spurts.length = 0;
     this.pools.length = 0; this.poolMesh.count = 0;

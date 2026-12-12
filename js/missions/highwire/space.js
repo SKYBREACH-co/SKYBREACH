@@ -8,6 +8,7 @@ import { G } from '../../state.js';
 import { Grid, CELL, raycastBoxes, gridLOS } from '../../physics/collision.js';
 import { Pathfinder } from '../../ai/pathfinding.js';
 import { HW } from './config.js';
+import { impactSurface } from './physics/ballistics.js';
 
 export const GLASS = HW.grid.GLASS;
 const T = HW.tower, GR = HW.grid;
@@ -145,6 +146,7 @@ export class TowerSpace {
     this.levels = {}; this.order = [];
     this.links = [];
     this.glass = null;                    // the GlassSystem (panes, cracks, shards) once built
+    this.paneSpecs = [];                  // interior panes registered while the floors are built (the glass system takes them)
     this.solids = [];                     // boxes outside any level (the lower tower, the mast)
     this.active = true;
     this.mode = 'lit';                    // 'lit' | 'dark' (power cut: 10% red emergency light)
@@ -175,6 +177,11 @@ export class TowerSpace {
     return l;
   }
   solid(min, max, surface = 'plastic') { const b = { min: new THREE.Vector3(...min), max: new THREE.Vector3(...max), surface, enabled: true }; this.solids.push(b); return b; }
+  /**
+   * An interior glass pane (the glass system builds it): { id, kind ('temp' tempered | 'floor' glass floor), centre,
+   * normal, up (in the pane), w, h, level, cells ({ level, r: [x0, x1, z0, z1] }: grid cells that open when it breaks) }.
+   */
+  addPane(spec) { this.paneSpecs.push(spec); return spec; }
   finish() { for (const L of this.order) L.finish(); }
 
   // ---------------------------------------------------------------- where things are
@@ -255,7 +262,7 @@ export class TowerSpace {
     }
     if (this.glass) {
       const gh = this.glass.raycast(ro, rd, bestT, opts.skipGlass);
-      if (gh && gh.t < bestT) { bestT = gh.t; surface = gh.solid ? 'plastic' : 'glass'; out.normal.copy(gh.normal); pane = gh.pane; box = null; }
+      if (gh && gh.t < bestT) { bestT = gh.t; surface = gh.surface; out.normal.copy(gh.normal); pane = gh.pane; box = null; }
     }
     if (!surface) return null;
     out.t = bestT; out.surface = surface; out.pane = pane; out.box = box;
@@ -275,8 +282,16 @@ export class TowerSpace {
     if (!this.glass || !env.pane) return null;
     return this.glass.hit(env.pane, env.point, dir, o, p);
   }
-  /** Rounds into the lower tower or a spandrel just leave a hole; the space has nothing else to add. */
-  onSurfaceHit() { return false; }
+  /**
+   * A round stopping on a surface (Mission 1's combat asks first): the tower's own surfaces (a fixed pane, a spandrel,
+   * steel) get the effect they look like; true when done here.
+   */
+  onSurfaceHit(env, dir) {
+    const s = impactSurface(env.surface);
+    if (s === env.surface || !G.fx) return false;
+    G.fx.impact(env.point.clone(), env.normal.clone(), s, dir.clone());
+    return true;
+  }
 
   // ---------------------------------------------------------------- ragdoll and gib collision
   /** Keep a point (with radius r) out of walls and above the floor under it; true when it moved. */
@@ -314,7 +329,10 @@ export class TowerSpace {
   /** Line of sight on the floor plan of one level (low cover blocks when asked). */
   planLOS(level, ax, az, bx, bz, low = false) { return gridLOS(level.grid, ax, az, bx, bz, low); }
 
-  dispose() { this.levels = {}; this.order.length = 0; this.links.length = 0; this.solids.length = 0; this.glass = null; }
+  dispose() {
+    if (this.glass) this.glass.dispose();
+    this.levels = {}; this.order.length = 0; this.links.length = 0; this.solids.length = 0; this.paneSpecs.length = 0; this.glass = null;
+  }
 }
 const _lp = {};
 export { CELL };

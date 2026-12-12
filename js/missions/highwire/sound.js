@@ -28,13 +28,26 @@ export const HW_SFX = {
     for (let i = 0; i < 4; i++) a.burst(o, t + 0.4 + i * (0.35 + Math.random() * 0.3), { dur: 0.6, filter: 'lowpass', freq: 200 + Math.random() * 120, gain: 0.45 * (1 - i * 0.18), noise: 'brown', attack: 0.06 });
   },
   hwGustWarn(a, o, t) { a.burst(o, t, { dur: 1.3, filter: 'bandpass', freq: 500, freq2: 1500, q: 0.7, gain: 0.55, noise: 'pink', attack: 0.5 }); },
-  hwGlassCrack(a, o, t) { a.burst(o, t, { dur: 0.05, filter: 'highpass', freq: 3500, gain: 0.7 }); a.pings(o, t + 0.01, [5200, 7100, 6100], 0.12, 0.15); },
-  hwGlassShatter(a, o, t, r) {
-    a.burst(o, t, { dur: 0.08, filter: 'highpass', freq: 2500 * r, gain: 1.0 });
-    for (let i = 0; i < 14; i++) a.tone(o, t + 0.02 + Math.random() * 0.6, { type: 'triangle', f0: 3000 + Math.random() * 5000, dur: 0.05 + Math.random() * 0.1, gain: 0.06 });
-    a.burst(o, t + 0.05, { dur: 0.7, filter: 'highpass', freq: 4000, gain: 0.35 });
+  // ---------------------------------------------------------------- glass
+  /** A round into laminated glass: a crack ping, 3 to 6 kHz, 30 ms. */
+  hwGlassCrack(a, o, t, r) {
+    const f = (3000 + Math.random() * 3000) * r;
+    a.burst(o, t, { dur: 0.03, filter: 'bandpass', freq: f, q: 1.4, gain: 0.85 });
+    a.tone(o, t, { type: 'sine', f0: f, f1: f * 0.94, dur: 0.03, gain: 0.22 });
   },
-  hwGlassTear(a, o, t) { a.burst(o, t, { dur: 0.6, filter: 'bandpass', freq: 1400, q: 0.8, gain: 0.7 }); a.tone(o, t, { type: 'sawtooth', f0: 120, f1: 60, dur: 0.5, gain: 0.15 }); for (let i = 0; i < 8; i++) a.tone(o, t + 0.2 + Math.random() * 0.8, { type: 'triangle', f0: 2500 + Math.random() * 3000, dur: 0.08, gain: 0.07 }); },
+  /** Tempered glass bursting: 300 ms of high-passed noise, then tinkles scattered over a second. */
+  hwGlassShatter(a, o, t, r) {
+    a.burst(o, t, { dur: 0.3, filter: 'highpass', freq: 2200 * r, gain: 1.0 });
+    for (let i = 0; i < 16; i++) a.tone(o, t + 0.03 + Math.random() * 0.97, { type: 'triangle', f0: 3000 + Math.random() * 5000, dur: 0.04 + Math.random() * 0.1, gain: 0.06 });
+  },
+  /** A blown curtain-wall pane coming down: a low crunch, then a cascade of falling glass thinning out over 2 s. */
+  hwGlassCollapse(a, o, t, r) {
+    a.burst(o, t, { dur: 0.25, filter: 'lowpass', freq: 600 * r, gain: 1.0, noise: 'brown' });
+    a.tone(o, t, { f0: 90, f1: 40, dur: 0.35, gain: 0.6 });
+    a.burst(o, t + 0.04, { dur: 0.4, filter: 'bandpass', freq: 1400, q: 0.8, gain: 0.6 });
+    a.burst(o, t + 0.15, { dur: 1.8, filter: 'highpass', freq: 3000, gain: 0.4, attack: 0.1 });
+    for (let i = 0; i < 26; i++) { const k = Math.random(); a.tone(o, t + 0.15 + k * k * 2, { type: 'triangle', f0: 2500 + Math.random() * 5500, dur: 0.04 + Math.random() * 0.1, gain: 0.07 * (1 - k * 0.6) }); }
+  },
   // ---------------------------------------------------------------- the lobby and the cutscenes
   /** A boot on wet concrete: a soft scuff and a splash. */
   footWet(a, o, t, r) { a.burst(o, t, { dur: 0.06, filter: 'lowpass', freq: 700 * r, gain: 0.3, noise: 'brown' }); a.burst(o, t + 0.01, { dur: 0.12, filter: 'bandpass', freq: 3200 * r, q: 0.9, gain: 0.18, noise: 'pink' }); },
@@ -241,6 +254,23 @@ export const HW_LOOPS = {
       setP(L.band.last.frequency, 760 + g * 160, t, 0.3);
       setP(L.whistle.g.gain, g * 2.5, t, 0.25);
       setP(L.whistle.last.frequency, 800 + g * 180, t, 0.3);
+    }
+  },
+  /** The storm through an open pane: a low roar, a rush and a whistle across the frame that rises with each gust (params gust 0..1). */
+  hwPaneRoar: {
+    level: 0.8, tc: 0.3,
+    build(a, L) {
+      L.roar = chain(a, L, 'brown', [['lowpass', 480]], 1.3);
+      L.rush = chain(a, L, 'pink', [['bandpass', 1100, 0.6]], 0.3);
+      L.whistle = chain(a, L, 'white', [['bandpass', 1350, 22]], 0.0);
+      L.lfo = a.ctx.createOscillator(); L.lfo.frequency.value = 0.33; const d = a.ctx.createGain(); d.gain.value = 140;
+      L.lfo.connect(d); d.connect(L.roar.last.frequency); L.lfo.start(); L.nodes.push(L.lfo);
+    },
+    set(a, L, p) {
+      const g = Math.min(1, p.gust || 0), t = a.now;
+      setP(L.rush.g.gain, 0.25 + g * 0.35, t, 0.2);
+      setP(L.whistle.g.gain, g * 2.2, t, 0.25);
+      setP(L.whistle.last.frequency, 1250 + g * 260, t, 0.3);
     }
   },
   hwWind: {

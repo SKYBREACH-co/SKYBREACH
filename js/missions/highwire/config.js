@@ -186,7 +186,23 @@ export const HW = {
     THROUGH_DAMAGE: 0.8, THROUGH_SPREAD: 0.5,
     COLOUR: '#9FB7C9', OPACITY_IN: 0.25, OPACITY_OUT: 0.85, ROUGHNESS: 0.05,
     RAGDOLL_BREAK: 3,
-    WIND_SPRAY: 3
+    WIND_SPRAY: 3,
+    // the crack overlays: one atlas of 64 slots (a slot per damaged pane), a slot redrawn and uploaded on change
+    ATLAS: { COLS: 8, ROWS: 8, SLOT: [256, 512], SLOT_LOW: [128, 256], UPLOADS: 3 },
+    HOLE_R: [0.16, 0.28],            // the ragged hole six hits open
+    HOLE_DEBRIS: [10, 18],           // small shards from it
+    CRACK_LEN: [0.08, 0.35],         // a bullet's radial cracks
+    // a frame charge: the pane sags, tears and falls; 70% of it blown into the room
+    BLOW: { SAG_T: 0.14, SAG: 0.12, IN_V: [2, 5], OUT_FRAC: 0.3, SPIN: 4, BREAK: [6, 10] },
+    TEMP_V: [1, 3],                  // a tempered pane's shards, along the round
+    TEMP_SIZE: [0.03, 0.06], LAM_SIZE: [0.05, 0.15], SHARD_T: 0.012,
+    STUCK: 0.15,                     // a body through tempered glass: shards left in the frame, some smeared
+    SETTLE_V: 0.15, SHARD_LIFE: 8,
+    DRIP: { N: 3, LEN: 0.6, T: 4, EVERY: 0.2 },
+    FLOOR_PANEL: 1.5, TEMP_PANEL: 1.2,
+    DRAPES: { W: 0.45, INSET: 0.35, PLEAT: 0.045, RANGE: 4.5, COLOUR: '#4a1822' },
+    // an open exterior pane: rain sprays 3 m in, papers and napkins fly, the roar of the wind
+    WIND: { RANGE: 25, SPRAY: 40, SPRAY_V: [3, 6], PAPERS: 14, PAPER_CAP: 48, PAPER_EVERY: [1.5, 3], PAPER_V: [2, 4], PAPER_FLIGHT: [2, 5], ROAR_R: 14 }
   },
 
   // ---------------------------------------------------------------- the MR-12

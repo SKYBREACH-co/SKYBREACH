@@ -114,6 +114,7 @@ export class Ballistics {
         const go = this.space.throughGlass(env, _d, { weapon: pr.weapon, damage: pr.damage, head: pr.head }, { id: pr.by });
         if (go) {
           pr.damage *= go.damage;
+          if (go.spread) deflect(pr.vel, go.spread);
           ox = env.point.x + _d.x * 0.04; oy = env.point.y + _d.y * 0.04; oz = env.point.z + _d.z * 0.04;
           len -= env.t + 0.04;
           if (len <= 0) break;
@@ -176,10 +177,20 @@ export class Ballistics {
   clear() { this.live.length = 0; this.acc = 0; }
 }
 
+const _ga = new THREE.Vector3(), _gb = new THREE.Vector3();
+/** Turn a velocity by up to `deg` degrees in a random direction (a round that went on through glass). */
+function deflect(v, deg) {
+  const s = v.length();
+  if (!s) return;
+  _ga.copy(v).multiplyScalar(1 / s);
+  _gb.set(Math.abs(_ga.x) > 0.9 ? 0 : 1, Math.abs(_ga.x) > 0.9 ? 1 : 0, 0).cross(_ga).normalize().applyAxisAngle(_ga, Math.random() * Math.PI * 2);
+  v.applyAxisAngle(_gb, deg * Math.PI / 180 * Math.sqrt(Math.random()));
+}
+
 /** The tower's surface name for an impact effect (rounds on the roof read as concrete, steel or glass). */
 export function impactSurface(surface) {
   if (!surface) return 'plastic';
-  if (surface === 'glass') return 'window';
+  if (surface === 'glass' || surface === 'fixedGlass') return 'window';
   if (surface === 'metal' || surface === 'steel' || surface === 'door') return 'steel';
   return surface;
 }

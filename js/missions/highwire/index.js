@@ -20,6 +20,7 @@ import { Fleet } from './systems/fleet.js';
 import { resetHeliTextures } from './models/helicopter.js';
 import { buildAirStation } from './models/airstation.js';
 import { buildSkyLounge } from './models/interiors.js';
+import { GlassSystem } from './systems/glass.js';
 import { installGear, uninstallGear } from './models/gear.js';
 import { installPeople, uninstallPeople } from './models/people.js';
 import { installLines, uninstallLines, HW_LINES } from './lines.js';
@@ -73,6 +74,8 @@ async function buildTowerWorld(root, quality, renderer, progress = () => {}, opt
   const floors = opts.hero ? {} : buildStructure(space, root);
   const lounge = opts.hero ? null : buildSkyLounge(space, floors);
   space.finish();
+  // the breakable glass: the curtain wall's panes and the interior panes the floors registered
+  if (!opts.hero) space.glass = new GlassSystem(space, exterior, root, renderer, quality);
   progress(0.7, 'Fuelling the helicopters…');
   const fleet = opts.hero ? null : new Fleet(root);
   let station = null;
@@ -222,6 +225,7 @@ const highwire = {
     if (G.local) { G.local.step(dt); G.local.a.update(dt); }
     for (const h of G.hijackers) h.step(dt);
     Ragdoll.update(dt);
+    if (w.space.glass) w.space.glass.step(dt);
     if (G.fx) G.fx.update(dt);
     if (G.gore) G.gore.update(dt);
   },
@@ -239,6 +243,7 @@ const highwire = {
     if (G.local) G.local.frame(realDt);
     // Mission 1's fight (the roof): its view model clock (aiming down the sights) and the HUD's feed
     if (G.combat && G.combat.enabled) G.combat.frame(realDt);
+    if (w.space.glass) w.space.glass.frame(realDt);
     if (G.fx) G.fx.frame();
   },
   pausedStep() {},

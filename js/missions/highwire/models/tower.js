@@ -92,21 +92,40 @@ function finLayout(panes) {
 
 // ---------------------------------------------------------------- the exterior
 const GLASS_FRONT = 'uniform float uOut; uniform float uIn;\n';
-/** The exterior glass: Physical, #9FB7C9, roughness 0.05, environment reflections, 0.85 opaque from outside and 0.25 from inside. */
-export function glassMaterial({ outside = HW.glass.OPACITY_OUT, inside = HW.glass.OPACITY_IN } = {}) {
+/**
+ * A damaged pane's crack overlay (glass.js draws it): cracks and blood over the glass, a ragged hole (pure blue in the
+ * atlas) cut out.
+ */
+const OVERLAY_FRAG = 'vec4 ov = texture2D(uCracks, vCrackUv);\n' +
+  'if (ov.a > 0.5 && ov.b - max(ov.r, ov.g) > 0.5) discard;\n' +
+  'outgoingLight = mix(outgoingLight, ov.rgb * uCrackLight, ov.a);\n' +
+  'diffuseColor.a = mix(diffuseColor.a, 0.93, ov.a);\n';
+/**
+ * The exterior glass: Physical, #9FB7C9, roughness 0.05, environment reflections, 0.85 opaque from outside and 0.25 from
+ * inside. With atlas (the crack atlas texture) each instance reads its overlay from the slot in its aSlot attribute
+ * (u0, v0, du, dv); m.userData.crackLight is the overlay's light level.
+ */
+export function glassMaterial({ outside = HW.glass.OPACITY_OUT, inside = HW.glass.OPACITY_IN, atlas = null } = {}) {
   const d = HW_MATERIALS.glass;
   const m = BAG.add(new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(d.colour), roughness: d.roughness, metalness: 0, transparent: true, opacity: 1,
     side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.4, clearcoat: 0.2
   }));
+  m.userData.crackLight = { value: 0.7 };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uOut = { value: outside }; sh.uniforms.uIn = { value: inside };
     // glass scatters little light of its own: the colour mostly tints what it reflects
-    sh.fragmentShader = GLASS_FRONT + sh.fragmentShader
+    let frag = GLASS_FRONT + sh.fragmentShader
       .replace('#include <lights_physical_fragment>', 'vec3 glassTint = diffuseColor.rgb;\ndiffuseColor.rgb *= 0.12;\n#include <lights_physical_fragment>')
-      .replace('#include <opaque_fragment>', 'outgoingLight += (reflectedLight.indirectSpecular + reflectedLight.directSpecular) * (glassTint - 1.0) * 0.5;\ndiffuseColor.a = gl_FrontFacing ? uOut : uIn;\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'outgoingLight += (reflectedLight.indirectSpecular + reflectedLight.directSpecular) * (glassTint - 1.0) * 0.5;\ndiffuseColor.a = gl_FrontFacing ? uOut : uIn;\n' + (atlas ? OVERLAY_FRAG : '') + '#include <opaque_fragment>');
+    if (atlas) {
+      sh.uniforms.uCracks = { value: atlas }; sh.uniforms.uCrackLight = m.userData.crackLight;
+      sh.vertexShader = 'attribute vec4 aSlot;\nvarying vec2 vCrackUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCrackUv = aSlot.xy + (position.xy + 0.5) * aSlot.zw;');
+      frag = 'uniform sampler2D uCracks;\nuniform float uCrackLight;\nvarying vec2 vCrackUv;\n' + frag;
+    }
+    sh.fragmentShader = frag;
   };
-  m.customProgramCacheKey = () => 'hwglass' + outside + '_' + inside;
+  m.customProgramCacheKey = () => 'hwglass' + outside + '_' + inside + (atlas ? '_atlas' : '');
   return m;
 }
 

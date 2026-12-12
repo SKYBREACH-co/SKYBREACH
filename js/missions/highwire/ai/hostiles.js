@@ -14,6 +14,7 @@ import { HW } from '../config.js';
 import { BAG } from '../models/kit.js';
 import { CONFIG, DIFFICULTY } from '../../../config.js';
 import { clamp, dampAngle, wrapAngle } from '../../../utils.js';
+import { impactSurface } from '../physics/ballistics.js';
 
 const SN = HW.sniper, HE = HW.heli, D2R = HW.DEG;
 const SE = HW.sentry;
@@ -408,10 +409,12 @@ export class SentryBrain {
     _v.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.25, AIc.MISS_RADIUS));
     const aim = _w.copy(b.chest).add(_v);
     const md = aim.sub(muzzle).normalize();
-    const env = G.world.tower.space.raycast(muzzle, md, 120, _hit);
+    const space = G.world.tower.space, env = space.raycast(muzzle, md, 120, _hit);
     const end = env ? env.point.clone() : muzzle.clone().addScaledVector(md, 120);
     if (ow) ow.tracers.add(muzzle, end, SE.TRACER_SPEED, 6, [1, 0.75, 0.45]);
-    if (env) G.fx.impact(env.point.clone(), env.normal.clone(), env.surface === 'glass' ? 'window' : env.surface === 'metal' ? 'steel' : env.surface, md.clone(), { gain: 0.5 });
+    // a miss into breakable glass cracks or shatters it (the round's effect is the glass's own); anything else gets its impact
+    if (env && env.pane && env.surface === 'glass') space.throughGlass(env, md, { weapon: 'ar9', damage: def.damage }, { id: h.id });
+    else if (env) G.fx.impact(env.point.clone(), env.normal.clone(), impactSurface(env.surface), md.clone(), { gain: 0.5 });
     if (b.player && b.player.local && d > 2 && Math.random() < 0.4) G.audio.sfx('hwSnap', { gain: 0.5, rate: rand(0.9, 1.15) });
   }
   muzzle(out) {

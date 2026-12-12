@@ -9,9 +9,13 @@ import { HW } from '../config.js';
 export class Bag {
   constructor() { this.items = new Set(); }
   add(x) { if (x) this.items.add(x); return x; }
-  /** Collect everything under an object (geometries, materials and their textures). */
+  /**
+   * Collect everything under an object (geometries, materials and their textures). A subtree marked
+   * userData.noSweep (characters and Mission 1's shared weapon materials) is skipped: it frees itself.
+   */
   sweep(root) {
-    root.traverse((o) => {
+    const walk = (o, fn) => { if (o.userData && o.userData.noSweep) return; fn(o); for (const c of o.children) walk(c, fn); };
+    walk(root, (o) => {
       if (o.geometry) this.items.add(o.geometry);
       const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
       for (const m of ms) {

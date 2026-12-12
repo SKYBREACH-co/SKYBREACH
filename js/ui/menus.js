@@ -432,7 +432,8 @@ export class Menus {
       if (mode === 'host') { this.open('host', { mission: id }); return; }
       if (id === 'nightjar') { this.open('solo'); return; }
       this.closeAll();
-      startSolo({ difficulty: st.difficulty || 'operator', weather: 'storm', daily: false });
+      // a mission chosen in Mission Select opens with its cold open
+      startSolo({ difficulty: st.difficulty || 'operator', weather: 'storm', daily: false, coldOpen: true });
     } catch (e) {
       console.error(e);
       this.open('notice', { title: 'COULD NOT LOAD', text: String(e && e.message ? e.message : e) });
@@ -526,6 +527,7 @@ const SCREENS = {
   },
 
   solo(s) {
+    if (G.missionId === 'highwire') { soloHighwire.call(this, s); return; }
     const inGame = !!s.data.inGame;
     const { panel, list } = frame(s, inGame ? 'MISSION SETUP' : 'SOLO', 'Operation Nightjar · Aurora 917');
     const st = G.settings;
@@ -740,6 +742,33 @@ function onlineSection(s, list, panel, kind) {
   footer(panel, KEYS_HINT()).classList.add('mn-keys');
 }
 export { SCREENS };
+
+/** Mission 2's setup at the hangar table: difficulty, daily seed and role (the weather is always the storm). */
+function soloHighwire(s) {
+  const inGame = !!s.data.inGame;
+  const { panel, list } = frame(s, inGame ? 'MISSION SETUP' : 'SOLO', 'Operation Highwire · Halcyon Tower');
+  const st = G.settings;
+  const diffOpts = Object.keys(DIFFICULTY).map((k) => ({ v: k, t: DIFFICULTY[k].name }));
+  const desc = {
+    recruit: '3 rooftop sentries, slower mercenaries, a ballistic dot in the scope, auto-braking ropes. 5 civilian hits fail.',
+    operator: '4 rooftop sentries, the intended game: the Heavy, grenades and the full guard. 3 civilian hits fail.',
+    tierOne: '5 rooftop sentries, every guard post manned, no ballistic dot. Score ×2. 3 civilian hits fail.'
+  };
+  this.choice(s, list, 'Difficulty', diffOpts, () => st.difficulty || 'operator', (v) => Save.setSetting('difficulty', v), { desc: (o) => desc[o.v] });
+  const dBest = G.save.daily && G.save.daily[String(dailySeed())];
+  this.toggle(s, list, 'Daily seed', () => st.daily, (v) => Save.setSetting('daily', v),
+    'Today’s guard layout, the same for everyone. ' + (dBest ? 'Your best today: ' + dBest.toLocaleString('en-GB') + '.' : 'No score yet today.'));
+  const roles = Object.keys(ROLES).map((k) => ({ v: k, t: ROLES[k].icon + '  ' + ROLES[k].name }));
+  this.choice(s, list, 'Role', roles, () => st.role || 'breacher', (v) => Save.setSetting('role', v), { desc: (o) => ROLES[o.v].desc });
+  list.appendChild(el('div', 'mn-note', 'Weather: Night Storm, always.'));
+  this.button(s, list, inGame ? 'APPLY AND RESTART THE LOBBY' : 'START MISSION', () => {
+    const opts = { difficulty: st.difficulty, daily: !!st.daily, coldOpen: !inGame };
+    this.closeAll();
+    startSolo(opts);
+  }, { cls: 'go' });
+  this.button(s, list, 'BACK', () => this.back(), { cls: 'quiet' });
+  footer(panel, KEYS_HINT()).classList.add('mn-keys');
+}
 
 function startSolo(opts) {
   if (G.director && G.director.finale) G.director.finale.stop();

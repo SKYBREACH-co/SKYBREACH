@@ -1,9 +1,15 @@
 # SKYBREACH
 
-A cinematic co-op tactical shooter for the browser. A hijacked airliner, *Aurora 917*, is flying at ten thousand feet over the
-sea at night. Your squad jumps from a transport aircraft, falls into her flight path, fires a grapple into her spine as she
-passes underneath, crawls along the roof against a 300 km/h wind, breaches the crew rest and clears the cabin aisle by aisle
-up to the cockpit, where the hijackers' leader, Voss, has put her into a dive.
+A cinematic co-op tactical shooter for the browser, in two operations.
+
+- **Mission 1, Operation Nightjar.** A hijacked airliner, *Aurora 917*, is flying at ten thousand feet over the sea at
+  night. Your squad jumps from a transport aircraft, falls into her flight path, fires a grapple into her spine as she
+  passes underneath, crawls along the roof against a 300 km/h wind, breaches the crew rest and clears the cabin aisle by
+  aisle up to the cockpit, where the hijackers' leader, Voss, has put her into a dive.
+- **Mission 2, Operation Highwire.** Six months later, the Kestrel Crew's new leader, Silas Rook, has taken 96 guests
+  hostage at a charity gala on the 60th floor of Halcyon Tower, a 270 m glass skyscraper in the storm-lashed city of Port
+  Calder. Your squad snipes the rooftop sentries from a helicopter, fast-ropes onto the helipad, rappels down the glass,
+  crashes through the Sky Lounge windows in slow motion and clears the top floors before Rook escapes by helicopter.
 
 Solo, or online co-op for up to four players. Made for an iPad with a hardware keyboard, and plays in any desktop browser.
 
@@ -15,9 +21,11 @@ Solo, or online co-op for up to four players. Made for an iPad with a hardware k
 ## Play
 
 Open the game's address, tap or press Enter on the splash screen, and pick **SOLO**, **HOST** or **JOIN** from the title
-menu.
+menu. **Mission Select** lists both operations from the start, and each keeps its own best score, rating and medals.
 
-Each mission runs in this order:
+### Mission 1: Operation Nightjar
+
+The mission runs in this order:
 
 1. **Briefing.** Captain Mercer briefs the squad in the transport's cargo bay (full or short; skip by holding Space).
 2. **Ramp.** At the green light, run off the ramp.
@@ -44,6 +52,43 @@ checkpoint. If the whole squad is out, the mission fails.
 - **Pre-Dawn:** the sky lightens towards sunrise during the mission.
 
 There is also a **daily seed** that gives everyone the same layout that day.
+
+### Mission 2: Operation Highwire
+
+A 20 to 30 minute night mission, always in the storm: heavy rain, 40 km/h wind with gusts, and lightning. It runs in this
+order:
+
+1. **Cold open.** The Halcyon charity gala in the Sky Lounge is taken over by Rook's mercenaries (about 75 s; skip by
+   holding Space).
+2. **Lobby.** Port Calder Air Station: a wet apron at night with Wraith 1 and Wraith 2 spinning up and a lit hangar. Walk
+   around in third person. The gear lockers open the Locker, and the mission table opens the setup (difficulty and daily
+   seed). Ready up by climbing into a helicopter's open door: Wraith 1 for the squad, Wraith 2 for the Overwatch role. The
+   host (or the solo player) then starts the mission from the cabin.
+3. **Briefing.** Take-off, a low run between the towers, and Captain Mercer's briefing over a hologram of Halcyon Tower.
+   It ends with the side door hauled open and the tower filling the frame (about 110 s; hold Space once to jump to the
+   doors, and again to finish).
+4. **Overwatch.** Wraith 1 orbits the tower twice. Lean out of the door with a marksman rifle and take the rooftop
+   sentries (Recruit 3, Operator 4, Tier One 5) before they see the helicopter.
+5. **Fast-rope** onto the helipad, then **secure the roof** against the gusts.
+6. **Plant room** (optional). Cut the power on floor 63: the top floors drop to red emergency light and night vision gives
+   you the edge.
+7. **Rappel** face-first down the glass to the Sky Lounge, set a frame charge on each window, and **breach** together in
+   slow motion.
+8. **Sky Lounge.** Clear the double-height ballroom and its mezzanine around 96 kneeling hostages, including a Heavy with a
+   machine gun.
+9. **Executive floor.** Up the stairs past tripwires to floor 62, and take Rook's access card from his office.
+10. **Lift shaft.** Pry the doors and rope down 12.6 m to floor 59, then breach.
+11. **Vault.** Stop the drill on the data vault before the timer runs out.
+12. **Finale.** Rook drags Elena Marsh to his helicopter on the roof. Shoot out its tail rotor (or call Hawk) before it
+    climbs past 60 m, then arrest Rook (hold F) or kill him in the wreck.
+13. **Extraction and debrief.**
+
+Checkpoints are the roof after the fast-rope, the Sky Lounge mezzanine after the breach, floor 59 after the shaft, and the
+top of stair B before the finale. Too many civilian hits (3 on Operator and Tier One, 5 on Recruit), losing Marsh, losing
+Wraith 1 to hostile fire, or letting Rook's helicopter escape fails the mission.
+
+**Lobby keys:** W A S D walk, Shift run, I J K L turn the camera, F use a locker, the mission table or an open helicopter
+door, F again in the cabin to start the mission, C to climb out, and Tab for the objectives and squad board.
 
 ### Controls (hardware keyboard)
 
@@ -195,6 +240,10 @@ voices instead:
    { "lines": ["brief_mercer_01", "brief_mercer_02"], "music": ["briefing"] }
    ```
 
+Mission 2's lines start with `hw_` and add five speakers: `marsh` (Elena Marsh), `rook` and `rookPA` (Silas Rook, in the
+room and over the building's PA), `news` (the news anchor), `hawk` (the Overwatch sniper, on the radio) and `crew` (the
+crew chief).
+
 Listed lines play through Web Audio with the right space: cargo-bay reverb, or a radio filter for radio voices. Any line not
 listed falls back to speech synthesis, and nothing that isn't listed is ever requested.
 
@@ -223,3 +272,11 @@ These URL parameters are for development:
 - `&spawn=N` adds test hijackers.
 - `?dev` exposes test helpers on `G.dev`.
 - `?debug=anim|audio|fly` opens the animation viewer, the sound board or a free camera.
+- `?mission=highwire&solo` starts Mission 2 at the air station lobby (skipping the cold open), and
+  `&phase=COLD_OPEN|LOBBY|BRIEFING|OVERWATCH` jumps to that point.
+
+## Notes on Mission 2's layout
+
+- **The Sky Lounge kitchen's service doors.** The specification puts them at (±6, −16.8, −8.5) on the kitchen's south wall.
+  That wall is only 0.5 m from the north face of the lift core, so doors there would open into the core. They are on the
+  kitchen's east and west walls instead, at the same corners (x ±8, z −9.3), opening into the hall.

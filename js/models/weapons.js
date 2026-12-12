@@ -606,6 +606,8 @@ function setViewModel(g) {
 }
 
 /** Weapon builders a mission adds (id → fn(opts)); buildWeapon looks here before falling back to the MK7. */
+/** The model-building kit, for weapons and gear a mission adds (same materials, finish maps and socket convention). */
+export { Kit as WeaponKit, RB as wRB, BX as wBX, CZ as wCZ, socket as wSocket, basis as wBasis, profile as wProfile, front as wFront, rrect as wRrect, rail as wRail };
 export const EXTRA_WEAPONS = {};
 export function buildWeapon(kind, opts) {
   if (EXTRA_WEAPONS[kind]) return EXTRA_WEAPONS[kind](opts);

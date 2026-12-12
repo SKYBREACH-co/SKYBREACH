@@ -85,11 +85,12 @@ export function windowMaterial({ seed = 1, wall = '#14171b', lit = HW.tower.LIT_
 
 // ---------------------------------------------------------------- streets: dashed streams of lights
 const STREET_VS = `
-  varying float vS; varying float vSide; varying float vId;
+  varying float vS; varying float vSide; varying float vId; varying vec2 vXZ;
   #include <fog_pars_vertex>
   void main(){
     mat4 M = modelMatrix * instanceMatrix;
     vec4 wp = M * vec4(position, 1.0);
+    vXZ = wp.xz;
     vec3 ax = normalize(M[0].xyz);
     vS = dot(wp.xz, ax.xz);
     vSide = uv.y;
@@ -99,9 +100,10 @@ const STREET_VS = `
     #include <fog_vertex>
   }`;
 const STREET_FS = `
-  uniform float uTime; varying float vS; varying float vSide; varying float vId;
+  uniform float uTime; uniform vec3 uHole; varying float vS; varying float vSide; varying float vId; varying vec2 vXZ;
   #include <fog_pars_fragment>
   void main(){
+    if (distance(vXZ, uHole.xy) < uHole.z) discard;      // no traffic across the air station's apron
     float lane = step(0.5, vSide);
     float dir = lane * 2.0 - 1.0;
     float s = vS + dir * uTime * (11.0 + vId * 6.0);
@@ -236,6 +238,7 @@ export function buildCity(quality) {
     fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
   }));
   smat.uniforms.uTime = STORM_U.uTime;
+  smat.uniforms.uHole = { value: new THREE.Vector3(AIR_STATION.origin.x, AIR_STATION.origin.z, 150) };
   const sim = new THREE.InstancedMesh(sgeo, smat, streets.length);
   streets.forEach((st, i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), st.rot); sim.setMatrixAt(i, m4.compose(p.set(st.x, STREET + 0.15, st.z), q, s.set(st.len, 1, 7))); });
   sim.frustumCulled = false;
@@ -249,6 +252,7 @@ export function buildCity(quality) {
         const a = -st.len / 2 + (k + 0.5) * st.len / n;
         const x = st.rot ? st.x : st.x + a, z = st.rot ? st.z + a : st.z;
         if (Math.hypot(x, z) < 60) continue;
+        if (Math.hypot(x - AIR_STATION.origin.x, z - AIR_STATION.origin.z) < 170) continue;   // the station's own floodlights
         lamps.push({ pos: [x + (st.rot ? 4.5 : 0), STREET + 8, z + (st.rot ? 0 : 4.5)], colour: '#ffb060', size: 1.6, mode: 0 });
       }
     }

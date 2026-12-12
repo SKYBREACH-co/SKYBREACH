@@ -41,8 +41,13 @@ const SKY_FS = `
 const RAIN_VS = `
   attribute vec3 aOff; attribute float aEnd; attribute float aRand;
   uniform vec3 uCam, uVel; uniform float uTime, uBox, uLen, uR; uniform vec4 uWash[2]; uniform vec4 uOpen[4];
+  uniform mat4 uShInv[2]; uniform vec3 uShHalf[2];
   varying float vA;
   bool sheltered(vec3 p){
+    // two extra boxes (the air station hangar, a helicopter cabin with a rider) given as inverse matrices
+    for (int i = 0; i < 2; i++) {
+      if (uShHalf[i].x > 0.0) { vec3 q = (uShInv[i] * vec4(p, 1.0)).xyz; if (all(lessThan(abs(q), uShHalf[i]))) return true; }
+    }
     // inside the tower below the roof slab, inside the penthouse, under the pad deck
     if (p.y < 0.0 && abs(p.x) < 21.0 && abs(p.z) < 21.0 && abs(p.x) + abs(p.z) < 38.0) {
       for (int i = 0; i < 4; i++) {           // an open pane lets rain spray 3 m into the room
@@ -131,6 +136,7 @@ export class Storm {
     // ---------------------------------------------------------------- wash sources and open panes for the rain
     this.washes = [];             // { pos: Vector3, k: 0..1 } from the helicopters each step
     this.openPanes = [];          // { pos, r } from the glass system
+    this.shelters = [null, null]; // { object: Object3D (box centre), half: Vector3 } where no rain falls
   }
   rand([a, b]) { return a + Math.random() * (b - a); }
 
@@ -151,7 +157,9 @@ export class Storm {
       uBox: { value: S.RAIN_BOX }, uLen: { value: 0.03 }, uR: { value: HW.wash.R },
       uWash: { value: [new THREE.Vector4(), new THREE.Vector4()] },
       uOpen: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
-      uCol: { value: new THREE.Color('#6f7c8e') }
+      uCol: { value: new THREE.Color('#6f7c8e') },
+      uShInv: { value: [new THREE.Matrix4(), new THREE.Matrix4()] },
+      uShHalf: { value: [new THREE.Vector3(), new THREE.Vector3()] }
     };
     this.rain = new THREE.LineSegments(BAG.add(g), BAG.add(new THREE.ShaderMaterial({
       uniforms: this.rainU, vertexShader: RAIN_VS, fragmentShader: RAIN_FS, transparent: true, depthWrite: false
@@ -168,21 +176,43 @@ export class Storm {
     this.group.add(line);
     return line;
   }
-  /** A jagged bolt from the cloud base to the city, far out along the flash direction. */
-  shapeBolt() {
-    const d = this.bolt.dir, dist = 1800 + Math.random() * 2500;
-    const top = new THREE.Vector3(d.x, 0, d.z).normalize().multiplyScalar(dist);
-    const a = this.bolt.line || (this.bolt.line = []);
-    a.length = 0;
-    let x = top.x, z = top.z, y = 420;
+  /**
+   * A jagged bolt from the cloud base to the city, far out along the flash direction; or, with a target (TF), from
+   * the cloud straight down onto it (the strike on the tower's spire).
+   */
+  shapeBolt(target = null) {
     const arr = this.boltLine.geometry.attributes.position.array;
-    for (let i = 0; i < 40; i++) {
-      arr[i * 3] = x; arr[i * 3 + 1] = y; arr[i * 3 + 2] = z;
-      y -= (420 - HW.frame.STREET_Y) / 39;
-      x += (Math.random() - 0.5) * 40; z += (Math.random() - 0.5) * 40;
+    if (target) {
+      // from 420 m up, wandering in, the last segment exactly on the target
+      let x = target.x + (Math.random() - 0.5) * 120, z = target.z + (Math.random() - 0.5) * 120;
+      for (let i = 0; i < 40; i++) {
+        const k = i / 39, y = 420 + (target.y - 420) * k;
+        const jx = (Math.random() - 0.5) * 30 * (1 - k), jz = (Math.random() - 0.5) * 30 * (1 - k);
+        const px = x + (target.x - x) * k * k + jx, pz = z + (target.z - z) * k * k + jz;
+        arr[i * 3] = i === 39 ? target.x : px; arr[i * 3 + 1] = y; arr[i * 3 + 2] = i === 39 ? target.z : pz;
+      }
+    } else {
+      const d = this.bolt.dir, dist = 1800 + Math.random() * 2500;
+      const top = new THREE.Vector3(d.x, 0, d.z).normalize().multiplyScalar(dist);
+      let x = top.x, z = top.z, y = 420;
+      for (let i = 0; i < 40; i++) {
+        arr[i * 3] = x; arr[i * 3 + 1] = y; arr[i * 3 + 2] = z;
+        y -= (420 - HW.frame.STREET_Y) / 39;
+        x += (Math.random() - 0.5) * 40; z += (Math.random() - 0.5) * 40;
+      }
     }
     this.boltLine.geometry.attributes.position.needsUpdate = true;
     this.boltLine.geometry.computeBoundingSphere();
+  }
+  /** Lightning on a point (TF) right now: a full flash with a flicker and the crack of thunder at once. */
+  strike(target) {
+    const b = this.bolt;
+    b.k = 1;
+    b.seq = [{ at: 0, len: S.FLASH * 1.5, k: 1 }, { at: S.FLASH * 1.5 + S.FLICKER_GAP, len: S.FLICKER, k: 0.7 }, { at: S.FLASH * 1.5 + S.FLICKER_GAP * 2 + S.FLICKER, len: S.FLICKER, k: 0.5 }];
+    b.seqT = 0;
+    b.next = Math.max(b.next, 6);
+    this.shapeBolt(target);
+    G.bus.emit('storm:lightning', { k: 1, strike: true });
   }
 
   // ---------------------------------------------------------------- per fixed step
@@ -263,6 +293,11 @@ export class Storm {
     u.uVel.value.set(this.windDir.x * this.speed * 0.8, -S.RAIN_SPEED, this.windDir.z * this.speed * 0.8);
     for (let i = 0; i < 2; i++) { const w = this.washes[i]; if (w && w.k > 0) u.uWash.value[i].set(w.pos.x, w.pos.y, w.pos.z, w.k); else u.uWash.value[i].w = 0; }
     for (let i = 0; i < 4; i++) { const o = this.openPanes[i]; if (o) u.uOpen.value[i].set(o.pos.x, o.pos.y, o.pos.z, o.r); else u.uOpen.value[i].w = 0; }
+    for (let i = 0; i < 2; i++) {
+      const sh = this.shelters[i];
+      if (sh && sh.object.visible !== false) { sh.object.updateMatrixWorld(); u.uShInv.value[i].copy(sh.object.matrixWorld).invert(); u.uShHalf.value[i].copy(sh.half); }
+      else u.uShHalf.value[i].set(0, 0, 0);
+    }
     this.sky.position.copy(camera.position);
     // sound: rain on the roof and the wind, both quieter indoors
     if (G.audio) {

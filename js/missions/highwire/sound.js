@@ -34,7 +34,36 @@ export const HW_SFX = {
     for (let i = 0; i < 14; i++) a.tone(o, t + 0.02 + Math.random() * 0.6, { type: 'triangle', f0: 3000 + Math.random() * 5000, dur: 0.05 + Math.random() * 0.1, gain: 0.06 });
     a.burst(o, t + 0.05, { dur: 0.7, filter: 'highpass', freq: 4000, gain: 0.35 });
   },
-  hwGlassTear(a, o, t) { a.burst(o, t, { dur: 0.6, filter: 'bandpass', freq: 1400, q: 0.8, gain: 0.7 }); a.tone(o, t, { type: 'sawtooth', f0: 120, f1: 60, dur: 0.5, gain: 0.15 }); for (let i = 0; i < 8; i++) a.tone(o, t + 0.2 + Math.random() * 0.8, { type: 'triangle', f0: 2500 + Math.random() * 3000, dur: 0.08, gain: 0.07 }); }
+  hwGlassTear(a, o, t) { a.burst(o, t, { dur: 0.6, filter: 'bandpass', freq: 1400, q: 0.8, gain: 0.7 }); a.tone(o, t, { type: 'sawtooth', f0: 120, f1: 60, dur: 0.5, gain: 0.15 }); for (let i = 0; i < 8; i++) a.tone(o, t + 0.2 + Math.random() * 0.8, { type: 'triangle', f0: 2500 + Math.random() * 3000, dur: 0.08, gain: 0.07 }); },
+  // ---------------------------------------------------------------- the lobby and the cutscenes
+  /** A boot on wet concrete: a soft scuff and a splash. */
+  footWet(a, o, t, r) { a.burst(o, t, { dur: 0.06, filter: 'lowpass', freq: 700 * r, gain: 0.3, noise: 'brown' }); a.burst(o, t + 0.01, { dur: 0.12, filter: 'bandpass', freq: 3200 * r, q: 0.9, gain: 0.18, noise: 'pink' }); },
+  /** A boot on dry sealed concrete (the hangar floor). */
+  footConcrete(a, o, t, r) { a.burst(o, t, { dur: 0.05, filter: 'bandpass', freq: 1400 * r, q: 1.2, gain: 0.3 }); a.tone(o, t, { f0: 90, f1: 60, dur: 0.05, gain: 0.15 }); },
+  /** A boot on marble (the Sky Lounge). */
+  footMarble(a, o, t, r) { a.burst(o, t, { dur: 0.03, filter: 'highpass', freq: 2600 * r, gain: 0.28 }); a.pings(o, t, [1900 * r, 2700 * r], 0.08, 0.06); },
+  /** The helicopter's sliding door running on its rail and latching. */
+  hwDoorSlide(a, o, t) { a.burst(o, t, { dur: 0.9, filter: 'bandpass', freq: 600, freq2: 900, q: 1.4, gain: 0.45, attack: 0.05 }); a.burst(o, t + 0.85, { dur: 0.04, freq: 1600, q: 2, gain: 0.6 }); a.tone(o, t + 0.85, { f0: 160, f1: 90, dur: 0.12, gain: 0.3 }); },
+  /** A gunshot fired into a ceiling indoors, with a ballroom tail. */
+  hwCeilingShot(a, o, t) { a.burst(o, t, { dur: 0.1, filter: 'highpass', freq: 900, gain: 1.0 }); a.tone(o, t, { f0: 120, f1: 40, dur: 0.2, gain: 0.9 }); a.burst(o, t + 0.04, { dur: 1.6, filter: 'lowpass', freq: 1800, gain: 0.35, noise: 'pink', attack: 0.02 }); a.burst(o, t + 0.2, { dur: 0.5, filter: 'highpass', freq: 3000, gain: 0.12 }); },
+  /** A crowd screaming (a burst of band-passed noise voices). */
+  hwScreams(a, o, t) { for (let i = 0; i < 9; i++) { const f = 900 + Math.random() * 1600, d = 0.6 + Math.random() * 1.2; a.burst(o, t + Math.random() * 0.5, { dur: d, freq: f, freq2: f * (0.75 + Math.random() * 0.4), q: 6, gain: 0.12, noise: 'pink', attack: 0.06 }); } a.burst(o, t, { dur: 2.2, freq: 1200, q: 0.6, gain: 0.12, noise: 'pink', attack: 0.2 }); },
+  /** Champagne glasses shattering on marble. */
+  hwGlassTinkle(a, o, t) { for (let i = 0; i < 10; i++) a.tone(o, t + Math.random() * 1.2, { type: 'triangle', f0: 3500 + Math.random() * 4500, dur: 0.05 + Math.random() * 0.12, gain: 0.05 }); a.burst(o, t, { dur: 0.06, filter: 'highpass', freq: 5000, gain: 0.3 }); },
+  /** Swing doors slammed open against their stops. */
+  hwDoorBurst(a, o, t) { a.burst(o, t, { dur: 0.12, filter: 'lowpass', freq: 900, gain: 0.9, noise: 'brown' }); a.tone(o, t, { f0: 110, f1: 55, dur: 0.18, gain: 0.6 }); a.burst(o, t + 0.09, { dur: 0.08, filter: 'lowpass', freq: 1200, gain: 0.5, noise: 'brown' }); },
+  /** A lightning strike on the tower's spire: a crack right overhead and the long roll. */
+  hwStrike(a, o, t) { a.burst(o, t, { dur: 0.06, filter: 'highpass', freq: 1800, gain: 1.0 }); a.burst(o, t + 0.02, { dur: 3.5, filter: 'lowpass', freq: 300, gain: 1.0, noise: 'brown', attack: 0.05 }); a.tone(o, t, { f0: 55, f1: 26, dur: 2.6, gain: 0.7 }); },
+  /** A magazine seated and slapped home. */
+  hwMagIn(a, o, t) { a.burst(o, t, { dur: 0.03, freq: 2400, q: 3, gain: 0.5 }); a.burst(o, t + 0.07, { dur: 0.04, freq: 1500, q: 2, gain: 0.6 }); a.pings(o, t + 0.07, [880, 1320], 0.08, 0.08); },
+  /** A scope's flip cap snapping open. */
+  hwCapFlip(a, o, t) { a.burst(o, t, { dur: 0.02, freq: 3200, q: 4, gain: 0.45 }); a.pings(o, t, [2400], 0.05, 0.06); },
+  /** A glove creaking as it tightens on a rope. */
+  hwGloveRope(a, o, t) { a.burst(o, t, { dur: 0.35, freq: 700, freq2: 500, q: 5, gain: 0.25, noise: 'brown', attack: 0.08 }); },
+  /** The hologram projector powering up. */
+  hwHoloOn(a, o, t) { a.tone(o, t, { type: 'sine', f0: 220, f1: 880, dur: 0.6, gain: 0.12, attack: 0.2 }); a.burst(o, t, { dur: 0.5, filter: 'highpass', freq: 6000, gain: 0.08, attack: 0.2 }); },
+  /** A hologram element lighting up. */
+  hwHoloPing(a, o, t, r) { a.tone(o, t, { type: 'sine', f0: 1320 * r, dur: 0.18, gain: 0.08 }); a.tone(o, t + 0.05, { type: 'sine', f0: 1980 * r, dur: 0.14, gain: 0.05 }); }
 };
 
 /**

@@ -8,11 +8,21 @@ import { HW } from './config.js';
 const S = HW.frame.STREET_Y;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-/** Port Calder Air Station: the apron by the harbour, south-west of the tower (pads for Wraith 1 and 2). */
+/**
+ * Port Calder Air Station: the apron by the harbour, south-west of the tower. Its station frame has the origin on
+ * Wraith 1's pad and is turned by `yaw` so both helicopters face -Z, towards Halcyon Tower (+X to their right).
+ */
+const ORIGIN = V(-1050, S, 560);
+const STATION_YAW = Math.atan2(ORIGIN.x, ORIGIN.z);   // the nose (-sin yaw, -cos yaw) points at the tower
+const _c = Math.cos(STATION_YAW), _s = Math.sin(STATION_YAW);
+/** A point in the station frame to the Tower Frame. */
+export function stationPoint(x, y, z, out = new THREE.Vector3()) { return out.set(ORIGIN.x + x * _c + z * _s, ORIGIN.y + y, ORIGIN.z - x * _s + z * _c); }
+/** A Tower Frame point to the station frame. */
+export function toStation(p, out = new THREE.Vector3()) { const x = p.x - ORIGIN.x, z = p.z - ORIGIN.z; return out.set(x * _c - z * _s, p.y - ORIGIN.y, x * _s + z * _c); }
 export const AIR_STATION = {
-  origin: V(-1050, S, 560),
-  pads: { wraith1: V(-1050, S + 0.2, 560), wraith2: V(-1028, S + 0.2, 560) },
-  yaw: Math.PI * 0.75          // both face north-east, towards the city
+  origin: ORIGIN,
+  yaw: STATION_YAW,
+  pads: { wraith1: stationPoint(...HW.lobby.PADS.wraith1).setY(S + 0.2), wraith2: stationPoint(...HW.lobby.PADS.wraith2).setY(S + 0.2) }
 };
 
 /** Where the briefing flight joins the overwatch orbit (south-west of the tower). */

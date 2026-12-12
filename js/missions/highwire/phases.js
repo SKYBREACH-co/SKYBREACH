@@ -1,6 +1,7 @@
 // Mission 2's phase machine: the shared contract the player, menus and HUD call (go, startSolo, quitToTitle,
 // checkpoint, restartCheckpoint, onPlayerState, onPlayerOut, slowMo, fade, after, addScore, step) over Operation
-// Highwire's own phases. Slow motion, fades and timers are Mission 1's, borrowed unchanged.
+// Highwire's own phases (COLD_OPEN, LOBBY, BRIEFING and OVERWATCH are wired; each later phase joins with its
+// milestone). Slow motion, fades and timers are Mission 1's, borrowed unchanged.
 import { G } from '../../state.js';
 import { CONFIG, DIFFICULTY } from '../../config.js';
 import { mulberry32, dailySeed } from '../../utils.js';
@@ -68,12 +69,16 @@ export class HighwirePhases {
     return G.local;
   }
   resetMission() {
+    if (this.cine) this.cine.stop();
     G.mission = freshHighwire();
     this.timers.length = 0;
     this.endSlowMo();
     G.bus.emit('mission:reset');
   }
-  /** Solo: seed, reset and fly the camera over the roof of Halcyon Tower in the storm. */
+  /**
+   * Solo: seed and reset, then the cold open (opts.coldOpen: Mission 2 chosen in Mission Select) or straight into the
+   * air station lobby (a restart, or the lobby's own mission setup).
+   */
   startSolo(opts = {}) {
     G.mode = 'solo';
     G.difficulty = opts.difficulty || G.settings.difficulty || 'operator';
@@ -82,18 +87,74 @@ export class HighwirePhases {
     G.weather = 'storm';
     this.seedMission(opts.seed);
     this.resetMission();
+    const p = this.ensureLocal();
+    p.resetForMission();
+    p.ready = false;
+    G.bus.emit('mission:setup', { seed: G.seed, difficulty: G.difficulty, weather: G.weather });
+    if (opts.coldOpen) this.playColdOpen();
+    else this.enterLobby();
+  }
+  get w() { return this.mission.w; }
+  get cine() { return this.mission.cine; }
+
+  /** COLD_OPEN: "The Gala". Ends or skipped → LOBBY. */
+  playColdOpen() {
+    this.go('COLD_OPEN');
     this.ensureLocal().setState('menu');
-    this.go('OVERWATCH');
-    G.rig.setMode('debug', { space: null });
-    G.rig.localPos.set(-40, 22, 70);
-    G.rig.yaw = -0.5; G.rig.pitch = -0.25;
-    // the helicopters fly their whole programme: the run in, the orbits, the hover, the Corsair's arrival and lift-off
-    const f = G.world.tower.fleet;
+    this.cine.play('coldOpen').then(() => { if (G.phase === 'COLD_OPEN') this.enterLobby(); });
+  }
+  /** LOBBY: Port Calder Air Station, both Wraiths on the apron with their doors open and rotors turning. */
+  enterLobby() {
+    const w = this.w, f = w.fleet;
+    this.cine.stop();
+    this.go('LOBBY');
+    w.station.group.visible = true;
+    w.storm.shelters[0] = w.station.shelter;
     f.toAirStation();
-    f.briefing(70);
-    this.after(150, () => f.ropeHover().then(() => this.after(20, () => f.holdOrbit())));
-    this.after(160, () => f.corsairArrive().then(() => this.after(15, () => f.corsairLift())));
-    if (G.hud) G.hud.toast('HALCYON TOWER — FLIGHT CAMERA', '#19D3C5', 4);
+    for (const h of [f.w1, f.w2]) { h.m.setDoor('left', 1); h.m.setDoor('right', 1); h.m.cabinLight.intensity = 0; }
+    f.setRiding(null);
+    const a = G.audio;
+    a.setSpace('outside');
+    a.musicMode('hwLobby');
+    const p = this.ensureLocal();
+    p.ready = false;
+    p.setState('hwLobby');
+  }
+  /** BRIEFING: "Wraith Inbound" (solo START, or the host's START with everyone aboard). Doors open → OVERWATCH. */
+  startBriefing() {
+    if (G.phase !== 'LOBBY') return;
+    this.ensureLocal();
+    this.go('BRIEFING');
+    G.mission.startedAt = G.time;
+    this.cine.play('briefing').then(() => { if (G.phase === 'BRIEFING') this.beginOverwatch(); });
+  }
+  /** OVERWATCH: Wraith 1 in its orbit with the left door open; the squad aboard; the air station left behind. */
+  beginOverwatch() {
+    const w = this.w;
+    this.go('OVERWATCH');
+    w.station.group.visible = false;
+    w.storm.shelters[0] = null;
+    const p = this.ensureLocal();
+    p.setState('hwSeated', { heli: p.hwSeat ? p.hwSeat.heli : 'wraith1', side: 'left' });
+    G.audio.musicMode('hwOverwatch');
+  }
+  /** Test shortcuts (?mission=highwire&phase=): COLD_OPEN, LOBBY, BRIEFING (seated in Wraith 1), OVERWATCH (in orbit). */
+  devJump(ph) {
+    const p = this.ensureLocal();
+    if (ph === 'COLD_OPEN') { this.playColdOpen(); return; }
+    if (ph === 'LOBBY') return;
+    p.setState('hwSeated', { heli: 'wraith1', side: 'left' });
+    if (ph === 'BRIEFING') { this.startBriefing(); return; }
+    if (ph === 'OVERWATCH') {
+      const f = this.w.fleet;
+      this.go('BRIEFING');
+      this.cine.seatCabin();
+      f.atOrbitEntry();
+      f.w1.m.setDoor('left', 1); f.w1.m.setDoor('right', 0); f.w1.m.cabinLight.intensity = HW.cine.CABIN_RED;
+      f.w2.m.setDoor('left', 1); f.w2.m.setDoor('right', 0);
+      f.setRiding(f.w1, true);
+      this.beginOverwatch();
+    }
   }
   quitToTitle() {
     G.paused = false;
@@ -105,6 +166,8 @@ export class HighwirePhases {
     if (G.local) G.local.setState('menu');
     if (G.combat) G.combat.setEnabled(false);
     G.mode = 'solo';
+    const w = this.w;
+    if (w) { w.station.group.visible = false; w.storm.shelters[0] = null; w.fleet.toAirStation(); w.fleet.setRiding(null); }
     this.go('MENU');
     this.mission.titleCamera(G);
     if (a) a.musicMode('menu');

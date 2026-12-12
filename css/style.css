@@ -588,3 +588,19 @@ body.menu-open #hud { opacity: 0; transition: opacity 0.15s; }
   border-radius: 50%; border: 1px solid rgba(255,255,255,0.15); color: rgba(255,255,255,0.25); }
 .mn-medals i.won { border-color: var(--amber); color: var(--amber); background: rgba(255,181,71,0.1); }
 @media (max-aspect-ratio: 1/1) { .mn-cards { flex-direction: column; } }
+
+/* ---------------------------------------------------------------- Mission 2: Operation Highwire */
+.news-banner { position: absolute; left: calc(6% + var(--sal)); right: calc(6% + var(--sar)); bottom: 21%; display: flex; align-items: stretch; animation: newsin 0.45s cubic-bezier(.2,.9,.3,1) both; font-family: "Arial Narrow", Arial, sans-serif; }
+.news-banner .tag { background: #C8102E; color: #fff; font-weight: 900; letter-spacing: 0.12em; padding: calc(10px * var(--s)) calc(18px * var(--s)); font-size: calc(22px * var(--s)); display: flex; align-items: center; }
+.news-banner .txt { flex: 1; background: rgba(245,245,245,0.94); color: #111; font-weight: 800; font-size: calc(24px * var(--s)); padding: calc(10px * var(--s)) calc(18px * var(--s)); letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; }
+.news-banner .sub { position: absolute; left: 0; top: 100%; background: rgba(10,14,24,0.9); color: #DDE6EE; font-size: calc(14px * var(--s)); letter-spacing: 0.25em; padding: calc(5px * var(--s)) calc(14px * var(--s)); font-family: var(--mono); }
+.news-banner .live { color: #ff4d4d; margin-right: 0.8em; animation: livepulse 1s steps(2) infinite; }
+@keyframes newsin { from { transform: translateX(-30px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes livepulse { 50% { opacity: 0.25; } }
+.hw-obj { position: absolute; left: calc(24px + var(--sal)); top: calc(20px + var(--sat)); font-family: var(--mono); font-size: calc(14px * var(--s)); letter-spacing: 0.12em; color: #DDE6EE; text-shadow: 0 1px 3px #000; max-width: 46%; }
+.hw-obj b { color: var(--amber); font-weight: 700; margin-right: 0.6em; }
+.hw-obj .sub { display: block; margin-top: 4px; color: var(--dim); font-size: 0.85em; letter-spacing: 0.08em; }
+.hw-squad { position: absolute; right: calc(24px + var(--sar)); top: calc(20px + var(--sat)); font-family: var(--mono); font-size: calc(13px * var(--s)); letter-spacing: 0.1em; text-align: right; color: #DDE6EE; text-shadow: 0 1px 3px #000; }
+.hw-squad .row { margin-bottom: 4px; }
+.hw-squad .row .rd { margin-left: 0.8em; color: var(--dim); }
+.hw-squad .row.ready .rd { color: #7CFF7A; }

@@ -197,6 +197,7 @@ class AudioSystem {
     this.muffleAmt = 0; this.muffleUntil = 0;
     this.ttsVoices = [];
     this.music = null;
+    this.extMusic = null;      // a mission's own score while it is loaded (setExtMusic)
   }
 
   // Called from the first user gesture (the splash tap or key press) so iPad Safari unlocks audio.
@@ -399,9 +400,16 @@ class AudioSystem {
   stopAllLoops() { for (const k of Object.keys(this.loops)) this.stopLoop(k); }
 
   setWind(airspeed, muffled = false) { const v = Math.min(1.4, airspeed / A.WIND_REF); this.loop('wind', { gain: muffled ? Math.min(0.12, v * v * 0.12) : Math.min(1, v * v), speed: airspeed, muffled }); }
-  setMusic(intensity) { if (this.music) this.music.setIntensity(intensity); }
-  musicMode(mode) { if (this.music) this.music.setMode(mode); }
-  cue(name, opts) { if (this.music) this.music.cue(name, opts); }
+  setMusic(intensity) { if (this.extMusic) this.extMusic.setIntensity(intensity); if (this.music) this.music.setIntensity(intensity); }
+  /** A mission's own score (extMusic) plays the modes it knows; any other mode silences it and goes to the base score. */
+  musicMode(mode) {
+    if (this.extMusic && this.ctx && this.extMusic.setMode(mode)) { if (this.music) this.music.setMode('off'); return; }
+    if (this.extMusic && this.ctx) this.extMusic.setMode('off');
+    if (this.music) this.music.setMode(mode);
+  }
+  cue(name, opts) { if (this.extMusic && this.ctx && this.extMusic.cue(name, opts)) return; if (this.music) this.music.cue(name, opts); }
+  /** Plug in (or with null, unplug) a mission's score: { setMode(mode) → handled, cue(name) → handled, setIntensity(x), tick(now) }. */
+  setExtMusic(m) { if (this.extMusic && this.extMusic !== m && this.extMusic.dispose) this.extMusic.dispose(); this.extMusic = m; }
 
   setSlowMo(on) {
     if (!this.ctx || on === this.slowmo) return;
@@ -429,6 +437,7 @@ class AudioSystem {
       if (L.gain <= 0.0001) { L.idle += 0.05; if (L.idle > A.LOOP_IDLE_STOP) this.stopLoop(k); } else L.idle = 0;
     }
     if (this.music) this.music.tick(now);
+    if (this.extMusic) this.extMusic.tick(now);
   }
 
   /** Per render frame: listener and lip-sync level. */
@@ -459,11 +468,11 @@ class AudioSystem {
     if (!vs.length) return null;
     const score = (v) => (/enhanced|premium|natural|neural/i.test(v.name) ? 4 : 0) + (/en[-_]GB/i.test(v.lang) ? 2 : 0) + (v.localService ? 1 : 0);
     const female = /kate|serena|martha|stephanie|samantha|karen|moira|tessa|fiona|victoria|female|susan|zira|hazel|libby|sonia/i;
-    const wantFemale = speaker === 'attendant' || speaker === 'atc';
+    const wantFemale = speaker === 'attendant' || speaker === 'atc' || speaker === 'marsh' || speaker === 'news';
     const pool = vs.filter((v) => female.test(v.name) === wantFemale);
     const list = (pool.length ? pool : vs).slice().sort((a, b) => score(b) - score(a));
     // spread speakers across voices so Mercer, Voss and OVERLORD don't sound identical
-    const order = ['mercer', 'overlord', 'voss', 'hijacker', 'squad', 'pilot', 'passenger', 'gpws', 'atc', 'attendant'];
+    const order = ['mercer', 'overlord', 'voss', 'hijacker', 'squad', 'pilot', 'passenger', 'gpws', 'atc', 'attendant', 'rook', 'hawk', 'marsh', 'news', 'crew', 'rookPA'];
     return list[Math.max(0, order.indexOf(speaker)) % list.length];
   }
   lineText(id, opts = {}) {
@@ -532,6 +541,7 @@ class AudioSystem {
         const g = this.ctx.createGain(); g.gain.value = 1.0;
         s.connect(g);
         g.connect(radio ? this.radio : this.bus.voice);
+        if (cfg.pa && this.verb.bay) g.connect(this.verb.bay.cv);   // a building PA: straight into the hall reverb
         g.connect(this.analyser);
         state.source = s; state.analyser = true;
         s.onended = finish;

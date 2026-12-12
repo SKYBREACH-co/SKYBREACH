@@ -225,7 +225,7 @@ export const HW = {
     SWITCHGEAR: { x: [10, 18], z: -16 }, BREAKER: [14, -4.2, -15.5], CUT_HOLD: 3.0
   },
   lounge: {
-    KITCHEN: { x: [-8, 8], z: [-20.5, -8.5], ceil: -12.8, doors: [[-6, -8.5], [6, -8.5]] },
+    KITCHEN: { x: [-8, 8], z: [-20.5, -8.5], ceil: -12.8, doors: [[-8, -9.3], [8, -9.3]] },   // service doors (side walls: see interiors.js)
     BARS: { x: [8.5, 20.5], z: [-20.5, -10], y: -16.2 },
     STAGE: { x: [-5, 5], z: [8, 11], y: -16.2 },
     HOSTAGES: { centre: [0, -16.8, 14], rows: 8, cols: 12, dx: 0.9, dz: 0.7 },
@@ -273,6 +273,39 @@ export const HW = {
   },
 
   // ---------------------------------------------------------------- Hawk and the Overwatch role
+  // ---------------------------------------------------------------- Port Calder Air Station (the lobby)
+  // Station frame: origin on Wraith 1's pad, rotated so both helicopters face -Z (towards the city), +X to their right.
+  lobby: {
+    APRON: { x: [-45, 70], z: [-55, 36] },
+    PADS: { wraith1: [0, 0, 0], wraith2: [24, 0, 0] },
+    HANGAR: { x: [-26, 26], z: [38, 70], h: 14, door: [-18, 18] },
+    LOCKERS: [[-23, 50], [-23, 54], [-23, 58], [23, 50], [23, 54], [23, 58]],
+    TABLE: [0, 0, 52],
+    SPAWN: [0, 0, 47],
+    BOARD_R: 1.6,                 // how close to an open cabin door to board
+    DOOR_OFF: 1.65,               // the doors' distance from the fuselage centre line (helicopter frame)
+    CAM_DIST: 3.5, CAM_UP: 1.55,
+    WALK: 1.6, RUN: 4.2, ACCEL: 10, RADIUS: 0.35,
+    ROTOR_IDLE: [1.2, 1.0], ROTOR_LOBBY: [2.4, 2.2]
+  },
+
+  // ---------------------------------------------------------------- cutscenes
+  cine: {
+    COLD_OPEN: 75, BRIEFING: 110, REVEAL: 15, EXTRACTION: 60,
+    SKIP_HOLD: 1.0, BLEND_OUT: 0.8, SLOWMO: 0.25,
+    CABIN_RED: 3.2,               // the Wraiths' red combat light (candela) once the doors are shut
+    TITLE_TIME: 'PORT CALDER — 23:10',
+    NEWS_BANNER: 'BREAKING — HOSTAGES AT HALCYON TOWER',
+    GALA_GUESTS: 34, GALA_STAFF: 6, GALA_MERCS: 6
+  },
+
+  // ---------------------------------------------------------------- music
+  music: {
+    GALA_BPM: 92, GALA_PROG: ['C', 'Am', 'F', 'G'],
+    THEME_BPM: 128, THEME_PROG: ['Em', 'C', 'G', 'D'],
+    ENDING_PROG: ['E', 'B', 'C#m', 'A']
+  },
+
   hawk: { DELAY: 2.0, COOLDOWN: 25, CIVILIAN_CLEAR: 1 },
 
   // ---------------------------------------------------------------- timing

@@ -14,7 +14,7 @@ import { makeGlow } from './textures.js';
 
 const T = CONFIG.transport;
 const C = CONFIG.cine;
-const ABORT = { abort: true };
+export const ABORT = { abort: true };
 const CALLSIGNS = ['VIPER ONE', 'VIPER TWO', 'VIPER THREE', 'VIPER FOUR'];
 const EXTRA_NAMES = ['Hale', 'Okafor', 'Brandt', 'Reyes'];
 const EXTRA_ROLES = ['pointman', 'tech', 'medic', 'breacher'];
@@ -28,7 +28,7 @@ const EASE = { linear: (k) => k, inOut: easeInOut, out: easeOut, in: easeIn };
 
 // ---------------------------------------------------------------- timeline
 /** A clock advanced by the fixed simulation step; waits resolve on it and reject with ABORT when the script is cut. */
-class Timeline {
+export class Timeline {
   constructor() { this.t = 0; this.waits = []; this.gen = 0; }
   step(dt) {
     this.t += dt;
@@ -975,7 +975,7 @@ export class Cinematics {
 const _q = new THREE.Quaternion();
 
 /** Turn keyframes (or a function) into f(k, t, out). */
-function pathFn(p) {
+export function pathFn(p) {
   if (typeof p === 'function') return p;
   const pts = p.map((a) => new THREE.Vector3(a[0], a[1], a[2]));
   if (pts.length === 1) return (k, t, out) => out.copy(pts[0]);

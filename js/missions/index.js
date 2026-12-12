@@ -1,5 +1,6 @@
 // The mission registry. Every mission implements one interface (see highwire/index.js): build, dispose, phases,
-// spawn, hud, scoring, net, clips and voice lines. Shared systems (input, render, audio, characters, animation, gore,
+// spawn, hud, scoring, net, clips and voice lines, and optionally install / uninstall (what it adds to the shared
+// tables: weapons, character kinds, voices, sounds and music, put in before its clips and lines are checked). Shared systems (input, render, audio, characters, animation, gore,
 // net, HUD, menus) read the active mission's occupants of G, so switching missions swaps the world and those occupants
 // and nothing else. Mission Select's hero pictures are drawn here once at boot.
 import { G } from '../state.js';
@@ -34,7 +35,9 @@ export function switchMission(id) {
       prev.dispose(G);
       prev.ready = false;
       if (prev._clipNames) { removeClips(prev._clipNames); prev._clipNames = null; }
+      if (prev.uninstall) prev.uninstall(G);
     }
+    if (next.install) next.install(G);
     next._clipNames = mergeClips(next.clips || {});
     checkVoiceLines(next);
     G.missionId = id;

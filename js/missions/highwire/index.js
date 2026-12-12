@@ -18,6 +18,16 @@ import { yieldFrame } from '../../utils.js';
 import { installSounds, uninstallSounds } from './sound.js';
 import { Fleet } from './systems/fleet.js';
 import { resetHeliTextures } from './models/helicopter.js';
+import { buildAirStation } from './models/airstation.js';
+import { buildSkyLounge } from './models/interiors.js';
+import { installGear, uninstallGear } from './models/gear.js';
+import { installPeople, uninstallPeople } from './models/people.js';
+import { installLines, uninstallLines, HW_LINES } from './lines.js';
+import { HighwireMusic } from './music.js';
+import { HIGHWIRE_CLIPS } from './clips.js';
+import { HighwireCine } from './cutscenes.js';
+import { HighwireHud } from './hud.js';
+import './states.js';
 
 const OCCUPANTS = ['phases', 'director', 'scoring', 'online', 'fx', 'gore', 'hijackers', 'passengers', 'crew', 'events', 'mission', 'drones'];
 const FLOOR_IDS = FLOORS.map((f) => f[0]);
@@ -42,10 +52,17 @@ async function buildTowerWorld(root, quality, renderer, progress = () => {}, opt
   await yieldFrame();
   progress(0.6, 'Fitting out the top floors…');
   const floors = opts.hero ? {} : buildStructure(space, root);
+  const lounge = opts.hero ? null : buildSkyLounge(space, floors);
   space.finish();
   progress(0.7, 'Fuelling the helicopters…');
   const fleet = opts.hero ? null : new Fleet(root);
-  return { space, storm, city, exterior, roof, floors, fleet };
+  let station = null;
+  if (!opts.hero) {
+    station = buildAirStation();
+    station.group.visible = false;          // shown for the lobby and the briefing's lift-off
+    root.add(station.group);
+  }
+  return { space, storm, city, exterior, roof, floors, lounge, fleet, station };
 }
 
 const highwire = {
@@ -55,17 +72,29 @@ const highwire = {
   blurb: 'Snipe the roof from a circling helicopter, fast-rope onto the helipad, rappel down the glass and crash a gala held hostage, then stop Rook before his helicopter leaves the roof.',
   frame: 'TF',
   config: HW,
-  clips: {},
-  voiceLines: [],
+  clips: HIGHWIRE_CLIPS,
+  voiceLines: Object.keys(HW_LINES),
   loadingLabel: 'Raising Halcyon Tower…',
   heroLabel: 'The tower in the storm',
   ready: false,
   objectives: OBJECTIVES,
   w: null,                  // this mission's world while it is built
+  cine: null,               // its cutscenes (cutscenes.js)
+  hudLayer: null,
+
+  /** Put this mission's weapons, people, voices, lines, sounds and score into the shared tables (before build). */
+  install(G) {
+    installGear(); installPeople(); installLines(); installSounds();
+    if (G.audio) G.audio.setExtMusic(new HighwireMusic(G.audio));
+  },
+  /** Take them out again, leaving Mission 1's tables exactly as they were. */
+  uninstall(G) {
+    if (G.audio) G.audio.setExtMusic(null);
+    uninstallSounds(); uninstallLines(); uninstallPeople(); uninstallGear();
+  },
 
   /** Build the world and this mission's occupants of G; report progress 0..1. */
   async build(G, onProgress = () => {}) {
-    installSounds();
     const sc = G.world.scene;
     const root = new THREE.Group(); root.name = 'highwire';
     sc.add(root);
@@ -83,6 +112,8 @@ const highwire = {
     G.hijackers = []; G.passengers = null; G.crew = []; G.drones = null; G.director = null; G.scoring = null; G.online = null;
     G.fx = new Effects(w.space, w.space);
     G.gore = new Gore(w.space, w.space, G.fx);
+    this.cine = new HighwireCine(this);
+    this.hudLayer = new HighwireHud();
     G.phases = new HighwirePhases(this);
     await yieldFrame();
     onProgress(0.9, 'Warming up shaders…');
@@ -102,6 +133,8 @@ const highwire = {
   /** Free everything this mission made: geometry, materials, textures, render targets, sounds and its occupants of G. */
   dispose(G) {
     if (G.phases && G.phases.quitToTitle && G.phase !== 'MENU') G.phases.quitToTitle();
+    if (this.cine) { this.cine.stop(); this.cine = null; }
+    if (this.hudLayer) { this.hudLayer.dispose(); this.hudLayer = null; }
     if (G.phases && G.phases.dispose) G.phases.dispose();
     if (G.fx) G.fx.clear();
     if (G.gore) G.gore.clear();
@@ -120,7 +153,6 @@ const highwire = {
     sc.fog = null; sc.environment = null;
     G.world.tower = null;
     if (G.audio) { G.audio.stopVoices(); G.audio.stopAllLoops(); }
-    uninstallSounds();
     for (const k of OCCUPANTS) G[k] = null;
   },
 
@@ -132,7 +164,10 @@ const highwire = {
 
   spawn(G, difficulty, rng) { if (G.phases && G.phases.spawnAll) G.phases.spawnAll(difficulty, rng); },
 
-  hud: { objectives: OBJECTIVES.map((o) => o.text), widgets: [] },
+  hud: {
+    objectives: OBJECTIVES.map((o) => o.text), widgets: [],
+    update(hud, p, info, st, realDt) { if (highwire.hudLayer) highwire.hudLayer.update(hud, p, info, st, realDt); }
+  },
 
   scoring: { table: HW.scoring, medals: HW_MEDALS, thresholds: HW.scoring.RATINGS },
 
@@ -148,6 +183,8 @@ const highwire = {
     if (!w) return;
     w.storm.step(dt);
     w.fleet.step(dt, w.storm, w.space);
+    w.lounge.update(dt);
+    if (this.cine) this.cine.step(dt);
     if (G.phases) G.phases.step(dt);
     if (G.local) { G.local.step(dt); G.local.a.update(dt); }
     if (G.fx) G.fx.update(dt);
@@ -161,6 +198,8 @@ const highwire = {
     this.updateFloors(cam.position);
     w.storm.frame(realDt, cam);
     w.fleet.frame(realDt, cam);
+    w.station.update(realDt, w.storm);
+    if (this.cine) this.cine.frame(realDt);
     if (G.phases && G.phases.frame) G.phases.frame(realDt);
     if (G.local) G.local.frame(realDt);
     if (G.fx) G.fx.frame();

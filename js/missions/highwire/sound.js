@@ -80,6 +80,32 @@ export const HW_SFX = {
     a.burst(o, t + 0.02, { dur: 0.15, filter: 'bandpass', freq: 3000, q: 0.9, gain: 0.22, noise: 'pink' });
     a.pings(o, t + 0.06, [1250 * r, 1900 * r], 0.06, 0.08);
   },
+  // ---------------------------------------------------------------- falls and the helipad's safety net
+  /**
+   * A body going over the BMU gap (Gore additions: Falls): a cry that fades and pitches down as it drops away, two
+   * detuned voices through a vowel band sliding down with it, and the breath over them.
+   */
+  hwFallScream(a, o, t) {
+    const d = 2.8, vowel = a.ctx.createBiquadFilter();
+    vowel.type = 'bandpass'; vowel.Q.value = 2.2;
+    vowel.frequency.setValueAtTime(1100, t); vowel.frequency.exponentialRampToValueAtTime(360, t + d);
+    vowel.connect(o);
+    a.tone(vowel, t, { type: 'sawtooth', f0: 560, f1: 140, dur: d, gain: 0.55, attack: 0.06 });
+    a.tone(vowel, t + 0.02, { type: 'sawtooth', f0: 572, f1: 137, dur: d * 0.92, gain: 0.3, attack: 0.06, detune: 14 });
+    a.burst(o, t, { dur: d * 0.85, filter: 'bandpass', freq: 2400, freq2: 600, q: 4, gain: 0.12, noise: 'pink', attack: 0.05 });
+  },
+  /** Falling: the air tearing past your ears, rising for the second and a half you see. */
+  hwFallRush(a, o, t) {
+    a.burst(o, t, { dur: 1.75, filter: 'bandpass', freq: 280, freq2: 1700, q: 0.6, gain: 0.75, noise: 'pink', attack: 1.3 });
+    a.burst(o, t, { dur: 1.75, filter: 'lowpass', freq: 180, freq2: 520, gain: 0.6, noise: 'brown', attack: 1.2 });
+  },
+  /** The helipad's safety net taking a body: a thump into the mesh, its straps creaking, the frame ringing. */
+  hwNetCatch(a, o, t) {
+    a.burst(o, t, { dur: 0.16, filter: 'lowpass', freq: 380, gain: 0.9, noise: 'brown' });
+    a.tone(o, t, { f0: 90, f1: 50, dur: 0.2, gain: 0.45 });
+    a.burst(o, t + 0.05, { dur: 0.5, freq: 520, freq2: 330, q: 6, gain: 0.28, noise: 'brown', attack: 0.06 });
+    a.pings(o, t + 0.03, [610, 930, 1460], 0.25, 0.12);
+  },
   hwHoloOn(a, o, t) { a.tone(o, t, { type: 'sine', f0: 220, f1: 880, dur: 0.6, gain: 0.12, attack: 0.2 }); a.burst(o, t, { dur: 0.5, filter: 'highpass', freq: 6000, gain: 0.08, attack: 0.2 }); },
   /** A hologram element lighting up. */
   hwHoloPing(a, o, t, r) { a.tone(o, t, { type: 'sine', f0: 1320 * r, dur: 0.18, gain: 0.08 }); a.tone(o, t + 0.05, { type: 'sine', f0: 1980 * r, dur: 0.14, gain: 0.05 }); },
@@ -200,6 +226,21 @@ export const HW_LOOPS = {
     },
     tick(a, L, now) {   // heavy drops on hard surfaces
       if (L.gain > 0.05 && Math.random() < 0.5) { const g = a.ctx.createGain(); g.gain.value = L.gain * 0.25; g.connect(L.out); a.burst(g, now + Math.random() * 0.05, { dur: 0.01, filter: 'bandpass', freq: 1500 + Math.random() * 3000, q: 3, gain: 0.5 }); setTimeout(() => g.disconnect(), 300); }
+    }
+  },
+  /** Wind at the parapet: bandpassed noise round 800 Hz, and a whistle that rises with each gust (params gust 0..1). */
+  hwEdgeWind: {
+    level: 0.55, tc: 0.25,
+    build(a, L) {
+      L.band = chain(a, L, 'pink', [['bandpass', 800, 1.2]], 0.6);
+      L.whistle = chain(a, L, 'white', [['bandpass', 820, 18]], 0.0);
+    },
+    set(a, L, p) {
+      const g = Math.min(1, p.gust || 0), t = a.now;
+      setP(L.band.g.gain, 0.4 + g * 0.5, t, 0.2);
+      setP(L.band.last.frequency, 760 + g * 160, t, 0.3);
+      setP(L.whistle.g.gain, g * 2.5, t, 0.25);
+      setP(L.whistle.last.frequency, 800 + g * 180, t, 0.3);
     }
   },
   hwWind: {

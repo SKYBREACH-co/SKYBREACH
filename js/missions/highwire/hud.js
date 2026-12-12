@@ -5,7 +5,9 @@
 // range under the reticle, wind arrow and speed, the ballistic dot on Recruit and Operator, breath bar, rounds),
 // the rifle's crosshair and rounds unscoped, Wraith 1's hull bar top centre, tag diamonds and spot warnings. On the
 // fast-rope: slide speed (coloured by the touchdown grade it would earn), height to the deck and glove heat, right
-// middle, and the landing grade popup. In the open (rope, roof, downed): Mission 1's health and bleed-out panels.
+// middle, and the landing grade popup. In the open (rope, net, downed): Mission 1's health and bleed-out panels; on
+// the roof Mission 1's own fight HUD (crosshair, ammo, health), the crosshair kept up while aiming in third person.
+// A fall over the BMU gap: black and YOU FELL.
 import * as THREE from 'three';
 import { G } from '../../state.js';
 import { CONFIG, DIFFICULTY, ROLES } from '../../config.js';
@@ -15,7 +17,8 @@ import { hwOn } from './hwbus.js';
 
 const S = HW.sniper, FR = HW.fastrope;
 const GRADE_COLOUR = { clean: '#56D8FF', hard: '#FFC24A', heavy: '#FF8A3A', downed: '#FF4A3A' };
-const OUTSIDE = new Set(['hwFastrope', 'hwRoof', 'hwDowned']);
+// health in the open where Mission 1's fight is not running (on the roof its HUD shows health, crosshair and ammo)
+const OUTSIDE = new Set(['hwFastrope', 'hwNet', 'hwDowned']);
 const _p = new THREE.Vector3();
 const MIL = 0.18 / Math.PI;    // one milliradian in degrees (0.0573)
 
@@ -63,6 +66,10 @@ export class HighwireHud {
     rope.innerHTML = '<div class="rp"><span>SLIDE</span><b class="sp"></b><em>M/S</em></div><div class="rp"><span>DECK</span><b class="ht"></b><em>M</em></div>' +
       '<div class="rh"><span>GLOVES</span><div class="bar"><i></i></div></div>';
     Object.assign(this.els, { rope, rSp: rope.querySelector('.sp'), rHt: rope.querySelector('.ht'), rHeat: rope.querySelector('.bar i'), rH: rope.querySelector('.rh') });
+    // a fall: black, YOU FELL
+    const fell = mk('hw-fell');
+    fell.innerHTML = '<b>YOU FELL</b><span></span>';
+    Object.assign(this.els, { fell, fellS: fell.querySelector('span') });
     // touchdown grades on the shared popup, held a little longer than a hit's
     hwOn('hw:popup', (d) => {
       if (!d || !G.local || d.id !== undefined && d.id !== G.local.id) return;
@@ -78,10 +85,15 @@ export class HighwireHud {
         ? ['Ready in ' + (p.hwSeat && p.hwSeat.heli === 'wraith2' ? 'Wraith 2' : 'Wraith 1'), G.mode === 'solo' ? 'Start the mission when your kit is right' : 'Waiting for the squad to board']
         : ['Gear up and board Wraith 1', 'Lockers in the hangar · mission setup at the table'];
     }
-    const id = PHASE_OBJECTIVE[G.phase];
+    let id = PHASE_OBJECTIVE[G.phase];
+    // the roof secured: on to the anchors on the south edge
+    const secured = G.phase === 'ROOF' && G.mission.done && G.mission.done.has('roof');
+    if (secured) id = 'rappel';
     const o = OBJECTIVES.find((x) => x.id === id);
     if (!o) return ['', ''];
-    return [o.text, G.phase === 'OVERWATCH' ? 'Wraith 1 orbits the tower twice: take the sentries from the left door' : ''];
+    return [o.text, G.phase === 'OVERWATCH' ? 'Wraith 1 orbits the tower twice: take the sentries from the left door'
+      : secured ? 'Rappel anchors on the south parapet · the stair bulkhead leads down to the plant room'
+      : G.phase === 'ROOF' ? 'The helipad, the stair bulkhead, the HVAC units and the BMU gantry' : ''];
   }
 
   update(hud, p, info, st, realDt) {
@@ -115,6 +127,8 @@ export class HighwireHud {
     this.updateMarks(on && G.phase === 'OVERWATCH');
     this.updateRope(on && p.state === 'hwFastrope' ? info.rope : null);
     this.updateOutside(hud, p, info, on && OUTSIDE.has(p.state), realDt);
+    this.updateAim(hud, p, info, on && p.state === 'hwRoof');
+    this.updateFell(p, info);
   }
 
   // ---------------------------------------------------------------- the fast-rope and the open
@@ -150,6 +164,26 @@ export class HighwireHud {
       this.heartT = (this.heartT || 0) - realDt;
       if (this.heartT <= 0) { this.heartT = 0.6 + p.health / CONFIG.player.LOW_HEALTH * 0.6; G.audio.sfx('heartbeat', { gain: 0.5 }); }
     }
+  }
+
+  /**
+   * Third person on the roof: aiming down the sights hands Mission 1's crosshair to the weapon's sight, but there is
+   * no sight to look through here, so the crosshair (its ring the spread) stays up.
+   */
+  updateAim(hud, p, info, on) {
+    const cb = info.combat;
+    if (!on || !cb || info.downed || cb.ads < 0.6 || (p.cc && p.cc.running)) return;
+    show(hud.cross, true);
+    const h = G.render.height || window.innerHeight;
+    const g = (Math.max(6, cb.spread * h / G.render.camera.fov) * 2).toFixed(1) + 'px';
+    if (hud.cross._g !== g) { hud.cross._g = g; hud.crossRing.style.width = g; hud.crossRing.style.height = g; }
+    hud.cross.classList.toggle('dim', !!cb.reloading);
+  }
+  /** Over the BMU gap: after the 1.5 s you see of the fall, black and YOU FELL (Gore additions: Falls). */
+  updateFell(p, info) {
+    const E = this.els, on = p.state === 'hwFall' && !!info.fell;
+    show(E.fell, on);
+    if (on) setText(E.fellS, G.mode === 'solo' ? 'Restarting from the ' + ((HW.checkpoints[G.mission.checkpoint] || {}).name || 'ROOF') + ' checkpoint…' : 'Spectating until the next checkpoint');
   }
 
   // ---------------------------------------------------------------- OVERWATCH
@@ -290,7 +324,8 @@ export class HighwireHud {
     if (!open) { this.boardT = 0; return; }
     if (--this.boardT > 0) return;
     this.boardT = 10;
-    const m = G.mission, diff = DIFFICULTY[G.difficulty] || DIFFICULTY.operator, cur = PHASE_OBJECTIVE[G.phase];
+    const m = G.mission, diff = DIFFICULTY[G.difficulty] || DIFFICULTY.operator;
+    const cur = G.phase === 'ROOF' && m.done && m.done.has('roof') ? 'rappel' : PHASE_OBJECTIVE[G.phase];
     const curIdx = OBJECTIVES.findIndex((o) => o.id === cur);
     let html = `<div class="hb-head"><b class="stencil">OPERATION HIGHWIRE</b><span>${diff.name.toUpperCase()} · ${formatTime(G.time - (m.startedAt || G.time))} · ${m.score.toLocaleString('en-GB')} PTS</span></div>`;
     html += '<div class="hb-cols"><div><div class="label">OBJECTIVES</div>';

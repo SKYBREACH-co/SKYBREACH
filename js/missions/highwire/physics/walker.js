@@ -3,8 +3,9 @@
 // the mezzanine stairs). On a level the capsule collides with that level's 0.25 m grid and stands on its floor (or a
 // raised platform); within reach of a link's end, walking on to it puts you on the link, where you move along its
 // line inside its width with your height taken from it, and step off at either end on to that end's level.
-// The third-person states steer it with a facing that turns towards the way you walk; external pushes (rotor wash,
-// wind) arrive as an acceleration in ext and are carried in their own velocity.
+// The third-person states steer it with a facing that turns towards the way you walk (or to the crosshair while you
+// fight); external pushes (rotor wash) arrive as an acceleration in ext and are carried in their own velocity, and the
+// wind at the parapet as a steady drift. It is the operator's controller (p.cc) for Mission 1's combat on the roof.
 import * as THREE from 'three';
 import { CharacterController } from '../../../physics/controller.js';
 import { HW } from '../config.js';
@@ -20,12 +21,13 @@ export class TowerWalker extends CharacterController {
     this.level = null; this.link = null; this.linkS = 0; this.linkLat = 0; this.linkDir = 1;
     this.ext = new THREE.Vector3();            // external acceleration this step (m/s^2), cleared after use
     this.push = new THREE.Vector3();           // velocity carried from the pushes
+    this.drift = new THREE.Vector3();          // a steady drift (m/s) the state sets each step: the wind at the parapet
     this.facing = 0;                           // where the body faces (third person)
     this.speedMult = 1;
   }
   /** Stand at pos (TF feet) facing yaw, on whatever level is under it. */
   place(pos, yaw = 0) {
-    this.pos.copy(pos); this.vel.set(0, 0, 0); this.push.set(0, 0, 0);
+    this.pos.copy(pos); this.vel.set(0, 0, 0); this.push.set(0, 0, 0); this.drift.set(0, 0, 0); this.runBlock = 0;
     this.facing = this.yaw = yaw;
     this.link = null;
     this.setLevel(this.space.levelAt(pos.x, pos.y + 0.3, pos.z));
@@ -39,7 +41,7 @@ export class TowerWalker extends CharacterController {
   get onLink() { return !!this.link; }
 
   /**
-   * One step. input: { move {x, y}, run, crouch (held state), strafe (face the camera instead of the walk) };
+   * One step. input: { move {x, y}, run, crouch (held state), strafe (turn to the camera's yaw instead of the walk) };
    * camYaw: the camera's yaw (moves are relative to it). Speeds: Mission 2's outdoor walk, run and crouch-walk.
    */
   step(input, camYaw, dt) {
@@ -59,8 +61,8 @@ export class TowerWalker extends CharacterController {
     this.push.x += this.ext.x * dt; this.push.z += this.ext.z * dt;
     this.push.x = damp(this.push.x, 0, 4, dt); this.push.z = damp(this.push.z, 0, 4, dt);
     this.ext.set(0, 0, 0);
-    const mx = (this.vel.x + this.push.x) * dt, mz = (this.vel.z + this.push.z) * dt;
-    if (input.strafe) this.facing = camYaw;
+    const mx = (this.vel.x + this.push.x + this.drift.x) * dt, mz = (this.vel.z + this.push.z + this.drift.z) * dt;
+    if (input.strafe) this.facing = dampAngle(this.facing, camYaw, RF.AIM_TURN, dt);
     else if (mag > 0.05) this.facing = dampAngle(this.facing, Math.atan2(-dx, -dz), RF.TURN, dt);
     this.yaw = this.facing;
     if (this.link) this.alongLink(mx, mz);

@@ -16,6 +16,7 @@ const W = CONFIG.weapons, PL = CONFIG.player, CAM = CONFIG.camera, AI = CONFIG.a
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _w2 = new THREE.Vector3();
 const _p = new THREE.Vector3(), _n = new THREE.Vector3(), _e = new THREE.Euler(), _q = new THREE.Quaternion(), _t = new THREE.Vector3();
 const _hit = { normal: new THREE.Vector3(), point: new THREE.Vector3(), curtains: [] };
+const _fo = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fv = new THREE.Vector3(), _fe = new THREE.Euler(), _fq = new THREE.Quaternion(), _aa = { yaw: 0, pitch: 0 };
 export const PART_GROUP = { head: 'head', neck: 'neck', chest: 'chest', belly: 'belly', upperArmL: 'arm', upperArmR: 'arm', foreArmL: 'arm', foreArmR: 'arm',
   thighL: 'leg', thighR: 'leg', shinL: 'leg', shinR: 'leg' };
 export const THROUGH = new Set(['head', 'neck', 'chest']);
@@ -170,9 +171,43 @@ export class Combat {
   }
 
   // ---------------------------------------------------------------- shooting
-  /** The eye (AF) and the aim direction with recoil (AF). */
-  eye(out) { const r = G.rig; if (r.mode === 'follow') return out.copy(r.target).setY(r.target.y + r.up); return out.copy(r.target).add(r.offsetLocal).add(r.bob); }
-  aimDir(out) { return G.rig.lookDir(out); }
+  /**
+   * The eye (AF) and the aim direction with recoil (AF). First person: the head and the view. Third person (a follow
+   * camera, as on Mission 2's roof): the crosshair is the camera's centre ray, so rounds fly along that ray, leaving
+   * it where it passes the operator (cover behind them never stops a round).
+   */
+  eye(out) {
+    const r = G.rig;
+    if (r.mode === 'follow') return this.followRay(out, _fd);
+    return out.copy(r.target).add(r.offsetLocal).add(r.bob);
+  }
+  aimDir(out) {
+    const r = G.rig;
+    if (r.mode !== 'follow') return r.lookDir(out);
+    const a = this.aimAngles(_aa);
+    _e.set(a.pitch + r.kickPitch, a.yaw + r.kickYaw, 0, 'YXZ');
+    return out.set(0, 0, -1).applyEuler(_e);
+  }
+  /** Yaw and pitch of the line rounds leave along, before recoil and spread. */
+  aimAngles(out) {
+    const r = G.rig;
+    if (r.mode !== 'follow') { out.yaw = r.yaw; out.pitch = r.pitch; return out; }
+    this.followRay(_fo, _fd);
+    out.yaw = Math.atan2(-_fd.x, -_fd.z); out.pitch = Math.asin(clamp(_fd.y, -1, 1));
+    return out;
+  }
+  /**
+   * The follow camera's centre ray as camera.js builds it (from the camera, past the pivot, through the point 30 m out
+   * along the aim): origin is put where the ray comes level with the pivot, dir is the unit direction.
+   */
+  followRay(origin, dir) {
+    const r = G.rig;
+    _fe.set(r.pitch, r.yaw, 0, 'YXZ'); _fq.setFromEuler(_fe);
+    _fp.copy(r.target); _fp.y += r.up;
+    origin.set(r.side, 0, r.dist).applyQuaternion(_fq).add(_fp);
+    dir.set(0, 0, -30).applyQuaternion(_fq).add(_fp).sub(origin).normalize();
+    return origin.addScaledVector(dir, Math.max(0, _fv.subVectors(_fp, origin).dot(dir)));
+  }
 
   spread(p, g) {
     const d = g.def, cc = p.cc;
@@ -186,10 +221,10 @@ export class Combat {
     const d = g.def;
     g.mag--;
     g.next = G.time + 60 / d.rpm;
-    const eye = this.eye(_o), fwd = this.aimDir(_v);
+    const eye = this.eye(_o), fwd = this.aimDir(_v), aim = this.aimAngles(_aa);
     // a random direction inside the spread cone
     const sp = this.spread(p, g) * DEG * Math.sqrt(Math.random()), a = Math.random() * Math.PI * 2;
-    _e.set(G.rig.pitch + G.rig.kickPitch + Math.sin(a) * sp, G.rig.yaw + G.rig.kickYaw + Math.cos(a) * sp, 0, 'YXZ');
+    _e.set(aim.pitch + G.rig.kickPitch + Math.sin(a) * sp, aim.yaw + G.rig.kickYaw + Math.cos(a) * sp, 0, 'YXZ');
     const dir = _d.set(0, 0, -1).applyEuler(_e);
     this.trace(p, eye, dir, { weapon: g.id, damage: d.damage, head: d.head });
     // recoil pattern: pitch up, random yaw; bloom
@@ -632,13 +667,14 @@ export class Combat {
   }
   /** Turn the view towards pt (AF) by at most maxStep radians, or a fraction k of the way. */
   steerTo(pt, eye, maxStep, k) {
-    const rig = G.rig, to = _t.subVectors(pt, eye);
+    const rig = G.rig, to = _t.subVectors(pt, eye), aim = this.aimAngles(_aa);
     const yaw = Math.atan2(-to.x, -to.z), pitch = Math.atan2(to.y, Math.hypot(to.x, to.z));
-    let dy = wrapAngle(yaw - (rig.yaw + rig.kickYaw)), dp = pitch - (rig.pitch + rig.kickPitch);
+    let dy = wrapAngle(yaw - (aim.yaw + rig.kickYaw)), dp = pitch - (aim.pitch + rig.kickPitch);
     if (k !== undefined) { dy *= k; dp *= k; }
     const m = Math.hypot(dy, dp);
     if (m > maxStep) { dy *= maxStep / m; dp *= maxStep / m; }
-    rig.yaw += dy; rig.pitch = clamp(rig.pitch + dp, CAM.FP_PITCH[0] * DEG, CAM.FP_PITCH[1] * DEG);
+    const lim = rig.mode === 'follow' ? rig.pitchLimits : CAM.FP_PITCH;
+    rig.yaw += dy; rig.pitch = clamp(rig.pitch + dp, lim[0] * DEG, lim[1] * DEG);
   }
 
   // ---------------------------------------------------------------- taking damage
@@ -726,7 +762,7 @@ export class Combat {
     if (this.vm.visible !== vis) this.vm.show(vis);
     const g = this.gun;
     const zoom = this.vm.frame(realDt, {
-      ads: this.adsWanted && !this.busy, adsTime: g ? g.def.adsTime : 0.2, speed: p.cc.speed, running: p.cc.running,
+      ads: this.adsWanted && !this.busy, adsTime: g ? g.def.adsTime : 0.2, speed: p.cc.speed, running: p.cc.running, unseen: G.rig.mode === 'follow' && !this.downed,
       crouch: p.cc.crouchK > 0.5, stepPhase: p.cc.stepPhase, yaw: G.rig.yaw, pitch: G.rig.pitch,
       vx: p.cc.vel ? p.cc.vel.x : 0, vz: p.cc.vel ? p.cc.vel.z : 0
     });

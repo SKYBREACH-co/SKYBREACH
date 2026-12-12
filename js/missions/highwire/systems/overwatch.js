@@ -386,7 +386,9 @@ export class Overwatch {
   }
   onDown(d) {
     const h = G.hijackers.find((x) => x.id === d.id);
-    if (!h || h.role !== 'sentry') return;
+    // once each: a man dropped by a leg wound and finished later is one sentry
+    if (!h || h.role !== 'sentry' || h.counted) return;
+    h.counted = true;
     const st = G.mission.stats;
     st.sentries++;
     if (d.headshot) st.sentryHeads++;

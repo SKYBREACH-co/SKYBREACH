@@ -132,7 +132,34 @@ export const HW = {
   roof: {
     WALK: 1.6, RUN: 4.0, CROUCH: 0.9, ACCEL: 10, RADIUS: 0.3, TURN: 10,
     CAM: { dist: 3.5, up: 1.55, pitch: -10, fov: 66, side: 0.45 },
-    STAIR_ENTER: 0.6                // within this of a stair's end (and inside its width) you step on to it
+    STAIR_ENTER: 0.6,               // within this of a stair's end (and inside its width) you step on to it
+    // the fight in third person: aiming down the sights pulls the camera in over the right shoulder
+    ADS_CAM: { dist: 1.5, up: 1.62, side: 0.62, fov: 50 },
+    CROUCH_UP: 1.05,                // the camera's pivot height crouched
+    AIM_TURN: 18,                   // the body turns to the crosshair this fast while aiming or firing (1/s)
+    AIM_HOLD: 1.2,                  // and keeps facing it this long after the last shot (s)
+    // wind at the parapet (storm.PARAPET_ZONE, PUSH_MAX, CROUCH_CUT): the push eases in over the zone's inner 0.5 m
+    EDGE_FADE: 0.5, PUSH_RATE: 3,
+    EDGE_SOUND: 6,                  // the whistle at the edge grows over the last 6 m
+    // open edges: the BMU gap (fatal) and the helipad deck's rim (into the safety net)
+    EDGE_V: 0.35,                   // walking or pushed outwards faster than this at an open edge takes you over
+    GAP_EDGE: 0.45,                 // within this of the gap's open edge (the walker stops 0.3 m short of it)
+    RIM: 0.6                        // within this of the deck's rim
+  },
+
+  // ---------------------------------------------------------------- falls (Gore additions: Falls)
+  falls: {
+    VIEW: 1.5,                      // a player who falls sees this long of the fall in first person,
+    BLACK: 2.2,                     // then black and YOU FELL for this long before the restart (or spectating)
+    OUT_V: 1.6,                     // stepping off the gap: outward speed added (m/s)
+    TUMBLE: 0.6,                    // looking over the edge for this long, then tipping back as you fall away
+    HIDE_Y: -30,                    // a falling body is taken away once it is this far below the roof (out of sight)
+    HIDE_T: 4,
+    PUSH: 1.8,                      // a body going over the gap is carried out at this speed (m/s)
+    NET_DROP: 0.35, NET_CLIMB: 2.0, // into the helipad's net, then climbing back out (2 s)
+    NET_IN: 0.95,                   // how far out past the rim you land in the net (m)
+    NET_SAG: 0.2,                   // the net gives this much under you
+    NET_DECK: 0.75                  // you climb back on this far inside the rim
   },
 
   rappel: {

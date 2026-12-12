@@ -4,7 +4,11 @@
 //  hwFastrope — on the rope: the slide (W eases the grip, Left Shift brakes, A / D turn round the rope), glove heat,
 //               the 3 m spacing, the Recruit auto-brake; the body hangs from its hands at the rope point, so it swings
 //               with the rope; touchdown is graded Clean, Hard (10), Heavy (30 and a 1.5 s stagger) or downed;
-//  hwRoof     — on Halcyon Tower's roof: the tower walker with the rotor wash pushing, 3.5 m over the shoulder;
+//  hwRoof     — on Halcyon Tower's roof: the tower walker with the rotor wash pushing and the wind at the parapet,
+//               3.5 m over the shoulder; Mission 1's fight in third person (the walker is p.cc, rounds fly along the
+//               crosshair's ray, aiming down the sights pulls the camera in over the right shoulder);
+//  hwNet      — off the helipad deck's rim into its safety net, and 2 s climbing back on;
+//  hwFall     — over the BMU gap: 1.5 s of the fall in first person, then black and YOU FELL;
 //  hwDowned   — down in the open: bleeding out (45 s, 20 s if downed again within a minute), heartbeat and blur.
 // Hostiles see an operator in the open through p.hwBody (ai/hostiles.js); their rounds arrive through p.damage.
 import * as THREE from 'three';
@@ -12,19 +16,29 @@ import { G } from '../../state.js';
 import { CONFIG, ROLES } from '../../config.js';
 import { registerStates } from '../../entities/player.js';
 import { buildWeapon, buildShield } from '../../models/weapons.js';
-import { clamp, damp, DEG } from '../../utils.js';
+import { clamp, damp, lerp, DEG } from '../../utils.js';
 import { HW } from './config.js';
 import { slideStep } from './physics/fastrope.js';
 import { TowerWalker } from './physics/walker.js';
 import { ropeSide } from './systems/insertion.js';
 import { placeUpright, tower } from './states.js';
+import { inPad } from './space.js';
 
 const FR = HW.fastrope, RF = HW.roof, PL = CONFIG.player;
 const _up = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const _e = new THREE.Euler(), _ro = new THREE.Vector3(), _rd = new THREE.Vector3(), _hit = {};
 const _wash = { k: 0, force: new THREE.Vector3(), dir: new THREE.Vector3() };
-const _mv = new THREE.Vector3();
+const _mv = new THREE.Vector3(), _wv = new THREE.Vector3(), _out = new THREE.Vector3();
+const _still = { x: 0, y: 0 }, _edge = { push: 0, sound: 0 };
+/** Mission 1's combat actions and the third-person clip each plays on the body. */
+const ACTION_CLIP = { magCheck: 'magCheck', knife: 'knifeSlash', throw: 'throw', nvg: 'nvgFlip', takedown: 'takedownAttacker', choke: 'chokeTakedown', zip: 'zipTie' };
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+/** Distance (m) from a roof point to the parapet: the tower's chamfered square footprint. */
+function edgeDist(x, z) {
+  const T = HW.tower, h = T.HALF;
+  return Math.min(h - Math.abs(x), h - Math.abs(z), (2 * h - T.CHAMFER - Math.abs(x) - Math.abs(z)) / Math.SQRT2);
+}
 
 // ---------------------------------------------------------------- shared helpers
 /** What hostiles see of p: in the open or not, alive, where the chest is (TF), on a rope, still, running. */
@@ -47,11 +61,16 @@ function carry(p) {
 
 /**
  * A round or a hard landing in the open: the difficulty's damage multiplier, body armour on chest and belly (rounds
- * only), the red flash, a shake, blood on a hit. Returns what was taken; the state decides what 0 health means.
+ * only), the raised shield (given the way you face), the red flash, a shake, blood on a hit. Returns what was taken;
+ * the state decides what 0 health means.
  */
-function hurtOutside(p, amount, info = {}) {
+function hurtOutside(p, amount, info = {}, facing = null) {
   let dmg = amount * (p.diff ? p.diff.damageTaken : 1);
   if (info.weapon && (info.part === 'chest' || info.part === 'belly')) dmg *= CONFIG.weapons.ARMOUR;
+  // the Pointman's raised shield takes 70% off a frontal hit the shooter's roll has not already allowed for
+  const cb = G.combat;
+  if (facing !== null && info.weapon && info.dir && !info.shieldChecked && cb && cb.enabled && cb.shieldUp && !cb.busy &&
+    -Math.sin(facing) * info.dir.x - Math.cos(facing) * info.dir.z < -0.3) dmg *= 0.3;
   p.health = clamp(p.health - dmg, 0, PL.HEALTH);
   p.hurtFlash = 0.5;
   G.rig.addTrauma(clamp(dmg / 40, 0.15, 0.6));
@@ -261,10 +280,13 @@ registerStates({
       w.place(data.pos || _v.fromArray(cp.pos), data.yaw ?? cp.yaw);
       w.crouch = false; w.crouchK = 0;
       p.hwCrouch = false;
+      // Mission 1's fight runs on the walker: it is this operator's controller while on the roof
+      p.cc = w;
       p.setSpace(G.world.scene);
       p.c.root.visible = true;
       p.a.enabled = true; p.a.stopAll(0); p.a.setBase(null); p.a.setLocomotion(0, false); p.a.setLook(0, 0);
       carry(p);
+      p.hwAim = { cur: null, act: null, last: -99, shots: G.mission.stats.shots || 0, drift: new THREE.Vector3() };
       p.hwLand = { t: 0 };
       if (data.land) {
         p.a.play('ropeLand', { fade: 0.05 });
@@ -272,43 +294,156 @@ registerStates({
         if (data.stagger) { p.hwLand.t += data.stagger; p.hwLand.stagger = data.stagger; }
       }
       const C = RF.CAM;
-      G.rig.setMode('follow', { space: null, dist: C.dist, up: C.up, pitch: C.pitch * DEG, fov: C.fov, side: C.side, bounds: null, autoCentre: true, blend: data.land ? 0.5 : 0,
-        yaw: data.land ? G.rig.yaw : w.facing });
+      G.rig.setMode('follow', { space: null, dist: C.dist, up: C.up, pitch: data.pitch ?? C.pitch * DEG, fov: C.fov, side: C.side, bounds: null, autoCentre: true, blend: data.land || data.keepCamera ? 0.5 : 0,
+        yaw: data.land || data.keepCamera ? G.rig.yaw : w.facing });
+      G.rig.lookEnabled = true;
       G.rig.target.copy(w.pos);
       G.touch.setLayout('hwRoof');
       G.audio.setSpace('outside');
       tower().fleet.setRiding(null);
       const b = body(p);
       b.exposed = true; b.alive = true; b.onRope = false;
+      if (G.combat) G.combat.setEnabled(true);
     },
     step(p, dt) {
-      const w = p.hwWalk, L = p.hwLand;
+      const w = p.hwWalk, L = p.hwLand, cb = G.combat, A = p.hwAim;
       const landing = L.t > 0;
+      p.ui.info.hint = null;
       if (landing) {
         L.t -= dt;
         // the heavy landing's stagger, after the knees have taken it
         if (L.stagger && L.t <= L.stagger) { p.a.play('flashedStagger', { fade: 0.1, speed: 2.5 / L.stagger }); L.stagger = 0; }
       }
-      if (!landing && G.input.pressed('crouch')) p.hwCrouch = !p.hwCrouch;
-      const mv = landing ? { x: 0, y: 0 } : G.input.axis('move');
+      // a takedown or a zip-tie holds you where it put you
+      const held = landing || p.locked;
+      if (!held && G.input.pressed('crouch')) p.hwCrouch = !p.hwCrouch;
+      const mv = held ? _still : G.input.axis('move');
       // the rotor wash: pushed outwards, and slower walking into it
       const fleet = tower().fleet;
       fleet.wash.at(_v.copy(w.pos).setY(w.pos.y + 1), _wash);
       if (_wash.k > 0) w.ext.addScaledVector(_wash.force, 1 / FR.MASS);
       _mv.set(w.vel.x, 0, w.vel.z);
       w.speedMult = _mv.lengthSq() > 0.01 ? fleet.wash.walkMult(w.pos, _mv.normalize()) : 1;
-      w.step({ move: mv, run: !landing && G.input.held('run'), crouch: p.hwCrouch, strafe: false }, G.rig.yaw, dt);
-      G.rig.target.copy(w.pos); G.rig.heading = w.facing; G.rig.moving = w.speed > 0.2;
-      clearCamera(w.pos, RF.CAM.dist, dt);
+      const edgeK = this.wind(p, w, dt);
+      // fighting turns the body to the crosshair: aiming, firing, a reload or a throw, and for a moment after a shot
+      const aiming = !!cb && !held && (cb.adsWanted || G.input.held('fire') || cb.busy || G.time - A.last < RF.AIM_HOLD);
+      w.runBlock = Math.max(0, (w.runBlock || 0) - dt);
+      w.step({ move: mv, run: !held && G.input.held('run') && w.runBlock <= 0, crouch: p.hwCrouch, strafe: aiming || p.locked }, G.rig.yaw, dt);
+      // over an open edge: the BMU gap is a fatal fall, the helipad's rim drops you into its safety net
+      const edge = this.overEdge(w);
+      if (edge) {
+        if (edge.kind === 'gap') p.setState('hwFall', { pos: w.pos.clone(), vel: _v.set(w.vel.x + w.push.x + w.drift.x, 0, w.vel.z + w.push.z + w.drift.z).addScaledVector(edge.out, HW.falls.OUT_V).clone(), yaw: G.rig.yaw });
+        else p.setState('hwNet', { pos: w.pos.clone(), out: edge.out.clone(), yaw: w.facing });
+        return;
+      }
+      // the fight (Mission 1's combat: takedowns and zip-ties take F before anything else)
+      if (cb && !landing) cb.step(p, dt);
+      this.arms(p, aiming);
+      // the camera: 3.5 m over the shoulder, pulled in close over the right shoulder while aiming down the sights
+      const ads = cb ? cb.vm.ads : 0, C = RF.CAM, AC = RF.ADS_CAM, r = G.rig;
+      r.up = lerp(C.up, RF.CROUCH_UP, w.crouchK) + (AC.up - C.up) * ads;
+      r.side = lerp(C.side, AC.side, ads);
+      r.fovTarget = lerp(C.fov, AC.fov, ads);
+      r.target.copy(w.pos); r.heading = w.facing; r.moving = w.speed > 0.2 && !aiming;
+      clearCamera(w.pos, lerp(C.dist, AC.dist, ads), dt);
       p.a.setLocomotion(w.speed, w.crouchK > 0.5);
       const b = body(p);
       b.chest.copy(w.pos).y += w.crouchK > 0.5 ? 0.9 : 1.3;
-      b.still = w.speed < 0.2; b.running = !!w.running;
+      b.still = w.speed < 0.2; b.running = !!w.running; b.crouch = w.crouchK > 0.5; b.yaw = w.facing;
+      b.shield = !!(cb && cb.shieldUp && !cb.busy);
+      // the edge's whistle, louder with each gust
+      const storm = tower().storm;
+      G.audio.loop('hwEdgeWind', { gain: edgeK.sound * (1 - storm.indoor), gust: storm.gust.k });
       if (G.phase === 'FASTROPE') p.ui.info.hint = 'ON THE DECK — CLEAR THE LANDING ZONE FOR THE NEXT RIDER';
+      else if (edgeK.push > 0.05 && !p.hwCrouch && (storm.gust.phase === 'warn' || storm.gust.phase === 'peak')) p.ui.info.hint = 'GUST AT THE PARAPET — CROUCH (C) TO BRACE';
+    },
+    /**
+     * Wind at height (New physics): within 3 m of the parapet the storm's drag (0.5 rho v^2 CdA, about 136 N at 18 m/s)
+     * pushes an unbraced operator downwind at up to 0.6 m/s; crouching cuts it by 60%. Returns how strongly the
+     * push applies here (0..1) and the edge whistle's level.
+     */
+    wind(p, w, dt) {
+      const S = HW.storm, storm = tower().storm, A = p.hwAim, out = _edge;
+      out.push = 0; out.sound = 0;
+      const onRoof = w.level && w.level.id === 'roof' && !w.link;
+      const d = onRoof ? edgeDist(w.pos.x, w.pos.z) : 99;
+      if (onRoof) {
+        out.push = clamp((S.PARAPET_ZONE - d) / RF.EDGE_FADE, 0, 1);
+        out.sound = clamp(1 - d / RF.EDGE_SOUND, 0, 1);
+      }
+      storm.windAt(_v.copy(w.pos).setY(w.pos.y + 1), _wv);
+      const v = _wv.length();
+      // the push grows with the drag: full (PUSH_MAX) at the gusts' 18 m/s
+      const k = out.push * storm.force(v) / storm.force(S.WIND_GUST) * (w.crouchK > 0.5 ? 1 - S.CROUCH_CUT : 1);
+      const tx = v > 0.01 ? _wv.x / v * S.PUSH_MAX * k : 0, tz = v > 0.01 ? _wv.z / v * S.PUSH_MAX * k : 0;
+      A.drift.x = damp(A.drift.x, tx, RF.PUSH_RATE, dt); A.drift.z = damp(A.drift.z, tz, RF.PUSH_RATE, dt);
+      w.drift.copy(A.drift);
+      return out;
+    },
+    /**
+     * Going over an open edge: on the roof, the BMU gap (x = -21, z -3 to +3), where the parapet stops; on the pad, its
+     * rim. Over means at the edge and moving outwards (walking, the wind, the rotor wash) faster than EDGE_V.
+     * Returns { kind: 'gap' | 'net', out (unit, flat) } or null.
+     */
+    overEdge(w) {
+      if (w.link || !w.level) return null;
+      const vx = w.vel.x + w.push.x + w.drift.x, vz = w.vel.z + w.push.z + w.drift.z;
+      const T = HW.tower, x = w.pos.x, z = w.pos.z;
+      if (w.level.id === 'roof') {
+        const g = T.BMU_GAP;
+        if (x < g.x + RF.RADIUS + RF.GAP_EDGE && z > g.z[0] + RF.RADIUS && z < g.z[1] - RF.RADIUS && -vx > RF.EDGE_V) return { kind: 'gap', out: _out.set(-1, 0, 0) };
+        return null;
+      }
+      if (w.level.id === 'pad' && !inPad(x, z, RF.RADIUS + RF.RIM)) {
+        // outwards: away from the deck's centre
+        const r = Math.hypot(x, z) || 1;
+        _out.set(x / r, 0, z / r);
+        if (vx * _out.x + vz * _out.z > RF.EDGE_V) return { kind: 'net', out: _out };
+      }
+      return null;
+    },
+    /**
+     * The third-person body follows the fight: the weapon in hand (rifle, the sidearm, the Pointman's shield), the
+     * aim pose and low ready, each action's clip, a kick and a muzzle flash at the barrel for every round.
+     */
+    arms(p, aiming) {
+      const cb = G.combat, A = p.hwAim;
+      if (!cb) return;
+      const g = p.hwGuns, want = cb.shieldUp ? 'shield' : cb.cur === cb.sidearm || !g.primary ? 'pistol' : 'rifle';
+      if (want !== A.cur) {
+        A.cur = want;
+        if (want === 'shield') p.a.setWeapon(g.sidearm, 'shield', g.shield);
+        else if (want === 'pistol') p.a.setWeapon(g.sidearm, 'pistol');
+        else p.a.setWeapon(g.primary, 'rifle');
+      }
+      const act = cb.action ? cb.action.type : cb.cook ? 'cook' : null;
+      if (act !== A.act) {
+        A.act = act;
+        const clip = act === 'reload' ? (cb.action.empty ? 'reloadEmpty' : 'reloadTactical') : ACTION_CLIP[act];
+        if (clip) p.a.play(clip, { fade: 0.1 });
+      }
+      const shots = G.mission.stats.shots || 0;
+      if (shots > A.shots) {
+        A.last = G.time;
+        p.a.kick(0.5);
+        body(p).firedAt = G.time;
+        this.muzzle(p);
+      }
+      A.shots = shots;
+      p.a.setAim(G.rig.pitch, aiming ? 1 : 0.3);
+      p.a.setLowReady(!aiming);
+    },
+    /** The flash at the third-person weapon's muzzle (the round itself leaves along the crosshair's ray). */
+    muzzle(p) {
+      const wpn = p.a.weapon, s = wpn && wpn.userData.sockets && wpn.userData.sockets.muzzle;
+      if (!s || !G.fx) return;
+      wpn.updateMatrixWorld(true);
+      const def = CONFIG.weapons[G.combat.cur];
+      G.fx.muzzle(_v.copy(s.pos).applyMatrix4(wpn.matrixWorld), G.combat.aimDir(_d), 1, !!(def && def.suppressed));
     },
     frame(p) { placeUpright(p, p.hwWalk.pos, p.hwWalk.facing); },
     onDamage(p, amount, info) {
-      hurtOutside(p, amount, info);
+      hurtOutside(p, amount, info, p.hwWalk.facing);
       if (p.health <= 0) goDownOutside(p, p.hwWalk.pos.clone(), p.hwWalk.facing);
       else if (info.weapon) {
         // a round travelling against the way you face came from in front
@@ -316,7 +451,127 @@ registerStates({
         p.a.play(back ? 'hitReactBack' : 'hitReactFront', { fade: 0.05 });
       }
     },
-    exit(p) { p.a.setLocomotion(0, false); hide(p); }
+    exit(p) {
+      p.a.setLocomotion(0, false); p.a.setAim(0, 0); p.a.setLowReady(false);
+      if (G.combat) G.combat.setEnabled(false);
+      G.audio.loop('hwEdgeWind', { gain: 0 });
+      hide(p);
+    }
+  },
+
+  // ------------------------------------------------ NET: off the helipad deck's rim into its safety net
+  hwNet: {
+    enter(p, data = {}) {
+      const T = HW.tower, FL = HW.falls, out = data.out || _out.set(0, 0, 1);
+      const from = (data.pos || new THREE.Vector3(0, T.PAD.y, 0)).clone();
+      // the net 1.5 m wide round the rim at y +5.5; climbing back on a little inside the rim, facing the deck
+      const net = from.clone().addScaledVector(out, FL.NET_IN); net.y = T.PAD.netY;
+      const deck = from.clone();
+      for (let i = 0; i < 20 && !inPad(deck.x, deck.z, FL.NET_DECK); i++) deck.addScaledVector(out, -0.1);
+      deck.y = T.PAD.y;
+      p.hwNet = { t: 0, from, net, deck, out: out.clone(), yaw: Math.atan2(out.x, out.z), pos: from.clone(), climbing: false };
+      p.setSpace(G.world.scene);
+      p.c.root.visible = true;
+      p.a.enabled = true; p.a.stopAll(0.05); p.a.setLocomotion(0, false); p.a.setAim(0, 0); p.a.setLowReady(true);
+      p.a.setBase('netClimb', { fade: 0.08 });
+      G.rig.autoCentre = false;
+      G.touch.setLayout('lobby');
+      G.audio.sfx('hwNetCatch', { pos: net.clone(), gain: 0.9 });
+      G.rig.addTrauma(0.35);
+      p.toast('CAUGHT BY THE SAFETY NET', '#FFC24A', 1.6);
+      const b = body(p);
+      b.exposed = true; b.alive = true; b.onRope = false; b.still = true; b.running = false; b.crouch = true;
+      G.bus.emit('player:net', { id: p.id, pos: net.clone() });
+    },
+    step(p, dt) {
+      const N = p.hwNet, FL = HW.falls;
+      N.t += dt;
+      if (N.t < FL.NET_DROP) {
+        // over the rim and down: falling into the mesh
+        const k = N.t / FL.NET_DROP;
+        N.pos.lerpVectors(N.from, N.net, k);
+        N.pos.y = N.from.y + (N.net.y - FL.NET_SAG - N.from.y) * k * k;
+      } else {
+        if (!N.climbing) { N.climbing = true; G.audio.sfx('gear', { gain: 0.6 }); G.audio.sfx('fabric', { gain: 0.5 }); }
+        const k = clamp((N.t - FL.NET_DROP) / FL.NET_CLIMB, 0, 1);
+        // the mesh springs back, then the pull up over the rim and a step on to the deck
+        const sag = FL.NET_SAG * Math.exp(-k * 14) * Math.cos(k * 40);
+        N.pos.lerpVectors(N.net, N.deck, smooth(0.3, 0.9, k));
+        N.pos.y = lerp(N.net.y - sag, N.deck.y, smooth(0.2, 0.7, k));
+        if (k >= 1) { p.setState('hwRoof', { pos: N.deck.clone(), yaw: N.yaw, keepCamera: true, pitch: G.rig.pitch }); return; }
+      }
+      const r = G.rig;
+      r.target.copy(N.pos); r.heading = N.yaw; r.moving = false;
+      clearCamera(N.pos, RF.CAM.dist, dt);
+      body(p).chest.copy(N.pos).y += 0.8;
+      p.ui.info.hint = 'IN THE SAFETY NET — CLIMBING BACK ON TO THE DECK';
+    },
+    frame(p) { placeUpright(p, p.hwNet.pos, p.hwNet.yaw); },
+    onDamage(p, amount, info) {
+      hurtOutside(p, amount, info);
+      if (p.health <= 0) goDownOutside(p, p.hwNet.pos.clone(), p.hwNet.yaw);
+    },
+    exit(p) { p.a.setBase(null, { fade: 0.2 }); p.a.setLowReady(false); hide(p); }
+  },
+
+  // ------------------------------------------------ FALL: over the BMU gap (Gore additions: Falls)
+  hwFall: {
+    enter(p, data = {}) {
+      const F = p.hwFall = { t: 0, pos: (data.pos || new THREE.Vector3()).clone(), vel: (data.vel || new THREE.Vector3()).clone(), yaw: data.yaw ?? G.rig.yaw,
+        p0: clamp(G.rig.pitch, -0.6, 0.3), spin: Math.random() < 0.5 ? -1 : 1, black: false, done: false };
+      p.hwFall.vel.y = Math.max(0, F.vel.y);
+      p.c.root.visible = false;
+      p.a.stopAll(0); p.a.setLocomotion(0, false);
+      p.locked = false;
+      const b = body(p);
+      b.exposed = false; b.alive = false; b.onRope = false;
+      // first person, falling away from the gap
+      const r = G.rig;
+      r.setMode('first', { space: null, yaw: F.yaw, pitch: F.p0, fov: 74, blend: 0 });
+      r.lookEnabled = false;
+      r.offsetLocal.set(0, 0, 0); r.bob.set(0, 0, 0);
+      r.target.copy(F.pos).y += PL.EYE;
+      r.addTrauma(0.5);
+      G.touch.setLayout('lobby');
+      G.audio.sfx('hwFallRush', { gain: 1 });
+      G.audio.sfx('gear', { gain: 0.7 });
+      G.mission.stats.falls = (G.mission.stats.falls || 0) + 1;
+      G.bus.emit('player:fell', { id: p.id, pos: F.pos.clone() });
+    },
+    step(p, dt) {
+      const F = p.hwFall, FL = HW.falls, r = G.rig;
+      F.t += dt;
+      if (F.t <= FL.VIEW) {
+        F.vel.y -= HW.frame.GRAVITY * dt;
+        F.pos.addScaledVector(F.vel, dt);
+        r.target.copy(F.pos).y += PL.EYE;
+        // a look straight down past your boots at the street, then tipping back as the tower's face goes up past you
+        const a = smooth(0, FL.TUMBLE, F.t), b = smooth(FL.TUMBLE, FL.VIEW, F.t);
+        r.pitch = lerp(lerp(F.p0, -72 * DEG, a), 38 * DEG, b);
+        r.yaw = F.yaw + F.spin * 0.8 * Math.PI * b;
+        r.rollTarget = F.spin * 0.45 * Math.sin(b * Math.PI);
+        r.addTrauma(0.6 * dt);
+      } else if (!F.black) {
+        F.black = true;
+        G.audio.setMuffle(1);
+      }
+      p.ui.info.fell = F.t > FL.VIEW;
+      if (!F.done && F.t >= FL.VIEW + FL.BLACK) {
+        F.done = true;
+        G.mission.outPlayers.add(p.id);
+        G.bus.emit('player:out', { id: p.id, reason: 'fell' });
+        G.phases.onPlayerOut(p);
+      }
+    },
+    frame() {},
+    onDamage() { /* nothing more can happen to you */ },
+    exit(p) {
+      const r = G.rig;
+      r.lookEnabled = true; r.rollTarget = 0;
+      G.audio.setMuffle(0);
+      p.ui.info.fell = false;
+      if (p.hwBody) p.hwBody.alive = true;
+    }
   },
 
   // ------------------------------------------------ DOWNED: in the open, bleeding out

@@ -14,6 +14,7 @@ import { HW } from './config.js';
 import { hwOffAll } from './hwbus.js';
 import { Overwatch } from './systems/overwatch.js';
 import { Insertion } from './systems/insertion.js';
+import { RoofSystem } from './systems/roof.js';
 import { spawnAll } from './spawns.js';
 
 const PM = PhaseMachine.prototype;
@@ -48,6 +49,7 @@ export class HighwirePhases {
     this.fadeEl = document.getElementById('fade');
     this.overwatch = new Overwatch(mission);
     this.insertion = new Insertion(mission);
+    this.roof = new RoofSystem(mission);
     this.snaps = {};
     this.restarters.orbit = () => this.restartOrbit();
     this.restarters.roof = () => this.restartRoof();
@@ -88,6 +90,7 @@ export class HighwirePhases {
     if (G.hud) G.hud.hideFail();
     if (this.overwatch) this.overwatch.stop();
     if (this.insertion) this.insertion.reset();
+    if (this.roof) this.roof.reset();
     this.snaps = {};
     G.bus.emit('mission:reset');
   }
@@ -223,7 +226,8 @@ export class HighwirePhases {
     for (const h of G.hijackers) if (h.brain && h.brain.onAlarm && h !== by) h.brain.onAlarm();
     G.bus.emit('alert', { level: 'alarm', why });
     G.bus.emit('alarm', { why, by: by ? by.id : null });
-    if (G.hud) G.hud.toast(why === 'spotted' ? 'ALARM — A SENTRY SPOTTED WRAITH 1' : 'ALARM — THE TOWER IS ALERTED', '#FF4A3A', 3);
+    const say = { spotted: 'ALARM — A SENTRY SPOTTED WRAITH 1', squad: 'ALARM — A SENTRY SPOTTED THE SQUAD', heard: 'ALARM — A SENTRY HEARD THE SHOTS' };
+    if (G.hud) G.hud.toast(say[why] || 'ALARM — THE TOWER IS ALERTED', '#FF4A3A', 3);
     G.audio.sfx('warn', { gain: 0.5 });
     G.audio.setMusic(0.85);
   }
@@ -266,7 +270,9 @@ export class HighwirePhases {
     G.mission.startedAt = keep.startedAt;
     this.failed = null;
     this.insertion.reset();
+    this.roof.reset();
     this.snaps = {};
+    if (G.combat) { G.combat.reset(); G.combat.setup(p); }
     if (G.fx) G.fx.clear();
     if (G.gore) G.gore.clear();
     this.spawnAll();
@@ -292,6 +298,9 @@ export class HighwirePhases {
     f.setRiding(null);
     this.insertion.reset();
     this.insertion.layCoiled();
+    this.roof.reset();
+    // full magazines again, as Mission 1's checkpoints give
+    if (G.combat) { G.combat.reset(); G.combat.setup(p); }
     G.phase = 'FASTROPE';
     this.go('ROOF');
     p.locked = false; p.health = CONFIG.player.HEALTH; p.hurtFlash = 0;
@@ -408,7 +417,8 @@ export class HighwirePhases {
     G.phaseTime = (G.phaseTime || 0) + dt;
     this.overwatch.step(dt);
     this.insertion.step(dt);
+    this.roof.step(dt);
   }
   frame(realDt) { this.overwatch.frame(realDt); this.insertion.frame(); }
-  dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); this.insertion.dispose(); }
+  dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); this.insertion.dispose(); this.roof.dispose(); }
 }

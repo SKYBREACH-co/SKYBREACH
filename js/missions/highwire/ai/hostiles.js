@@ -6,6 +6,8 @@
 // raises the alarm. After the alarm the sentries fire at Wraith 1 (OVERWATCH and FASTROPE): each round hits with
 // chance 0.25 x (1 - d / 200) and costs a hull point. Once the squad is on the ropes or the roof, a sentry on ALARM
 // shoots at the nearest operator he can see instead (Mission 1's hit roll; half the chance at a rider on a rope).
+// Before the alarm he can spot an operator on foot (Mission 1's detection formula, his weapon light the light) and
+// hears the squad's noise (a loud shot or a flashbang: the alarm; anything quieter: suspicious).
 import * as THREE from 'three';
 import { G } from '../../../state.js';
 import { HW } from '../config.js';
@@ -24,13 +26,22 @@ let BEAM = null;
 function beamParts() {
   if (BEAM) return BEAM;
   // a soft cone opening along -Z from the lens: brighter at the core, fading with distance (vertex colours)
-  const geo = new THREE.ConeGeometry(SE.BEAM_R, SE.BEAM_LEN, 18, 6, true).translate(0, -SE.BEAM_LEN / 2, 0).rotateX(-Math.PI / 2);
+  const geo = new THREE.ConeGeometry(SE.BEAM_R, SE.BEAM_LEN, 18, 6, true).translate(0, -SE.BEAM_LEN / 2, 0).rotateX(Math.PI / 2);
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) { const k = Math.pow(1 - clamp(-pos.getZ(i) / SE.BEAM_LEN, 0, 1), 1.6); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k; }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   BEAM = {
     geo: BAG.add(geo),
-    mat: BAG.add(new THREE.MeshBasicMaterial({ color: '#FFF2D6', vertexColors: true, transparent: true, opacity: SE.BEAM_OPACITY, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })),
+    // additive, fading along the beam and towards its silhouette (where the cone is seen edge-on), so it reads as lit rain
+    mat: BAG.add(new THREE.ShaderMaterial({
+      uniforms: { uColour: { value: new THREE.Color('#FFF2D6') }, uOpacity: { value: SE.BEAM_OPACITY } },
+      vertexShader: 'attribute vec3 color; varying float vK; varying float vF;\n' +
+        'void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vK = color.r;\n' +
+        '  vF = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz))); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform vec3 uColour; uniform float uOpacity; varying float vK; varying float vF;\n' +
+        'void main() { gl_FragColor = vec4(uColour, uOpacity * vK * vF * vF); }',
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    })),
     lensGeo: BAG.add(new THREE.SphereGeometry(0.035, 8, 6)),
     lensMat: BAG.add(new THREE.MeshBasicMaterial({ color: '#FFF8E8', fog: false }))
   };
@@ -134,6 +145,7 @@ export class SentryBrain {
       const sdt = this.senseAcc;
       this.senseAcc = 0;
       if (heli && this.heliInPlay() && heli.visible) this.spot(sdt, heli);
+      this.spotOperators(sdt);
       this.lookForBodies(sdt);
     }
     h.a.setLook(this.lookYaw, 0);
@@ -223,6 +235,59 @@ export class SentryBrain {
     this.seeing = seeing;
     if (this.meter >= 1) this.raise('spotted');
   }
+  /**
+   * Operators on foot in the open (the roof, the pad, a rope): Mission 1's detection formula, with his weapon light
+   * standing in for a lit cabin (in its beam, in a lightning flash or firing: the lit range; otherwise the dim one).
+   * Inside walking earshot he needs no cone. Half full: suspicious and turning that way; full: he radios.
+   */
+  spotOperators(dt) {
+    const h = this.h, AI = CONFIG.ai;
+    const eye = h.headAF(_m).clone();
+    const yaw = h.yaw + this.lookYaw;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const cp = Math.cos(this.aimPitch), lx = fx * cp, ly = Math.sin(this.aimPitch), lz = fz * cp;
+    const flash = G.world.tower.storm.flash > 0.3;
+    let rate = 0, seen = null;
+    for (const p of G.players.values()) {
+      const b = p.hwBody;
+      if (!b || !b.exposed || !b.alive) continue;
+      _d.subVectors(b.chest, eye);
+      const d = _d.length();
+      if (d < 1e-3) continue;
+      const fired = G.time - (b.firedAt ?? -99) < 0.2;
+      const beam = d < SE.BEAM_LEN && (_d.x * lx + _d.y * ly + _d.z * lz) / d > Math.cos(Math.atan(SE.BEAM_R / SE.BEAM_LEN));
+      const lit = beam || flash || fired;
+      const range = lit ? AI.RANGE_LIT : AI.RANGE_DIM;
+      if (d > (fired ? Math.max(range, AI.RANGE_LIT) : range)) continue;
+      const heard = d < (b.still ? 0 : b.running ? AI.HEAR.run : b.crouch ? AI.HEAR.crouch : AI.HEAR.walk);
+      const flat = Math.hypot(_d.x, _d.z) || 1;
+      if (!heard && d > 1.2 && (fx * _d.x + fz * _d.z) / flat < Math.cos(AI.FOV_DEG / 2 * D2R)) continue;
+      if (!G.world.tower.space.los(eye, b.chest)) continue;
+      const distF = Math.pow(clamp(1 - d / range, 0, 1), 0.7);
+      const lightF = fired || flash ? 1.6 : lit ? 1.0 : 0.5;
+      const stanceF = b.crouch ? 0.6 : 1.0;
+      const moveF = b.still ? 0.8 : b.running ? 1.4 : 1.0;
+      const r = (1 / AI.DETECT_TIME) * Math.max(distF, fired ? 0.35 : 0) * lightF * stanceF * moveF;
+      if (r > rate) { rate = r; seen = b; }
+    }
+    if (seen) this.opMeter = (this.opMeter || 0) + rate * dt;
+    else this.opMeter = Math.max(0, (this.opMeter || 0) - AI.DETECT_DECAY * dt);
+    if (seen && this.mode === 'patrol' && this.opMeter >= AI.SUSPICIOUS_AT) this.suspect(seen.chest);
+    if (this.opMeter >= 1) this.raise('squad');
+  }
+  /**
+   * A noise the squad made (Mission 1's noise event: { pos, radius, kind, by }): inside its radius a loud one (an
+   * unsuppressed shot, a flashbang) has him radio at once; a quiet one (a suppressed shot, a knife, a shout) makes
+   * him suspicious and turns him to it.
+   */
+  hear(e) {
+    const h = this.h;
+    if (!h.hostile || this.mode === 'alarm') return;
+    const d = Math.hypot(e.pos.x - h.pos.x, e.pos.y - h.pos.y, e.pos.z - h.pos.z);
+    if (d > e.radius) return;
+    if (e.radius >= CONFIG.ai.HEAR.flash) this.raise('heard');
+    else if (this.mode === 'patrol') this.suspect(e.pos);
+  }
   /** A clear line from his eyes to the helicopter (the pad, the plant housing and the mast block it; rain doesn't). */
   clearTo(eye, target, dist) {
     const sp = G.world.tower.space;
@@ -234,7 +299,7 @@ export class SentryBrain {
     const h = this.h;
     if (this.t < 1) return;
     for (const o of G.hijackers) {
-      if (o === h || o.alive || !o.ragdoll || o.seenBy) continue;
+      if (o === h || o.alive || !o.ragdoll || o.seenBy || o.gone) continue;
       const dx = o.pos.x - h.pos.x, dz = o.pos.z - h.pos.z, d = Math.hypot(dx, dz);
       if (d > SE.BODY_RANGE || Math.abs(o.floorY - h.floorY) > 4) continue;
       const yaw = h.yaw + this.lookYaw;
@@ -322,7 +387,9 @@ export class SentryBrain {
     const acc = (DIFFICULTY[G.difficulty] || DIFFICULTY.operator).accuracy;
     const wash = G.world.tower.fleet.wash.accuracyMult(h.pos);
     const moveF = b.still ? 1 : b.running ? 0.5 : 0.75;
-    const chance = acc * Math.sqrt(clamp(1 - d / SE.HIT_RANGE, 0, 1)) * moveF * (b.onRope ? HW.hostiles.ROPE_HIT : 1) * wash;
+    // the Pointman's raised shield, facing him, takes 70% off the chance (Mission 1's roll); the hit says so
+    const facing = b.shield && (-Math.sin(b.yaw || 0) * (h.pos.x - b.chest.x) - Math.cos(b.yaw || 0) * (h.pos.z - b.chest.z)) / (Math.hypot(h.pos.x - b.chest.x, h.pos.z - b.chest.z) || 1) > 0.5;
+    const chance = acc * Math.sqrt(clamp(1 - d / SE.HIT_RANGE, 0, 1)) * moveF * (b.onRope ? HW.hostiles.ROPE_HIT : 1) * wash * (facing ? 0.3 : 1);
     const dir = _d.subVectors(b.chest, muzzle).normalize().clone();
     G.fx.muzzle(muzzle, dir, SE.FLASH_SCALE * 0.6, false);
     h.a.kick(0.5);
@@ -334,7 +401,7 @@ export class SentryBrain {
       const part = r < headP ? 'head' : r < headP + R.torso ? 'chest' : r < headP + R.torso + R.arms ? 'arm' : 'leg';
       const mult = part === 'head' ? def.head : part === 'chest' ? 1 : 0.75;
       if (ow) ow.tracers.add(muzzle, b.chest, SE.TRACER_SPEED, 6, [1, 0.75, 0.45]);
-      if (b.player && b.player.local) b.player.damage(def.damage * mult, { part, dir, from: muzzle, weapon: 'ar9', by: h.id, onRope: b.onRope });
+      if (b.player && b.player.local) b.player.damage(def.damage * mult, { part, dir, from: muzzle, weapon: 'ar9', by: h.id, onRope: b.onRope, shieldChecked: true });
       else G.bus.emit('npc:hit', { target: b.id, amount: def.damage * mult, info: { part, weapon: 'ar9', by: h.id } });
       return;
     }

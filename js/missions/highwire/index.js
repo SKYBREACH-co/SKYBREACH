@@ -32,16 +32,21 @@ import { resetHostileKit } from './ai/hostiles.js';
 import './states.js';
 import './outside.js';
 import { TOUCH_LAYOUTS } from '../../ui/touch.js';
+import { FP_STATES } from '../../entities/player.js';
 
 // Touch fallback buttons for Mission 2's own situations (Multiplayer, controls: SCOPE, BREATH, ...)
 const HW_TOUCH = {
   sniper: [['FIRE', 'fire', 'big'], ['SCOPE', 'ads'], ['BREATH', 'run'], ['RELOAD', 'reload'], ['TAG', 'mark']],
   // the stick slides (up) and turns round the rope (left and right)
   rope: [['GRAB', 'action', 'big'], ['BRAKE', 'run']],
-  hwRoof: [['ACTION', 'action', 'big'], ['RUN', 'run'], ['CROUCH', 'crouch']]
+  // on the roof: Mission 1's fight on foot, plus running
+  hwRoof: [['FIRE', 'fire', 'big'], ['ADS', 'ads'], ['RELOAD', 'reload'], ['CROUCH', 'crouch'], ['ACTION', 'action'], ['RUN', 'run'],
+    ['FLASH', 'flash'], ['KNIFE', 'knife'], ['NVG', 'nvg']]
 };
 /** What a player carries for Mission 2 (built on use) and drops when the mission is freed. */
-const PLAYER_FIELDS = ['hwWalker', 'hwWalk', 'hwBody', 'hwRope', 'hwLand', 'hwDown', 'hwDownAt', 'hwSeat', 'hwRole', 'hwCrouch'];
+const PLAYER_FIELDS = ['hwWalker', 'hwWalk', 'hwBody', 'hwRope', 'hwLand', 'hwDown', 'hwDownAt', 'hwSeat', 'hwRole', 'hwCrouch', 'hwAim', 'hwNet', 'hwFall'];
+/** Mission 2's states in which Mission 1's fight runs (its HUD: crosshair, ammo, health), joined to FP_STATES while active. */
+const FIGHT_STATES = ['hwRoof'];
 
 const OCCUPANTS = ['phases', 'director', 'scoring', 'online', 'fx', 'gore', 'hijackers', 'passengers', 'crew', 'events', 'mission', 'drones'];
 const FLOOR_IDS = FLOORS.map((f) => f[0]);
@@ -136,6 +141,7 @@ const highwire = {
     G.render.r.compile(sc, G.render.camera);
     this.titleCamera(G);
     if (G.local) { G.local.setSpace(root); G.local.setState('menu'); }
+    for (const st of FIGHT_STATES) FP_STATES.add(st);
     onProgress(1, 'Ready');
   },
 
@@ -158,6 +164,7 @@ const highwire = {
         for (const m of Object.values(p.hwGuns)) if (m) m.removeFromParent();
         delete p.hwGuns;
       }
+      if (p.cc && p.cc === p.hwWalk) delete p.cc;          // Mission 1 builds its own controller again
       for (const k of PLAYER_FIELDS) delete p[k];
     }
     if (G.fx) G.fx.clear();
@@ -179,6 +186,7 @@ const highwire = {
     G.world.tower = null;
     if (G.audio) { G.audio.stopVoices(); G.audio.stopAllLoops(); }
     for (const k of OCCUPANTS) G[k] = null;
+    for (const st of FIGHT_STATES) FP_STATES.delete(st);
   },
 
   phases: Object.fromEntries(HW.PHASES.map((name) => [name, {
@@ -229,6 +237,8 @@ const highwire = {
     if (this.cine) this.cine.frame(realDt);
     if (G.phases && G.phases.frame) G.phases.frame(realDt);
     if (G.local) G.local.frame(realDt);
+    // Mission 1's fight (the roof): its view model clock (aiming down the sights) and the HUD's feed
+    if (G.combat && G.combat.enabled) G.combat.frame(realDt);
     if (G.fx) G.fx.frame();
   },
   pausedStep() {},

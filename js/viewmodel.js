@@ -313,11 +313,13 @@ export class ViewModel {
 
   // ---------------------------------------------------------------- per frame
   /**
-   * s: { ads (0..1 wanted), adsTime, speed, running, crouch, stepPhase, yaw, pitch, dt }
+   * s: { ads (0..1 wanted), adsTime, speed, running, crouch, stepPhase, yaw, pitch, dt, unseen }
+   * unseen: the fight is in third person (no view model drawn), but its clock still runs: aiming down the sights,
+   * weapon swaps and the magazine check's events.
    * Returns the FOV multiplier for the main camera (ADS zoom).
    */
   frame(dt, s) {
-    if (!this.visible || !this.weapon) return 1;
+    if (!this.weapon || (!this.visible && !s.unseen)) return 1;
     dt = Math.min(dt, 0.05);
     const P = POSE[this.current] || POSE.mk7;
     const a = this.act;

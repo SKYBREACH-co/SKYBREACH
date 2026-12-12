@@ -128,9 +128,24 @@ by themselves. The rope swings with the helicopter and the rotor wash, and if th
 fire at the riders (at half their usual accuracy). The first touchdown sets the roof checkpoint; once everyone is down the
 crew chief lets the ropes fall and Wraith 1 pulls off to its holding orbit.
 
-**On the roof:** W A S D walk, Shift run, C crouch, I J K L turn the camera (3.5 m over your shoulder). The rotor wash
-pushes you outwards and slows you walking into it. Down in the open, you have 45 s to bleed out (20 s if you go down
-again within a minute); solo, F restarts from the checkpoint.
+**On the roof:** Mission 1's fight, played in third person with the camera 3.5 m over your right shoulder. W A S D walk,
+Shift run, C crouch, I J K L aim, Space fire, U aim down the sights (the camera closes in over the right shoulder), R
+reload, G flashbang, X knife, N night vision, 1 / 2 / 3 weapons, and F for takedowns and zip-ties. Aiming, firing and
+reloading turn your body to the crosshair. The rotor wash pushes you outwards and slows you walking into it.
+
+- **Wind at the parapet.** Within 3 m of the edge the storm pushes you downwind (to the east) at up to 0.6 m/s at a
+  gust's peak. A whoosh warns of each gust 1 s ahead; crouching cuts the push by 60%.
+- **The BMU gap.** The 1.1 m parapet stops you everywhere except the 6 m gap in the middle of the west edge, where the
+  BMU cradle docks. Walking through it is a fatal fall: a few seconds of first-person fall, then black. Solo, you restart
+  at the roof checkpoint; online, you spectate.
+- **The helipad net.** Stepping off the helipad deck drops you into its safety net, and you climb out in 2 s.
+- **The sentries.** They spot operators on foot as Mission 1's hijackers do, sooner in their weapon lights, in a
+  lightning flash or while you fire. They hear loud shots within 40 m, the suppressed MK7 and P9 within 8 m, and
+  flashbangs within 30 m.
+- **Securing the roof.** The roof is secure once every sentry is down. A sentry shot at the BMU gap can go over it.
+
+Down in the open, you have 45 s to bleed out (20 s if you go down again within a minute); solo, F restarts from the
+checkpoint.
 
 ### Controls (hardware keyboard)
 

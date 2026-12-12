@@ -420,6 +420,7 @@ export class Heli {
       }
       default: break;
     }
+    this.bank = bank;
     if (this.spinRate) { this.spinYaw += this.spinRate * dt; }
     this.vel.subVectors(this.pos, this.prev).divideScalar(Math.max(dt, 1e-4));
     // sway: roll, pitch, heave sines and the gust kick

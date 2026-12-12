@@ -44,8 +44,9 @@ export class Fleet {
   atOrbitEntry() {
     const O = H.ORBIT;
     for (const h of [this.w1, this.w2]) { h.rps = h.fullRps; h.spinUp(h.fullRps); h.sway = 1; }
-    this.w1.place(orbitPoint(ORBIT_ENTRY_ANGLE, O.r, O.y), 0);
-    this.w2.place(orbitPoint(ORBIT_ENTRY_ANGLE + Math.PI, H.HAWK_ORBIT.r, H.HAWK_ORBIT.y), 0);
+    // already heading along the circle (anticlockwise from above: the heading at angle a is a)
+    this.w1.place(orbitPoint(ORBIT_ENTRY_ANGLE, O.r, O.y), ORBIT_ENTRY_ANGLE);
+    this.w2.place(orbitPoint(ORBIT_ENTRY_ANGLE + Math.PI, H.HAWK_ORBIT.r, H.HAWK_ORBIT.y), ORBIT_ENTRY_ANGLE + Math.PI);
     this.overwatchOrbit(); this.hawkOrbit();
   }
   /** Wraith 1: two laps at 120 m radius, 40 m above the roof, 8.5 m/s, anticlockwise from above (left door to the tower). */

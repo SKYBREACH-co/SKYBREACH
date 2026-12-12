@@ -90,6 +90,24 @@ Wraith 1 to hostile fire, or letting Rook's helicopter escape fails the mission.
 **Lobby keys:** W A S D walk, Shift run, I J K L turn the camera, F use a locker, the mission table or an open helicopter
 door, F again in the cabin to start the mission, C to climb out, and Tab for the objectives and squad board.
 
+**Overwatch (the door of Wraith 1, MR-12 marksman rifle):**
+
+| Key | Action |
+| --- | --- |
+| I J K L | Aim (a quarter of the speed while scoped) |
+| U | Scope (6x; hold, or toggle in Settings) |
+| Space | Fire (bolt action: 1.2 s between shots, 5 rounds, 4 spare magazines) |
+| Shift | Hold your breath while scoped: sway drops to a fifth for up to 4 s, then the shakes for 2 s |
+| R | Reload (3 s) |
+| M | Tag the sentry under the reticle for the squad (Hawk calls its side of the roof) |
+
+The rounds are real projectiles: they start with the helicopter's own 8.5 m/s, so lead your shots against its motion
+(about 10 mils at 130 m), and the wind drifts them a little. On Recruit and Operator a red dot in the scope shows where a
+round fired now would land at the range under the reticle; Tier One has none. A sentry who keeps Wraith 1 in view for
+about 6 s at 120 m (much quicker in a lightning flash), or a miss landing within 2 m of one, sends the tower to Alarm; a
+miss within 4 m makes him suspicious. After an Alarm the sentries fire on Wraith 1: its hull (top centre) losing all 100
+points fails the mission and restarts the orbit. The phase ends when every sentry is down or the second lap is flown.
+
 ### Controls (hardware keyboard)
 
 The left hand stays on WASD and the right hand on I J K L for the camera. No mouse or trackpad is used during play.
@@ -101,8 +119,8 @@ rebound in **Settings → Controls**, and there is an **Arrows** preset that loo
 | W A S D | Move · fly (dive, arch, track) · steer the dive recovery |
 | I J K L | Look (tap for a small step, hold to turn) |
 | Space | Fire · fire the grapple |
-| U | Aim down sights · aim the grapple |
-| Shift | Run · streamline · grip on the roof |
+| U | Aim down sights · aim the grapple · the marksman scope |
+| Shift | Run · streamline · grip on the roof · hold your breath (scoped) |
 | C | Crouch |
 | Q / E | Lean left / right · left and right hand on the roof |
 | R | Reload · reel in |
@@ -280,3 +298,6 @@ These URL parameters are for development:
 - **The Sky Lounge kitchen's service doors.** The specification puts them at (±6, −16.8, −8.5) on the kitchen's south wall.
   That wall is only 0.5 m from the north face of the lift core, so doors there would open into the core. They are on the
   kitchen's east and west walls instead, at the same corners (x ±8, z −9.3), opening into the hall.
+- **Rooftop sentry S2.** The specification stands S2 at (+16, 0, −16), which is inside the north-east HVAC unit
+  (4.0 × 2.5 m, centred at (+15, 0, −15)). S2 stands just east of the unit instead, at (+17.8, 0, −16), between it and
+  the lattice mast, still facing south.

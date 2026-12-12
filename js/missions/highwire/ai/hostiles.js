@@ -1,0 +1,288 @@
+// Mission 2's hostile brains, on Mission 1's Hijacker bodies (rig, health, hit reactions, deaths, ragdolls, gore).
+// The rooftop sentries: patrols round the helipad, along the BMU gap and at their posts, sweeping their weapon
+// lights like searchlights. While Wraith 1 is in their 100-degree cone with a clear line, a spot meter fills
+// (1/3 per second at point-blank, nothing beyond 250 m, four times as fast in a lightning flash); full, the sentry
+// radios and the tower goes to ALARM. An MR-12 round landing within 4 m makes him suspicious at once, within 2 m he
+// raises the alarm. After the alarm the sentries fire at Wraith 1 (OVERWATCH and FASTROPE): each round hits with
+// chance 0.25 x (1 - d / 200) and costs a hull point.
+import * as THREE from 'three';
+import { G } from '../../../state.js';
+import { HW } from '../config.js';
+import { BAG } from '../models/kit.js';
+import { clamp, dampAngle, wrapAngle } from '../../../utils.js';
+
+const SN = HW.sniper, HE = HW.heli, D2R = HW.DEG;
+const SE = HW.sentry;
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3(), _m = new THREE.Vector3();
+const _hit = { normal: new THREE.Vector3(), point: new THREE.Vector3(), curtains: [] };
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ---------------------------------------------------------------- the weapon light's beam (shared look)
+let BEAM = null;
+function beamParts() {
+  if (BEAM) return BEAM;
+  // a soft cone opening along -Z from the lens: brighter at the core, fading with distance (vertex colours)
+  const geo = new THREE.ConeGeometry(SE.BEAM_R, SE.BEAM_LEN, 18, 6, true).translate(0, -SE.BEAM_LEN / 2, 0).rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) { const k = Math.pow(1 - clamp(-pos.getZ(i) / SE.BEAM_LEN, 0, 1), 1.6); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k; }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  BEAM = {
+    geo: BAG.add(geo),
+    mat: BAG.add(new THREE.MeshBasicMaterial({ color: '#FFF2D6', vertexColors: true, transparent: true, opacity: SE.BEAM_OPACITY, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })),
+    lensGeo: BAG.add(new THREE.SphereGeometry(0.035, 8, 6)),
+    lensMat: BAG.add(new THREE.MeshBasicMaterial({ color: '#FFF8E8', fog: false }))
+  };
+  return BEAM;
+}
+/** Free the shared beam (the mission's BAG frees the buffers themselves). */
+export function resetHostileKit() { BEAM = null; }
+
+/** Fit a weapon light's beam and lens to a hostile's rifle (at its light socket, along the barrel). */
+export function fitWeaponLight(h) {
+  const w = h.weapon, s = w && w.userData.sockets && (w.userData.sockets.light || w.userData.sockets.muzzle);
+  if (!s) return null;
+  const B = beamParts();
+  const g = new THREE.Group(); g.name = 'weaponLight';
+  g.position.copy(s.pos);
+  const beam = new THREE.Mesh(B.geo, B.mat); beam.renderOrder = 3; beam.frustumCulled = false;
+  const lens = new THREE.Mesh(B.lensGeo, B.lensMat);
+  g.add(beam, lens);
+  w.add(g);
+  return { group: g, beam, lens, set(on) { g.visible = on; } };
+}
+
+/** Which side of the roof a point is on, for Hawk's call ("Sentry, north side."). */
+export function roofSide(p) { return Math.abs(p.z) >= Math.abs(p.x) ? (p.z < 0 ? 'north' : 'south') : (p.x > 0 ? 'east' : 'west'); }
+
+// ---------------------------------------------------------------- the sentry
+export class SentryBrain {
+  /** o: { slot, def (HW.slots entry), phase (0..1, from the layout seed) } */
+  constructor(h, o = {}) {
+    this.h = h; this.slot = o.slot; this.def = o.def || {};
+    this.kind = 'sentry';
+    this.mode = 'patrol';            // patrol | suspicious | alarm
+    this.meter = 0;
+    this.phase = o.phase ?? 0;
+    this.t = this.phase * 50;
+    this.sweep = this.phase * Math.PI * 2;
+    this.lookYaw = 0; this.aimPitch = 0;
+    this.home = h.pos.clone();
+    this.faceYaw = this.def.face ?? h.yaw;
+    // the helipad loop: an angle round the pad's centre; the BMU route: a point on the line and a direction
+    if (this.def.loop) { const L = this.def.loop; this.loopA = this.phase * Math.PI * 2; this.loopC = L.c; this.loopR = L.r; }
+    if (this.def.route) { this.routeK = this.phase; this.routeDir = this.phase < 0.5 ? 1 : -1; this.pause = 0; }
+    this.fire = { next: rand(SE.FIRST_SHOT[0], SE.FIRST_SHOT[1]), burst: 0, gap: 0 };
+    this.suspectAt = null;
+    this.bodySeen = 0;
+    this.radioed = false;
+    this.light = fitWeaponLight(h);
+    h.a.setLocoClips('idle', 'patrolWalk', 'run');
+    this.placeOnRoute(0);
+  }
+
+  get heli() { const w = G.world.tower; return w && w.fleet ? w.fleet.w1 : null; }
+  /** Wraith 1 is a target only while it carries the squad round the tower or holds the rope hover. */
+  heliInPlay() { return G.phase === 'OVERWATCH' || G.phase === 'FASTROPE'; }
+
+  // ---------------------------------------------------------------- events
+  onHurt() { this.raise('hit'); }
+  onDeath() { if (this.light) this.light.set(false); this.h.a.setAim(0, 0); }
+  /** A round landed d metres away. */
+  onNearMiss(d, point) {
+    if (!this.h.hostile) return;
+    if (d <= SN.NEAR_ALARM) { this.raise('nearMiss'); return; }
+    if (d <= SN.NEAR_SUSPICIOUS && this.mode === 'patrol') this.suspect(point);
+  }
+  suspect(point) {
+    this.mode = 'suspicious';
+    this.suspectAt = point ? point.clone() : null;
+    this.suspectT = 0;
+    this.h.aware = true;
+    this.h.a.play('sentryLookUp', { fade: 0.2 });
+    if (G.phases && G.phases.towerSuspicious) G.phases.towerSuspicious(this.h);
+  }
+  /** This sentry radios: the whole tower goes to ALARM. */
+  raise(why) {
+    if (this.mode === 'alarm') return;
+    this.mode = 'alarm';
+    this.h.aware = true;
+    if (!this.radioed && this.h.alive) {
+      this.radioed = true;
+      G.audio.sfx('hwSentryRadio', { pos: this.h.pos.clone().setY(this.h.pos.y + 1.6), gain: 0.8, ref: 6 });
+    }
+    if (G.phases && G.phases.raiseAlarm) G.phases.raiseAlarm(why, this.h);
+  }
+  /** The tower is on ALARM (someone else radioed). */
+  onAlarm() { if (this.mode !== 'alarm') { this.mode = 'alarm'; this.h.aware = true; } }
+
+  // ---------------------------------------------------------------- per step
+  step(dt) {
+    const h = this.h;
+    if (!h.hostile) { h.speed = 0; return; }
+    this.t += dt;
+    const heli = this.heli;
+    if (this.mode === 'alarm' && heli && this.heliInPlay()) this.engageHeli(dt, heli);
+    else if (this.mode === 'suspicious') this.searchStep(dt);
+    else this.patrolStep(dt);
+    // spotting Wraith 1 and bodies on the roof (sight lines at 10 Hz)
+    this.senseAcc = (this.senseAcc || 0) + dt;
+    if (this.mode !== 'alarm' && this.senseAcc >= SE.SENSE_DT) {
+      const sdt = this.senseAcc;
+      this.senseAcc = 0;
+      if (heli && this.heliInPlay() && heli.visible) this.spot(sdt, heli);
+      this.lookForBodies(sdt);
+    }
+    h.a.setLook(this.lookYaw, 0);
+  }
+
+  /** Move along the post's patrol: the pad loop, the BMU line (with a pause at each end), or a sweeping post. */
+  patrolStep(dt) {
+    const h = this.h, d = this.def;
+    this.sweep += dt * SE.SWEEP_HZ * Math.PI * 2;
+    this.aimPitch = dampAngle(this.aimPitch, SE.PATROL_PITCH * D2R, 3, dt);
+    h.a.setAim(this.aimPitch, 0.8);
+    if (d.loop) {
+      this.loopA += SE.WALK / this.loopR * dt;
+      this.placeOnRoute(dt);
+      h.speed = SE.WALK;
+      this.lookYaw = Math.sin(this.sweep) * SE.SWEEP_WALK * D2R;
+      return;
+    }
+    if (d.route) {
+      if (this.pause > 0) { this.pause -= dt; h.speed = 0; this.lookYaw = Math.sin(this.sweep) * SE.SWEEP * D2R; return; }
+      const [a, b] = d.route, len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      this.routeK += this.routeDir * SE.WALK / len * dt;
+      if (this.routeK >= 1 || this.routeK <= 0) { this.routeK = clamp(this.routeK, 0, 1); this.routeDir *= -1; this.pause = SE.ROUTE_PAUSE; }
+      this.placeOnRoute(dt);
+      h.speed = this.pause > 0 ? 0 : SE.WALK;
+      this.lookYaw = Math.sin(this.sweep) * SE.SWEEP_WALK * D2R;
+      return;
+    }
+    // a post: stand and sweep the light across the night like a searchlight
+    h.speed = 0;
+    h.yaw = dampAngle(h.yaw, this.faceYaw + Math.sin(this.sweep * 0.5) * SE.SWEEP_BODY * D2R, 2, dt);
+    this.lookYaw = Math.sin(this.sweep) * SE.SWEEP * D2R;
+  }
+  /** Put the sentry on his patrol line and face along it. */
+  placeOnRoute(dt) {
+    const h = this.h, d = this.def;
+    if (d.loop) {
+      const a = this.loopA, c = this.loopC;
+      h.pos.x = c[0] + Math.cos(a) * this.loopR; h.pos.z = c[1] - Math.sin(a) * this.loopR;
+      const want = Math.atan2(Math.sin(a), Math.cos(a));   // heading along the circle, anticlockwise from above
+      h.yaw = dt ? dampAngle(h.yaw, want, 6, dt) : want;
+    } else if (d.route) {
+      const [a, b] = d.route, k = this.routeK;
+      h.pos.x = a[0] + (b[0] - a[0]) * k; h.pos.z = a[1] + (b[1] - a[1]) * k;
+      const dx = (b[0] - a[0]) * this.routeDir, dz = (b[1] - a[1]) * this.routeDir;
+      const want = Math.atan2(-dx, -dz);
+      h.yaw = dt ? dampAngle(h.yaw, want, 5, dt) : want;
+    }
+  }
+  /** Suspicious: stop, look up and around, the light high; calms down after a while unless he spots something. */
+  searchStep(dt) {
+    const h = this.h;
+    h.speed = 0;
+    this.suspectT += dt;
+    this.sweep += dt * SE.SWEEP_HZ * 2.2 * Math.PI * 2;
+    if (this.suspectAt) {
+      const want = Math.atan2(-(this.suspectAt.x - h.pos.x), -(this.suspectAt.z - h.pos.z));
+      h.yaw = dampAngle(h.yaw, want + Math.sin(this.sweep * 0.4) * 0.8, 2.5, dt);
+    }
+    this.lookYaw = Math.sin(this.sweep) * SE.SWEEP * D2R;
+    this.aimPitch = dampAngle(this.aimPitch, SE.SEARCH_PITCH * D2R, 3, dt);
+    h.a.setAim(this.aimPitch, 1);
+    if (this.suspectT > SE.SUSPICIOUS_FOR) { this.mode = 'patrol'; this.suspectAt = null; this.h.aware = false; }
+  }
+
+  /** The spot meter (Formulas: Sentries spotting Wraith 1). */
+  spot(dt, heli) {
+    const h = this.h;
+    const eye = h.headAF(_m);
+    _d.subVectors(heli.pos, eye);
+    const dist = _d.length();
+    let seeing = false;
+    if (dist < SN.SPOT_RANGE) {
+      _d.multiplyScalar(1 / dist);
+      // the cone follows where his light points (body yaw plus the sweep), level with the horizon
+      const yaw = h.yaw + this.lookYaw;
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      const cos = fx * _d.x + fz * _d.z;
+      if (cos > Math.cos(SN.SPOT_FOV / 2 * D2R) && this.clearTo(eye, heli.pos, dist)) seeing = true;
+    }
+    if (seeing) {
+      let rate = (1 / SN.SPOT_TIME) * clamp(1 - dist / SN.SPOT_RANGE, 0, 1);
+      if (G.world.tower.storm.flash > 0.3) rate *= SN.LIGHTNING_SPOT;
+      if (this.mode === 'suspicious') rate *= SE.SUSPICIOUS_SPOT;
+      this.meter += rate * dt;
+    } else this.meter = Math.max(0, this.meter - SE.SPOT_DECAY * dt);
+    this.seeing = seeing;
+    if (this.meter >= 1) this.raise('spotted');
+  }
+  /** A clear line from his eyes to the helicopter (the pad, the plant housing and the mast block it; rain doesn't). */
+  clearTo(eye, target, dist) {
+    const sp = G.world.tower.space;
+    _w.subVectors(target, eye).multiplyScalar(1 / dist);
+    return !sp.raycast(eye, _w, Math.min(dist, SE.LOS_MAX), _hit, { skipGlass: true });
+  }
+  /** One of his own down where he can see: suspicious at once, then the radio after a moment's reaction. */
+  lookForBodies(dt) {
+    const h = this.h;
+    if (this.t < 1) return;
+    for (const o of G.hijackers) {
+      if (o === h || o.alive || !o.ragdoll || o.seenBy) continue;
+      const dx = o.pos.x - h.pos.x, dz = o.pos.z - h.pos.z, d = Math.hypot(dx, dz);
+      if (d > SE.BODY_RANGE || Math.abs(o.floorY - h.floorY) > 4) continue;
+      const yaw = h.yaw + this.lookYaw;
+      if ((-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / (d || 1) < Math.cos(SE.BODY_FOV / 2 * D2R)) continue;
+      if (!this.clearTo(h.headAF(_m), _v.copy(o.pos).setY(o.floorY + 0.3), Math.hypot(d, h.pos.y + 1.6 - o.floorY - 0.3))) continue;
+      this.bodySeen += dt;
+      if (this.mode === 'patrol') this.suspect(o.pos);
+      if (this.bodySeen > SE.BODY_REACT) { o.seenBy = h.id; this.raise('body'); }
+      return;
+    }
+  }
+
+  // ---------------------------------------------------------------- ALARM: firing at Wraith 1
+  engageHeli(dt, heli) {
+    const h = this.h;
+    h.speed = 0;
+    // face it and raise the rifle at it
+    _d.subVectors(heli.pos, h.pos);
+    const want = Math.atan2(-_d.x, -_d.z);
+    h.yaw = dampAngle(h.yaw, want, 4, dt);
+    this.lookYaw = dampAngle(this.lookYaw, 0, 6, dt);
+    const elev = Math.atan2(_d.y - 1.4, Math.hypot(_d.x, _d.z));
+    this.aimPitch = dampAngle(this.aimPitch, clamp(elev, -0.3, 1.1), 5, dt);
+    h.a.setAim(this.aimPitch, 1);
+    if (Math.abs(wrapAngle(want - h.yaw)) > 0.35) return;
+    // bursts, with gaps between them
+    const F = this.fire;
+    F.next -= dt;
+    if (F.next > 0) return;
+    if (F.burst <= 0) F.burst = Math.round(rand(SE.BURST[0], SE.BURST[1]));
+    this.shootHeli(heli);
+    F.burst--;
+    F.next = F.burst > 0 ? 60 / HW.weapons.ar9.rpm : rand(SE.BURST_GAP[0], SE.BURST_GAP[1]);
+  }
+  muzzle(out) {
+    const w = this.h.weapon, s = w && w.userData.sockets && w.userData.sockets.muzzle;
+    if (!s) return this.h.chestAF(out);
+    w.updateMatrixWorld(true);
+    return out.copy(s.pos).applyMatrix4(w.matrixWorld);
+  }
+  /** One AR-9 round at Wraith 1: the hit-chance formula, a hull point if it hits; a tracer either way. */
+  shootHeli(heli) {
+    const h = this.h;
+    const muzzle = this.muzzle(_m).clone();
+    const aim = _v.copy(heli.pos).add(_w.set(rand(-1, 1), rand(0.4, 1.8), rand(-2.5, 2.5)));
+    const dir = _d.subVectors(aim, muzzle).normalize().clone();
+    const d = muzzle.distanceTo(heli.pos);
+    G.fx.muzzle(muzzle, dir, SE.FLASH_SCALE, false);
+    h.a.kick(0.5);
+    G.audio.sfx('hwAR9', { pos: muzzle, gain: 0.9, rate: rand(0.95, 1.05), ref: 8 });
+    const hit = Math.random() < HE.HIT_CHANCE * clamp(1 - d / HE.HIT_RANGE, 0, 1);
+    G.bus.emit('npc:shot', { id: h.id, target: 'wraith1', pos: muzzle, dir, hit });
+    if (G.phases && G.phases.onHeliFire) G.phases.onHeliFire(h, muzzle, dir, hit, heli);
+  }
+}

@@ -2,12 +2,15 @@
 //  hwLobby   — walk the rain-soaked apron and the hangar in third person (3.5 m behind): the gear lockers, the mission
 //              table, and the open doors of Wraith 1 (the squad) and Wraith 2 (the Overwatch role, online);
 //  hwSeated  — on a bench in a Wraith's cabin: ready; solo, START MISSION; online, the host starts once everyone is in;
-//  hwBriefing — the cutscene has the character.
+//  hwBriefing — the cutscene has the character;
+//  hwSniping — OVERWATCH: kneeling in Wraith 1's open left door with the MR-12, first person through the scope
+//              (systems/overwatch.js runs the rifle).
 import * as THREE from 'three';
 import { G } from '../../state.js';
 import { registerStates } from '../../entities/player.js';
 import { clamp, damp, dampAngle, DEG } from '../../utils.js';
 import { HW } from './config.js';
+import { DOOR_SPOTS } from './systems/overwatch.js';
 
 const L = HW.lobby;
 const _up = new THREE.Vector3(0, 1, 0);
@@ -192,6 +195,32 @@ registerStates({
       placeUpright(p, _v, s.yaw);
     },
     exit(p) { p.a.setBase(null, { fade: 0.2 }); }
+  },
+
+  // ------------------------------------------------ SNIPING: in Wraith 1's door with the MR-12 (OVERWATCH)
+  hwSniping: {
+    enter(p, data = {}) {
+      const f = tower().fleet, h = f.w1, spot = data.spot ?? p.slot ?? 0;
+      const DS = DOOR_SPOTS[spot % DOOR_SPOTS.length];
+      p.hwSeat = { heli: 'wraith1', side: 'left', h, pos: new THREE.Vector3(DS[0] + 0.12, 0.4, DS[2]), yaw: Math.PI / 2 };
+      p.hwRole = 'squad';
+      p.setSpace(h.m.body);
+      p.a.enabled = true; p.a.stopAll(0); p.a.setLocomotion(0, false);
+      p.a.setBase('sniperDoorKneel', { fade: 0 });
+      f.setRiding(h, true);
+      G.phases.overwatch.sniper.enter(p, h, spot);
+    },
+    step(p, dt) {
+      const sn = G.phases.overwatch.sniper;
+      sn.step(p, dt);
+      if (!sn.scoped && !sn.reload) p.ui.info.hint = 'U SCOPE · SPACE FIRE · SHIFT HOLD BREATH · R RELOAD · M TAG';
+    },
+    frame(p, realDt) {
+      const s = p.hwSeat;
+      placeUpright(p, s.pos, s.yaw);
+      G.phases.overwatch.sniper.frame(p, realDt);
+    },
+    exit(p) { G.phases.overwatch.sniper.exit(p); p.a.setBase(null, { fade: 0.2 }); }
   },
 
   // ------------------------------------------------ BRIEFING: the cutscene places and animates the character

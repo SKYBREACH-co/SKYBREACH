@@ -1,10 +1,18 @@
 // Mission 2's HUD layer, drawn through the mission interface's hud.update hook (js/ui/hud.js calls it each frame in
 // place of Mission 1's objective, interior and scoreboard layers). Same style, scaling and anchors as Mission 1:
-// the objective top left, the squad's boarding state top right in the lobby, and the ten objectives on Tab.
+// the objective top left, the squad's boarding state top right in the lobby, and the ten objectives on Tab. In
+// OVERWATCH: the MR-12's scope (black ring vignette that slides with the sway, mil-dot reticle zeroed at 150 m, the
+// range under the reticle, wind arrow and speed, the ballistic dot on Recruit and Operator, breath bar, rounds),
+// the rifle's crosshair and rounds unscoped, Wraith 1's hull bar top centre, tag diamonds and spot warnings.
+import * as THREE from 'three';
 import { G } from '../../state.js';
 import { DIFFICULTY, ROLES } from '../../config.js';
-import { el, formatTime } from '../../utils.js';
-import { OBJECTIVES } from './config.js';
+import { el, formatTime, clamp } from '../../utils.js';
+import { HW, OBJECTIVES } from './config.js';
+
+const S = HW.sniper;
+const _p = new THREE.Vector3();
+const MIL = 0.18 / Math.PI;    // one milliradian in degrees (0.0573)
 
 /** Which objective each phase is working on (PLANT is the optional power cut). */
 const PHASE_OBJECTIVE = {
@@ -27,6 +35,24 @@ export class HighwireHud {
     const obj = mk('hw-obj');
     obj.innerHTML = '<b>OBJECTIVE</b><span></span><span class="sub"></span>';
     this.els = { obj, objT: obj.children[1], objS: obj.children[2], squad: mk('hw-squad'), board: mk('h-board panel') };
+    // the scope: one canvas for the vignette and reticle, text around it
+    const scope = mk('hw-scope');
+    scope.innerHTML = '<canvas></canvas><div class="sc-range"></div><div class="sc-zero">ZERO 150 M</div><div class="sc-wind"><i></i><span></span></div>' +
+      '<div class="sc-breath"><span>BREATH</span><b><i></i></b></div><div class="sc-rounds"></div><div class="sc-state"></div>';
+    const q = (c) => scope.querySelector(c);
+    Object.assign(this.els, { scope, canvas: q('canvas'), range: q('.sc-range'), wind: q('.sc-wind'), windI: q('.sc-wind i'), windT: q('.sc-wind span'),
+      breath: q('.sc-breath'), breathI: q('.sc-breath i'), rounds: q('.sc-rounds'), state: q('.sc-state') });
+    // unscoped: the rifle's dot, its rounds, and a hit marker
+    const rifle = mk('hw-rifle');
+    rifle.innerHTML = '<i class="dot"></i><i class="hm"></i><div class="rd"><b></b><span></span><em></em></div>';
+    Object.assign(this.els, { rifle, rDot: rifle.querySelector('.dot'), rHm: rifle.querySelector('.hm'), rN: rifle.querySelector('.rd b'), rS: rifle.querySelector('.rd span'), rE: rifle.querySelector('.rd em') });
+    // Wraith 1's hull (OVERWATCH and FASTROPE), with the tower's alert beside it
+    const hull = mk('hw-hull');
+    hull.innerHTML = '<div class="lb"><span>WRAITH 1 HULL</span><b></b></div><div class="bar"><i></i></div>';
+    Object.assign(this.els, { hull, hullI: hull.querySelector('.bar i'), hullA: hull.querySelector('.lb b') });
+    // markers over sentries: tags (diamonds) and spot warnings
+    this.marks = [];
+    this.markRoot = mk('hw-marks');
   }
 
   /** The objective in play: the lobby's own, or the phase's, with what is left of it. */
@@ -45,9 +71,11 @@ export class HighwireHud {
   update(hud, p, info, st, realDt) {
     if (!this.els) this.build(hud);
     const E = this.els;
-    const on = !G.cinematic && !NO_HUD.has(G.phase) && !(G.menus && G.menus.isOpen && G.menus.isOpen());
+    // the shared HUD's MISSION FAILED panel (Mission 1's layer shows it; this layer stands in for that one)
+    show(hud.fail, !!hud.failOn);
+    const on = !G.cinematic && !NO_HUD.has(G.phase) && !(G.menus && G.menus.isOpen && G.menus.isOpen()) && !hud.failOn;
     const [t, sub] = on ? this.objective(p) : ['', ''];
-    show(E.obj, on && !!t);
+    show(E.obj, on && !!t && !(p.state === 'hwSniping' && info.scope && info.scope.on));
     if (on && t) { setText(E.objT, t); setText(E.objS, sub); }
     // the lobby: who is on the apron and who has climbed aboard
     const lobby = on && G.phase === 'LOBBY';
@@ -63,6 +91,142 @@ export class HighwireHud {
       setHTML(E.squad, html);
     }
     this.updateBoard(p, on);
+    const ow = on && (G.phase === 'OVERWATCH' || G.phase === 'FASTROPE');
+    this.updateHull(ow);
+    const sniping = on && p.state === 'hwSniping' && !!info.scope;
+    this.updateScope(sniping && info.scope.on ? info.scope : null);
+    this.updateRifle(sniping && !info.scope.on ? info.scope : null);
+    this.updateMarks(on && G.phase === 'OVERWATCH');
+  }
+
+  // ---------------------------------------------------------------- OVERWATCH
+  updateHull(on) {
+    const E = this.els;
+    show(E.hull, on);
+    if (!on) return;
+    const k = clamp(G.mission.highwire.wraith1Hull / HW.heli.HULL, 0, 1);
+    const w = (k * 100).toFixed(1) + '%';
+    if (E.hullI._w !== w) { E.hullI._w = w; E.hullI.style.width = w; }
+    E.hull.classList.toggle('low', k <= 0.3);
+    const a = G.mission.alert;
+    setText(E.hullA, a.toUpperCase());
+    if (E.hullA._a !== a) { E.hullA._a = a; E.hullA.className = a; }
+  }
+  /** The scope: canvas vignette and reticle (redrawn every frame it shows), and its numbers. */
+  updateScope(sc) {
+    const E = this.els;
+    show(E.scope, !!sc);
+    if (!sc) return;
+    const cv = E.canvas, dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = window.innerWidth, H = window.innerHeight;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.47;
+    const pxDeg = H / S.FOV;                                   // the camera's vertical FOV is the scope's 12 degrees
+    // the eyepiece's black ring slides against the reticle with the sway (parallax)
+    const ox = clamp(sc.sway.x * pxDeg * 0.5, -R * 0.12, R * 0.12), oy = clamp(-sc.sway.y * pxDeg * 0.5, -R * 0.12, R * 0.12);
+    g.fillStyle = '#000';
+    g.beginPath(); g.rect(0, 0, W, H); g.arc(cx + ox, cy + oy, R, 0, Math.PI * 2, true); g.fill();
+    const rg = g.createRadialGradient(cx + ox, cy + oy, R * 0.72, cx + ox, cy + oy, R);
+    rg.addColorStop(0, 'rgba(0,0,0,0)'); rg.addColorStop(0.8, 'rgba(0,0,0,0.45)'); rg.addColorStop(1, 'rgba(0,0,0,0.95)');
+    g.fillStyle = rg; g.beginPath(); g.arc(cx + ox, cy + oy, R + 1, 0, Math.PI * 2); g.fill();
+    // the mil-dot reticle (fixed on the optical axis, clipped to the eyepiece): heavy black posts from 12 mils out, a
+    // thin crosshair with a dot every mil and a longer hash every 5 (the lead for a crossing shot from the orbit is
+    // 8 to 11 mils, so the scale runs to 10), dimly lit so it reads against the night: a dark hairline, pale edge
+    const mil = MIL * pxDeg, IN = 12;
+    g.save();
+    g.beginPath(); g.arc(cx + ox, cy + oy, R, 0, Math.PI * 2); g.clip();
+    g.strokeStyle = 'rgba(6,8,8,0.95)';
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(cx - R - ox, cy); g.lineTo(cx - mil * IN, cy); g.moveTo(cx + mil * IN, cy); g.lineTo(cx + R + Math.abs(ox), cy);
+    g.moveTo(cx, cy + mil * IN); g.lineTo(cx, cy + R + Math.abs(oy));
+    g.stroke();
+    const dr = Math.max(0.9, mil * 0.18);
+    const hair = (style, w, grow) => {
+      g.strokeStyle = style; g.fillStyle = style; g.lineWidth = w;
+      g.beginPath(); g.moveTo(cx - mil * IN, cy); g.lineTo(cx + mil * IN, cy); g.moveTo(cx, cy - R - Math.abs(oy)); g.lineTo(cx, cy + mil * IN);
+      for (const i of [5, 10]) {
+        const hl = (i === 10 ? 2.2 : 1.6) * mil;
+        g.moveTo(cx + i * mil, cy - hl); g.lineTo(cx + i * mil, cy + hl); g.moveTo(cx - i * mil, cy - hl); g.lineTo(cx - i * mil, cy + hl);
+        g.moveTo(cx - hl, cy + i * mil); g.lineTo(cx + hl, cy + i * mil);
+      }
+      g.stroke();
+      for (let i = 1; i <= 10; i++) {
+        if (i === 5 || i === 10) continue;
+        for (const [dx, dy] of [[i, 0], [-i, 0], [0, i]]) { g.beginPath(); g.arc(cx + dx * mil, cy + dy * mil, dr + grow, 0, Math.PI * 2); g.fill(); }
+      }
+    };
+    hair('rgba(190,215,225,0.32)', 2.4, 0.7);
+    hair('rgba(10,12,12,0.95)', 1, 0);
+    g.restore();
+    // the ballistic dot: where a round fired now lands at the range under the reticle
+    if (sc.dot) {
+      const x = cx + sc.dot.x * W, y = cy + sc.dot.y * H;
+      g.fillStyle = 'rgba(255,60,40,0.95)'; g.beginPath(); g.arc(x, y, 2.6, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(255,60,40,0.5)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, 5.5, 0, Math.PI * 2); g.stroke();
+    }
+    // hit marker
+    if (sc.hit && G.realTime - sc.hit.t < 0.25) {
+      g.strokeStyle = sc.hit.kill ? 'rgba(255,70,50,0.95)' : 'rgba(255,255,255,0.9)'; g.lineWidth = 2;
+      g.beginPath();
+      for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { g.moveTo(cx + sx * 7, cy + sy * 7); g.lineTo(cx + sx * 15, cy + sy * 15); }
+      g.stroke();
+    }
+    // numbers: range top right of the reticle, wind, breath, rounds, the bolt and the reload
+    setText(E.range, sc.range ? Math.round(sc.range) + ' m' : '— m');
+    const rx = (cx + mil * 4).toFixed(0) + 'px', ry = (cy - mil * 4 - 16).toFixed(0) + 'px';
+    if (E.range._x !== rx || E.range._y !== ry) { E.range._x = rx; E.range._y = ry; E.range.style.left = rx; E.range.style.top = ry; }
+    const ang = (sc.wind.ang * 180 / Math.PI).toFixed(0);
+    if (E.windI._a !== ang) { E.windI._a = ang; E.windI.style.transform = 'rotate(' + ang + 'deg)'; }
+    setText(E.windT, sc.wind.speed.toFixed(0) + ' m/s');
+    const b = (clamp(sc.breath, 0, 1) * 100).toFixed(0) + '%';
+    if (E.breathI._w !== b) { E.breathI._w = b; E.breathI.style.width = b; }
+    E.breath.classList.toggle('rec', !!sc.recovering);
+    let pips = '';
+    for (let i = 0; i < sc.magSize; i++) pips += '<i class="' + (i < sc.mag ? 'on' : '') + '"></i>';
+    setHTML(E.rounds, pips + '<span>+' + sc.spares + '</span>');
+    setText(E.state, sc.reload ? 'RELOADING' : sc.bolt > 0 ? 'BOLT' : sc.mag === 0 ? (sc.spares ? 'RELOAD — R' : 'EMPTY') : '');
+  }
+  /** Unscoped at the door: a small dot, the hit marker and the rounds left. */
+  updateRifle(sc) {
+    const E = this.els;
+    show(E.rifle, !!sc);
+    if (!sc) return;
+    show(E.rHm, !!(sc.hit && G.realTime - sc.hit.t < 0.2));
+    E.rHm.classList.toggle('kill', !!(sc.hit && sc.hit.kill));
+    setText(E.rN, String(sc.mag));
+    setText(E.rS, '/ ' + sc.spares * sc.magSize);
+    setText(E.rE, sc.reload ? 'RELOADING' : 'MR-12');
+  }
+  /** Diamonds over tagged sentries; an arc over any sentry whose spot meter is filling (amber, then red). */
+  updateMarks(on) {
+    let n = 0;
+    if (on) {
+      const cam = G.rig.camera, W = window.innerWidth, H = window.innerHeight, tags = G.mission.tags;
+      for (const h of G.hijackers) {
+        if (!h.hostile || h.role !== 'sentry') continue;
+        const meter = h.brain ? h.brain.meter : 0, tagged = tags.has(h.id), alarm = h.brain && h.brain.mode === 'alarm';
+        if (!tagged && meter < 0.08 && !alarm) continue;
+        h.headAF(_p); _p.y += 0.45;
+        _p.project(cam);
+        if (_p.z > 1 || Math.abs(_p.x) > 1.05 || Math.abs(_p.y) > 1.05) continue;
+        let m = this.marks[n];
+        if (!m) { m = this.marks[n] = el('div', 'mk'); m.innerHTML = '<i class="tg"></i><b class="sp"></b>'; this.markRoot.appendChild(m); }
+        n++;
+        m.style.transform = 'translate(' + ((_p.x * 0.5 + 0.5) * W).toFixed(1) + 'px,' + ((-_p.y * 0.5 + 0.5) * H).toFixed(1) + 'px)';
+        m.firstChild.style.display = tagged ? '' : 'none';
+        const sp = m.lastChild, k = alarm ? 1 : clamp(meter, 0, 1);
+        sp.style.display = k > 0.05 ? '' : 'none';
+        sp.style.setProperty('--k', k.toFixed(2));
+        sp.classList.toggle('hot', k > 0.6);
+        m.style.display = '';
+      }
+    }
+    for (let i = n; i < this.marks.length; i++) this.marks[i].style.display = 'none';
+    show(this.markRoot, n > 0);
   }
 
   /** Tab: the mission, the clock and score, the ten objectives with the current one lit, and the squad. */
@@ -92,7 +256,8 @@ export class HighwireHud {
   }
 
   dispose() {
-    if (this.els) for (const n of Object.values(this.els)) if (n.parentNode && n.classList.contains('hx')) n.remove();
-    this.els = null;
+    if (this.els) for (const n of Object.values(this.els)) if (n.parentNode && n.classList && n.classList.contains('hx')) n.remove();
+    if (this.markRoot) this.markRoot.remove();
+    this.els = null; this.marks = []; this.markRoot = null;
   }
 }

@@ -1,7 +1,8 @@
 // Mission 2's phase machine: the shared contract the player, menus and HUD call (go, startSolo, quitToTitle,
-// checkpoint, restartCheckpoint, onPlayerState, onPlayerOut, slowMo, fade, after, addScore, step) over Operation
-// Highwire's own phases (COLD_OPEN, LOBBY, BRIEFING and OVERWATCH are wired; each later phase joins with its
-// milestone). Slow motion, fades and timers are Mission 1's, borrowed unchanged.
+// checkpoint, restartCheckpoint, onPlayerState, onPlayerOut, slowMo, fade, after, addScore, fail, step) over
+// Operation Highwire's own phases: COLD_OPEN, LOBBY, BRIEFING, OVERWATCH (the sentries, the tower's alert and Wraith
+// 1's hull) and the run in to the FASTROPE hover; each later phase joins with its milestone. Slow motion, fades and
+// timers are Mission 1's, borrowed unchanged.
 import { G } from '../../state.js';
 import { CONFIG, DIFFICULTY } from '../../config.js';
 import { mulberry32, dailySeed } from '../../utils.js';
@@ -9,6 +10,8 @@ import { PhaseMachine } from '../../mission/phases.js';
 import { LocalPlayer } from '../../entities/player.js';
 import { HW } from './config.js';
 import { hwOffAll } from './hwbus.js';
+import { Overwatch } from './systems/overwatch.js';
+import { spawnAll } from './spawns.js';
 
 const PM = PhaseMachine.prototype;
 
@@ -40,6 +43,8 @@ export class HighwirePhases {
     this.slow = null;
     this.restarters = {};
     this.fadeEl = document.getElementById('fade');
+    this.overwatch = new Overwatch(mission);
+    this.restarters.orbit = () => this.restartOrbit();
     G.mission = freshHighwire();
     G.events = { step() {}, reset() {} };
     G.phase = 'MENU';
@@ -73,8 +78,13 @@ export class HighwirePhases {
     G.mission = freshHighwire();
     this.timers.length = 0;
     this.endSlowMo();
+    this.failed = null;
+    if (G.hud) G.hud.hideFail();
+    if (this.overwatch) this.overwatch.stop();
     G.bus.emit('mission:reset');
   }
+  /** Hostiles for the difficulty, placed from the layout seed (the sentries stand on the roof from the start). */
+  spawnAll(difficulty = G.difficulty, rng = G.rng.layout) { spawnAll(this.w, difficulty, rng); }
   /**
    * Solo: seed and reset, then the cold open (opts.coldOpen: Mission 2 chosen in Mission Select) or straight into the
    * air station lobby (a restart, or the lobby's own mission setup).
@@ -87,6 +97,7 @@ export class HighwirePhases {
     G.weather = 'storm';
     this.seedMission(opts.seed);
     this.resetMission();
+    this.spawnAll();
     const p = this.ensureLocal();
     p.resetForMission();
     p.ready = false;
@@ -128,15 +139,113 @@ export class HighwirePhases {
     G.mission.startedAt = G.time;
     this.cine.play('briefing').then(() => { if (G.phase === 'BRIEFING') this.beginOverwatch(); });
   }
-  /** OVERWATCH: Wraith 1 in its orbit with the left door open; the squad aboard; the air station left behind. */
+  /**
+   * OVERWATCH: Wraith 1 in its orbit with the left door open, the squad kneeling in the door with MR-12s (the
+   * Overwatch role rides Wraith 2), two laps to clear the roof. All sentries down, or lap 2 ends → FASTROPE.
+   */
   beginOverwatch() {
     const w = this.w;
     this.go('OVERWATCH');
     w.station.group.visible = false;
     w.storm.shelters[0] = null;
+    G.mission.checkpoint = 'orbit';
+    this.overwatch.start();
     const p = this.ensureLocal();
-    p.setState('hwSeated', { heli: p.hwSeat ? p.hwSeat.heli : 'wraith1', side: 'left' });
+    if (p.hwSeat && p.hwSeat.heli === 'wraith2') p.setState('hwSeated', { heli: 'wraith2', side: 'left' });
+    else p.setState('hwSniping', { spot: p.slot || 0 });
     G.audio.musicMode('hwOverwatch');
+    if (G.hud) G.hud.banner('OVERWATCH', 'Take the rooftop sentries before they spot Wraith 1', '#56D8FF');
+  }
+  /** The orbit ends: every sentry down, or the second lap flown. Wraith 1 runs in to the fast-rope hover. */
+  endOverwatch(why) {
+    if (G.phase !== 'OVERWATCH') return;
+    this.overwatch.stop();
+    const m = G.mission, st = m.stats;
+    if (why === 'clear') this.objectiveDone('sentries');
+    G.bus.emit('overwatch:end', { why, sentries: st.sentries });
+    this.beginFastrope();
+  }
+  /** FASTROPE: Wraith 1 flares into its hover 15 m over the helipad, facing north; the squad rides it in. */
+  beginFastrope() {
+    const w = this.w, f = w.fleet;
+    this.go('FASTROPE');
+    const p = this.ensureLocal();
+    p.setState('hwSeated', { heli: p.hwSeat && p.hwSeat.heli === 'wraith2' ? 'wraith2' : 'wraith1', side: 'left' });
+    G.audio.musicMode('hwDrums');
+    f.ropeHover().then(() => { if (G.phase === 'FASTROPE') G.bus.emit('heli:hover', { id: 'wraith1' }); });
+  }
+  objectiveDone(id) {
+    const m = G.mission;
+    m.done = m.done || new Set();
+    if (m.done.has(id)) return;
+    m.done.add(id);
+    G.bus.emit('objective:done', { id });
+  }
+
+  // ---------------------------------------------------------------- the tower's alert
+  /** A near miss: the tower goes SUSPICIOUS (until something gives the squad away for good). */
+  towerSuspicious() {
+    const m = G.mission;
+    if (m.alert !== 'silent') return;
+    m.alert = 'suspicious';
+    G.bus.emit('alert', { level: 'suspicious' });
+    if (G.hud) G.hud.toast('SENTRY SUSPICIOUS', '#FFC24A', 2);
+  }
+  /** A sentry radios in: ALARM, for the rest of the mission (the vault drill will run 3:00 instead of 6:00). */
+  raiseAlarm(why, by) {
+    const m = G.mission;
+    if (m.alarm) return;
+    m.alarm = true; m.alert = 'alarm'; m.highwire.alarm = true; m.everAlarm = true;
+    m.alarmAt = G.time; m.alarmWhy = why;
+    for (const h of G.hijackers) if (h.brain && h.brain.onAlarm && h !== by) h.brain.onAlarm();
+    G.bus.emit('alert', { level: 'alarm', why });
+    G.bus.emit('alarm', { why, by: by ? by.id : null });
+    if (G.hud) G.hud.toast(why === 'spotted' ? 'ALARM — A SENTRY SPOTTED WRAITH 1' : 'ALARM — THE TOWER IS ALERTED', '#FF4A3A', 3);
+    G.audio.sfx('warn', { gain: 0.5 });
+    G.audio.setMusic(0.85);
+  }
+  /** A sentry's round at Wraith 1 (ai/hostiles.js): the Overwatch system draws it and costs the hull. */
+  onHeliFire(h, muzzle, dir, hit, heli) { this.overwatch.onHeliFire(h, muzzle, dir, hit, heli); }
+
+  // ---------------------------------------------------------------- failing
+  /** Mission 2's fail conditions (Mission flow: Fail conditions): the verdict panel, then a solo restart. */
+  fail(reason) {
+    const m = G.mission;
+    if (m.result) return;
+    if (G.mode === 'client') return;
+    const F = HW.fail[reason] || HW.fail.squad;
+    m.result = 'fail'; m.reason = reason; m.endedAt = G.time;
+    this.failed = { reason };
+    this.endSlowMo();
+    const a = G.audio;
+    a.stopVoices();
+    a.musicMode('off');
+    const p = G.local;
+    if (p) p.locked = true;
+    const where = m.checkpoint && HW.checkpoints[m.checkpoint] ? HW.checkpoints[m.checkpoint].name : 'OVERWATCH ORBIT';
+    if (G.hud) G.hud.showFail('MISSION FAILED', F.text, G.mode === 'solo' ? 'Restarting from the ' + where + '…' : 'Returning to the lobby…');
+    G.bus.emit('mission:fail', { reason });
+    this.after(CONFIG.mission.FAIL_PANEL, () => {
+      if (!this.failed) return;
+      if (G.hud) G.hud.hideFail();
+      if (G.mode === 'solo') this.restartCheckpoint();
+      else G.bus.emit('mission:abort', { reason });
+    });
+  }
+  /** Back to the start of the orbit: the roof as it was, the hull whole, the alert silent, two laps to fly. */
+  restartOrbit() {
+    const m = G.mission, keep = { score: m.score, points: m.points.length, startedAt: m.startedAt };
+    const p = this.ensureLocal();
+    p.locked = false;
+    if (p.state === 'hwSniping') p.setState('hwSeated', { heli: 'wraith1', side: 'left' });
+    G.mission = freshHighwire();
+    G.mission.startedAt = keep.startedAt;
+    this.failed = null;
+    if (G.fx) G.fx.clear();
+    if (G.gore) G.gore.clear();
+    this.spawnAll();
+    G.phase = 'BRIEFING';
+    this.devJump('OVERWATCH');
   }
   /** Test shortcuts (?mission=highwire&phase=): COLD_OPEN, LOBBY, BRIEFING (seated in Wraith 1), OVERWATCH (in orbit). */
   devJump(ph) {
@@ -212,7 +321,8 @@ export class HighwirePhases {
       if (t.left <= 0) { this.timers.splice(i, 1); t.fn(); }
     }
     G.phaseTime = (G.phaseTime || 0) + dt;
+    this.overwatch.step(dt);
   }
-  frame() {}
-  dispose() { hwOffAll(); this.timers.length = 0; }
+  frame(realDt) { this.overwatch.frame(realDt); }
+  dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); }
 }

@@ -16,9 +16,9 @@ const W = CONFIG.weapons, PL = CONFIG.player, CAM = CONFIG.camera, AI = CONFIG.a
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _w2 = new THREE.Vector3();
 const _p = new THREE.Vector3(), _n = new THREE.Vector3(), _e = new THREE.Euler(), _q = new THREE.Quaternion(), _t = new THREE.Vector3();
 const _hit = { normal: new THREE.Vector3(), point: new THREE.Vector3(), curtains: [] };
-const PART_GROUP = { head: 'head', neck: 'neck', chest: 'chest', belly: 'belly', upperArmL: 'arm', upperArmR: 'arm', foreArmL: 'arm', foreArmR: 'arm',
+export const PART_GROUP = { head: 'head', neck: 'neck', chest: 'chest', belly: 'belly', upperArmL: 'arm', upperArmR: 'arm', foreArmL: 'arm', foreArmR: 'arm',
   thighL: 'leg', thighR: 'leg', shinL: 'leg', shinR: 'leg' };
-const THROUGH = new Set(['head', 'neck', 'chest']);
+export const THROUGH = new Set(['head', 'neck', 'chest']);
 
 /** Every character a round can hit: hijackers, passenger rigs, crew (players never take friendly fire). */
 function targets() {

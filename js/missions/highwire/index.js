@@ -27,7 +27,15 @@ import { HighwireMusic } from './music.js';
 import { HIGHWIRE_CLIPS } from './clips.js';
 import { HighwireCine } from './cutscenes.js';
 import { HighwireHud } from './hud.js';
+import { Ragdoll } from '../../anim/ragdoll.js';
+import { resetHostileKit } from './ai/hostiles.js';
 import './states.js';
+import { TOUCH_LAYOUTS } from '../../ui/touch.js';
+
+// Touch fallback buttons for Mission 2's own situations (Multiplayer, controls: SCOPE, BREATH, ...)
+const HW_TOUCH = {
+  sniper: [['FIRE', 'fire', 'big'], ['SCOPE', 'ads'], ['BREATH', 'run'], ['RELOAD', 'reload'], ['TAG', 'mark']]
+};
 
 const OCCUPANTS = ['phases', 'director', 'scoring', 'online', 'fx', 'gore', 'hijackers', 'passengers', 'crew', 'events', 'mission', 'drones'];
 const FLOOR_IDS = FLOORS.map((f) => f[0]);
@@ -85,12 +93,14 @@ const highwire = {
   /** Put this mission's weapons, people, voices, lines, sounds and score into the shared tables (before build). */
   install(G) {
     installGear(); installPeople(); installLines(); installSounds();
+    Object.assign(TOUCH_LAYOUTS, HW_TOUCH);
     if (G.audio) G.audio.setExtMusic(new HighwireMusic(G.audio));
   },
   /** Take them out again, leaving Mission 1's tables exactly as they were. */
   uninstall(G) {
     if (G.audio) G.audio.setExtMusic(null);
     uninstallSounds(); uninstallLines(); uninstallPeople(); uninstallGear();
+    for (const k of Object.keys(HW_TOUCH)) delete TOUCH_LAYOUTS[k];
   },
 
   /** Build the world and this mission's occupants of G; report progress 0..1. */
@@ -139,6 +149,7 @@ const highwire = {
     if (G.fx) G.fx.clear();
     if (G.gore) G.gore.clear();
     for (const h of G.hijackers || []) h.dispose();
+    Ragdoll.active.length = 0;
     const w = this.w;
     if (w) {
       BAG.sweep(w.root);
@@ -148,7 +159,7 @@ const highwire = {
     }
     // effects and gore made their own pooled meshes under the tower root: swept above with it
     BAG.dispose();
-    resetKit(); resetHeliTextures();
+    resetKit(); resetHeliTextures(); resetHostileKit();
     const sc = G.world.scene;
     sc.fog = null; sc.environment = null;
     G.world.tower = null;
@@ -187,6 +198,8 @@ const highwire = {
     if (this.cine) this.cine.step(dt);
     if (G.phases) G.phases.step(dt);
     if (G.local) { G.local.step(dt); G.local.a.update(dt); }
+    for (const h of G.hijackers) h.step(dt);
+    Ragdoll.update(dt);
     if (G.fx) G.fx.update(dt);
     if (G.gore) G.gore.update(dt);
   },

@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 import { EXTRA_WEAPONS, WeaponKit, wRB as RB, wBX as BX, wCZ as CZ, wSocket as socket, wBasis as basis, wProfile as profile, wRail as rail, weaponMaterials } from '../../../models/weapons.js';
 import { xform } from '../../../models/geom.js';
+import { CONFIG } from '../../../config.js';
+import { POSE } from '../../../viewmodel.js';
+import { HW } from '../config.js';
 import { BAG } from './kit.js';
 
 const D = Math.PI / 180;
@@ -250,7 +253,27 @@ export function buildHoloTablet() {
 
 // ---------------------------------------------------------------- registration
 const MAKERS = { mr12: buildMR12, ar9: buildAR9, k60: buildK60, rookPistol: buildRookPistol, frameCharge: buildFrameCharge, doorCharge: buildDoorCharge, holoTablet: buildHoloTablet };
-export function installGear() { Object.assign(EXTRA_WEAPONS, MAKERS); }
-export function uninstallGear() { for (const k in MAKERS) delete EXTRA_WEAPONS[k]; }
+// the MR-12 in first person: held a little further out than the MK7, with a heavier kick (camera space)
+const VM_POSES = { mr12: { hip: [0.13, -0.2, -0.34], hipRot: [0.02, 0.04, -0.03], adsZ: -0.05, zoom: 0.8, vmZoom: 0.9, kickZ: 0.06, kickX: 7, kickY: 1.2 } };
+let savedWeapons = null;
+/** Register the builders, the weapon stats (CONFIG.weapons) and the first-person poses while Highwire is loaded. */
+export function installGear() {
+  Object.assign(EXTRA_WEAPONS, MAKERS);
+  if (savedWeapons) return;
+  savedWeapons = {};
+  const W = CONFIG.weapons;
+  for (const [id, def] of Object.entries(HW.weapons)) { savedWeapons[id] = W[id]; W[id] = Object.assign({}, W.mk7, def, { id }); }
+  for (const [id, p] of Object.entries(VM_POSES)) { savedWeapons['pose:' + id] = POSE[id]; POSE[id] = p; }
+}
+export function uninstallGear() {
+  for (const k in MAKERS) delete EXTRA_WEAPONS[k];
+  if (!savedWeapons) return;
+  const W = CONFIG.weapons;
+  for (const [k, v] of Object.entries(savedWeapons)) {
+    const pose = k.startsWith('pose:'), id = pose ? k.slice(5) : k, table = pose ? POSE : W;
+    if (v === undefined) delete table[id]; else table[id] = v;
+  }
+  savedWeapons = null;
+}
 /** Free a weapon model built here (its geometry is per instance; materials are Mission 1's shared ones). */
 export function disposeGear(g) { g.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); g.removeFromParent(); }

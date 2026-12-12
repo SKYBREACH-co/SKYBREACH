@@ -63,7 +63,44 @@ export const HW_SFX = {
   /** The hologram projector powering up. */
   hwHoloOn(a, o, t) { a.tone(o, t, { type: 'sine', f0: 220, f1: 880, dur: 0.6, gain: 0.12, attack: 0.2 }); a.burst(o, t, { dur: 0.5, filter: 'highpass', freq: 6000, gain: 0.08, attack: 0.2 }); },
   /** A hologram element lighting up. */
-  hwHoloPing(a, o, t, r) { a.tone(o, t, { type: 'sine', f0: 1320 * r, dur: 0.18, gain: 0.08 }); a.tone(o, t + 0.05, { type: 'sine', f0: 1980 * r, dur: 0.14, gain: 0.05 }); }
+  hwHoloPing(a, o, t, r) { a.tone(o, t, { type: 'sine', f0: 1320 * r, dur: 0.18, gain: 0.08 }); a.tone(o, t + 0.05, { type: 'sine', f0: 1980 * r, dur: 0.14, gain: 0.05 }); },
+  // ---------------------------------------------------------------- the MR-12 and the fight from the door
+  /** A supersonic crack, the boom, and two echoes off the neighbouring towers (0.3 s and 0.7 s). */
+  hwMR12(a, o, t, r) {
+    a.burst(o, t, { dur: 0.02, filter: 'highpass', freq: 4200, gain: 0.9 });
+    a.burst(o, t, { dur: 0.09, freq: 1100 * r, q: 0.9, gain: 1.0 });
+    a.tone(o, t, { f0: 110, f1: 36, dur: 0.32, gain: 1.0 });
+    a.burst(o, t + 0.01, { dur: 0.5, filter: 'lowpass', freq: 380, gain: 0.8, noise: 'brown' });
+    for (const [d, g] of [[0.3, 0.32], [0.7, 0.18]]) {
+      a.burst(o, t + d, { dur: 0.35, filter: 'lowpass', freq: 900, gain: g, noise: 'pink', attack: 0.01 });
+      a.tone(o, t + d, { f0: 80, f1: 40, dur: 0.3, gain: g * 0.8, attack: 0.01 });
+    }
+  },
+  /** The bolt worked: up, back, forward, down. */
+  hwBolt(a, o, t) {
+    a.burst(o, t, { dur: 0.03, filter: 'highpass', freq: 2600, gain: 0.35 });
+    a.burst(o, t + 0.12, { dur: 0.08, freq: 1300, q: 1.6, gain: 0.3, freq2: 900 });
+    a.pings(o, t + 0.22, [3400, 5200], 0.06, 0.05);
+    a.burst(o, t + 0.38, { dur: 0.07, freq: 1100, q: 1.6, gain: 0.32, freq2: 1600 });
+    a.burst(o, t + 0.5, { dur: 0.025, filter: 'highpass', freq: 2300, gain: 0.45 });
+  },
+  /** An AR-9 heard from a distance: a flat crack with little body. */
+  hwAR9(a, o, t, r) { a.burst(o, t, { dur: 0.06, filter: 'highpass', freq: 1200 * r, gain: 0.8 }); a.tone(o, t, { f0: 120, f1: 50, dur: 0.1, gain: 0.45 }); a.burst(o, t, { dur: 0.18, filter: 'lowpass', freq: 600, gain: 0.35, noise: 'brown' }); },
+  /** A round punching the Wraith's skin near the door: a sharp clank and a rattle. */
+  hwHullHit(a, o, t, r) { a.burst(o, t, { dur: 0.025, filter: 'highpass', freq: 3000, gain: 0.8 }); a.pings(o, t, [820 * r, 1370 * r, 2290 * r], 0.22, 0.35); a.tone(o, t, { f0: 240, f1: 120, dur: 0.12, gain: 0.3 }); },
+  /** A near miss: the snap of a round passing close. */
+  hwSnap(a, o, t, r) { a.burst(o, t, { dur: 0.012, filter: 'highpass', freq: 5200 * r, gain: 0.7 }); a.burst(o, t + 0.006, { dur: 0.05, freq: 2400, q: 2.5, gain: 0.25, freq2: 1200 }); },
+  /** The scope coming up to the eye. */
+  hwScopeIn(a, o, t) { a.burst(o, t, { dur: 0.06, filter: 'lowpass', freq: 900, gain: 0.3, noise: 'brown' }); a.burst(o, t + 0.05, { dur: 0.02, filter: 'highpass', freq: 3000, gain: 0.15 }); },
+  /** Breath held, and let go. */
+  hwBreathIn(a, o, t) { a.burst(o, t, { dur: 0.45, freq: 900, freq2: 1500, q: 0.6, gain: 0.22, noise: 'pink', attack: 0.15 }); },
+  hwBreathOut(a, o, t) { a.burst(o, t, { dur: 0.8, freq: 1300, freq2: 600, q: 0.6, gain: 0.26, noise: 'pink', attack: 0.05 }); a.burst(o, t + 0.9, { dur: 0.5, freq: 900, freq2: 1300, q: 0.6, gain: 0.14, noise: 'pink', attack: 0.2 }); },
+  /** A sentry's radio: a squelch, a burst of garbled speech, a squelch. */
+  hwSentryRadio(a, o, t) {
+    a.burst(o, t, { dur: 0.08, filter: 'bandpass', freq: 2200, q: 2, gain: 0.5 });
+    for (let i = 0; i < 6; i++) a.burst(o, t + 0.12 + i * 0.11, { dur: 0.09, filter: 'bandpass', freq: 700 + Math.random() * 900, q: 4, gain: 0.35 });
+    a.burst(o, t + 0.85, { dur: 0.12, filter: 'bandpass', freq: 2500, q: 2, gain: 0.45 });
+  }
 };
 
 /**

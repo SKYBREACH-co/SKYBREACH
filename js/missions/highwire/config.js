@@ -149,8 +149,19 @@ export const HW = {
     BOLT: 1.2, MAG: 5, RELOAD: 3.0, DAMAGE: 150, SPARE: 4,
     TURN_MULT: 0.25,
     SPOT_RANGE: 250, SPOT_TIME: 3, SPOT_FOV: 100, LIGHTNING_SPOT: 4, LIGHTNING_T: 0.3,
-    NEAR_SUSPICIOUS: 4, NEAR_ALARM: 2,
+    NEAR_SUSPICIOUS: 4, NEAR_ALARM: 2, DOT_RANGE: 450,
     ECHOES: [0.3, 0.7]
+  },
+
+  // ---------------------------------------------------------------- the rooftop sentries (OVERWATCH)
+  sentry: {
+    WALK: 1.1, ROUTE_PAUSE: 2.5,
+    SWEEP_HZ: 0.12, SWEEP: 45, SWEEP_WALK: 25, SWEEP_BODY: 35, PATROL_PITCH: -8, SEARCH_PITCH: 22,
+    SENSE_DT: 0.1, SPOT_DECAY: 0.12, SUSPICIOUS_FOR: 12, SUSPICIOUS_SPOT: 1.5, LOS_MAX: 260,
+    BODY_RANGE: 22, BODY_FOV: 110, BODY_REACT: 1.5,
+    FIRST_SHOT: [0.6, 1.6], BURST: [3, 6], BURST_GAP: [1.2, 2.6], FLASH_SCALE: 3.5,
+    BEAM_R: 2.4, BEAM_LEN: 16, BEAM_OPACITY: 0.16,
+    TAG_CONE: 3, HAWK_GOOD_GAP: 6, TRACER_SPEED: 900
   },
 
   // ---------------------------------------------------------------- weapons (added to CONFIG.weapons at load)
@@ -183,7 +194,8 @@ export const HW = {
   // Hostile slots: [x, y, z], behaviour, difficulties, optional route ([x, z] pairs)
   slots: {
     S1: { pos: [7, 6, 0], kind: 'sentry', loop: { c: [0, 0], r: 7 }, diff: ['recruit', 'operator', 'tierOne'] },
-    S2: { pos: [16, 0, -16], kind: 'sentry', face: Math.PI, diff: ['recruit', 'operator', 'tierOne'] },
+    // (+16, 0, -16) would stand inside the north-east HVAC unit (x 13 to 17, z -16.25 to -13.75): just east of it instead
+    S2: { pos: [17.8, 0, -16], kind: 'sentry', face: Math.PI, diff: ['recruit', 'operator', 'tierOne'] },
     S3: { pos: [-17, 0, 0], kind: 'sentry', route: [[-17, -6], [-17, 6]], diff: ['recruit', 'operator', 'tierOne'] },
     S4: { pos: [14, 0, 15], kind: 'sentry', face: -Math.PI / 2, diff: ['operator', 'tierOne'] },
     S5: { pos: [0, 3, 13], kind: 'sentry', face: 0, diff: ['tierOne'] },
@@ -336,6 +348,15 @@ export const HW = {
     tech: { jam: true },
     overwatch: { name: 'Overwatch', icon: '⌖', primary: 'mr12', sidearm: 'p9', flashbangs: 0, medkits: 1,
       desc: 'MR-12 marksman rifle from Wraith 2. Online only, one per squad. Joins the squad at the executive floor.' }
+  },
+
+  // ---------------------------------------------------------------- fail conditions (the MISSION FAILED panel)
+  fail: {
+    squad: { text: 'The whole squad is down.' },
+    civilians: { text: 'Too many civilians were hit.' },
+    marsh: { text: 'Elena Marsh was killed.' },
+    wraith: { text: 'Wraith 1 took too much fire and had to abort.' },
+    escape: { text: 'Rook\'s helicopter climbed away with the data.' }
   },
 
   // ---------------------------------------------------------------- phases and online

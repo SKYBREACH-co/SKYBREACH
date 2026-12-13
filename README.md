@@ -517,7 +517,7 @@ manifest is empty, so the game runs entirely on its generated audio.
 (<https://sketchfab.com/3d-models/rigged-and-textured-mid-poly-soldier-29883983eddd4808a4f90aec5ca57f16>), licensed under
 [CC BY-SA 4.0](http://creativecommons.org/licenses/by-sa/4.0/). For SKYBREACH it was changed as follows:
 - textures packed into atlases and recoloured for the hijackers and Voss;
-- the mesh simplified and compressed;
+- the mesh simplified and compressed, with simpler versions for distant soldiers;
 - a jaw morph added for lip-sync.
 
 The adapted files are shared under the same licence; see [`assets/soldier/LICENCE.txt`](assets/soldier/LICENCE.txt). If the

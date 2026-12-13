@@ -47,13 +47,18 @@ export async function loadSoldier(timeoutMs = 20000) {
       t.anisotropy = 4;
       return t;
     });
+    // the simplified triangle lists for distance (optional: without them every body draws in full)
+    const lodFile = fetch(DIR + 'soldier_lod.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
     const work = Promise.all([loader.loadAsync(DIR + 'soldier.glb'), tex('soldier_operator.webp', true), tex('soldier_hijacker.webp', true),
-      tex('soldier_voss.webp', true), tex('soldier_normal.webp', false)]);
+      tex('soldier_voss.webp', true), tex('soldier_normal.webp', false), lodFile]);
     const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('soldier model timed out')), timeoutMs));
-    const [gltf, op, hj, vo, nrm] = await Promise.race([work, timeout]);
+    const [gltf, op, hj, vo, nrm, lodBuf] = await Promise.race([work, timeout]);
     const mat = (map) => CabinLight.patch(new THREE.MeshStandardMaterial({ map, normalMap: nrm, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.82, metalness: 0.04, alphaTest: 0.5, envMapIntensity: 0.45 }));
-    SOLDIER = { scene: gltf.scene, mats: { operator: mat(op), hijacker: mat(hj), voss: mat(vo) }, calibrated: false };
+    SOLDIER = { scene: gltf.scene, mats: { operator: mat(op), hijacker: mat(hj), voss: mat(vo) }, calibrated: false, lods: null };
     gltf.scene.traverse((o) => { if (o.isSkinnedMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
+    if (lodBuf) {
+      try { SOLDIER.lods = buildLods(gltf.scene, lodBuf); } catch (e) { console.warn('Soldier LODs not used:', e && e.message); }
+    }
     return true;
   } catch (e) {
     console.warn('Soldier model not loaded, using the built-in characters:', e && e.message);
@@ -61,6 +66,39 @@ export async function loadSoldier(timeoutMs = 20000) {
     return false;
   }
 }
+/**
+ * soldier_lod.bin: a little-endian uint32 header length, a JSON header ({ part: [index counts per level] }), then each
+ * part's levels as uint16 triangle lists into the part's own vertices (meshoptimizer's simplifier, about a third and
+ * an eighth of the triangles). Each level is a geometry sharing the full one's vertex buffers, skin weights and jaw
+ * morph: only the index list differs, so swapping levels costs nothing and needs no new shader.
+ */
+function buildLods(scene, buf) {
+  const n = new DataView(buf).getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+  let off = 4 + n;
+  const lists = {};
+  for (const name in head) lists[name] = head[name].map((c) => { const a = new Uint16Array(buf, off, c); off += c * 2; return a; });
+  if (off !== buf.byteLength) throw new Error('LOD file length');
+  const lods = {};
+  scene.traverse((o) => {
+    if (!o.isSkinnedMesh || !lists[o.name]) return;
+    const g0 = o.geometry, count = g0.attributes.position.count;
+    lods[o.name] = [g0, ...lists[o.name].map((ix) => {
+      for (let i = 0; i < ix.length; i++) if (ix[i] >= count) throw new Error('LOD index out of range');
+      const g = new THREE.BufferGeometry();
+      for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]);
+      g.morphAttributes = g0.morphAttributes;
+      g.morphTargetsRelative = g0.morphTargetsRelative;
+      g.setIndex(new THREE.BufferAttribute(ix, 1));
+      g.boundingBox = g0.boundingBox; g.boundingSphere = g0.boundingSphere;
+      return g;
+    })];
+  });
+  return lods;
+}
+/** Distances (m, at the normal field of view) beyond which a body draws its simpler levels; render.js sets the scale. */
+export const SKIN_LOD = { near: 9, far: 22, scale: 1 };
+
 export function soldierReady() { return !!SOLDIER; }
 export function hasLook(kind) { return !!SOLDIER && !!LOOKS[kind]; }
 
@@ -215,6 +253,8 @@ export function attachSoldier(kind, joints, scaleRoot, jointOrder, opts = {}) {
   const B = bonesByName(inst);
   let core = null;
   inst.traverse((o) => { if (o.isSkinnedMesh && o.name === 'core') core = o; });
+  const parts = [];
+  if (S.lods) inst.traverse((o) => { if (o.isSkinnedMesh && S.lods[o.name]) parts.push(o); });
   const order = S.order.map((o) => ({ bone: B[o.name], name: o.name, parent: o.parent, joint: JOINT_OF[o.name] || null,
     offQ: S.offQ[o.name] || null, pin: S.pinOff[o.name] || null, scl: S.scl[o.name] }));
   const n = order.length;
@@ -247,7 +287,7 @@ export function attachSoldier(kind, joints, scaleRoot, jointOrder, opts = {}) {
   }
   update();
   const skin = {
-    root: holder, owner: scaleRoot, inst, pelvis: joints.pelvis,
+    root: holder, owner: scaleRoot, inst, pelvis: joints.pelvis, parts, lod: 0,
     update,
     /** Dismemberment: the bone carrying that joint collapses into its pivot (the rig's stump and gib take over). */
     cut(joint) { const b = B[MAP[joint]]; if (!b) return; if (!b.userData.scale0) b.userData.scale0 = b.scale.clone(); b.scale.setScalar(1e-4); },
@@ -279,6 +319,12 @@ const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sph
  */
 export function updateSoldiers(camera = null, cull = true) {
   const culling = !!camera && cull;
+  let near2 = 0, far2 = 0;
+  if (culling && SOLDIER && SOLDIER.lods) {
+    // a zoomed view (aiming down sights) brings bodies closer: the distances shrink with the field of view
+    const zk = camera.fov ? Math.tan(Math.min(camera.fov, 75) * Math.PI / 360) / Math.tan(75 * Math.PI / 360) : 1;
+    near2 = (SKIN_LOD.near * SKIN_LOD.scale / zk) ** 2; far2 = (SKIN_LOD.far * SKIN_LOD.scale / zk) ** 2;
+  }
   if (culling) { camera.updateMatrixWorld(); _cam.setFromMatrixPosition(camera.matrixWorld); _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm); }
   for (const s of LIVE) {
     // only the ones in the scene and showing
@@ -291,9 +337,14 @@ export function updateSoldiers(camera = null, cull = true) {
       _sph.center.copy(s.pelvis.position).applyMatrix4(s.owner.matrixWorld);
       _sph.radius = 2.5;
       // a body close behind the camera can still throw its shadow into view
-      const inView = _sph.center.distanceToSquared(_cam) < 36 || _fr.intersectsSphere(_sph);
+      const d2 = _sph.center.distanceToSquared(_cam);
+      const inView = d2 < 36 || _fr.intersectsSphere(_sph);
       s.inst.visible = inView;
       if (!inView) continue;
+      if (far2) {
+        const lv = d2 > far2 ? 2 : d2 > near2 ? 1 : 0;
+        if (lv !== s.lod) { s.lod = lv; for (const m of s.parts) m.geometry = SOLDIER.lods[m.name][lv]; }
+      }
     } else s.inst.visible = true;
     s.update();
   }

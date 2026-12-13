@@ -9,7 +9,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { G } from './state.js';
 import { CONFIG, QUALITY } from './config.js';
 import { clamp } from './utils.js';
-import { updateSoldiers } from './models/soldier.js';
+import { updateSoldiers, SKIN_LOD } from './models/soldier.js';
 
 const R = CONFIG.render;
 
@@ -234,6 +234,8 @@ export class Renderer {
     // shadow maps are redrawn every frame on High and Ultra, every other frame below
     this.shadowEvery = q.shadows >= 2048 ? 1 : 2;
     this.bloomPass.enabled = q.bloom;
+    // soldiers keep their full meshes half as far again on High and Ultra
+    SKIN_LOD.scale = q.rigLod >= 2 ? 1.5 : 1;
     this.dyn.highTime = 0;
     this.resize();
     if (G.bus) G.bus.emit('quality:change', name);

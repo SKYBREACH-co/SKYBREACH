@@ -10,28 +10,13 @@ import { G } from './state.js';
 import { CONFIG, QUALITY } from './config.js';
 import { clamp } from './utils.js';
 import { updateSoldiers, SKIN_LOD } from './models/soldier.js';
+import { scenePass } from './scenepass.js';
 
 const R = CONFIG.render;
 
-// Hidden subtrees that opt in (lazyMatrices) skip the once-a-frame world-matrix pass while hidden, and catch up in full
-// the first frame they are drawn again. Explicit updateMatrixWorld calls from game code are never skipped.
-const SCENE_PASS = { on: false };
 // prewarm's six views: yaw and pitch (a cube round the camera)
 const WARM_VIEWS = [[0, 0], [Math.PI / 2, 0], [Math.PI, 0], [-Math.PI / 2, 0], [0, Math.PI / 2], [0, -Math.PI / 2]];
 const _vpWarm = new THREE.Vector4(), _scWarm = new THREE.Vector4();
-const LAZY = new WeakSet();
-export function lazyMatrices(obj) {
-  if (LAZY.has(obj)) return obj;
-  LAZY.add(obj);
-  const base = obj.updateMatrixWorld;
-  let stale = false;
-  obj.updateMatrixWorld = function (force) {
-    if (SCENE_PASS.on && !this.visible) { stale = true; return; }
-    if (stale) { stale = false; force = true; }
-    base.call(this, force);
-  };
-  return obj;
-}
 
 const NVGShader = {
   uniforms: {
@@ -401,9 +386,7 @@ export class Renderer {
     this.r.info.reset();
     updateSoldiers(this.camera);           // skins out of view are neither posed nor drawn
     this.r.shadowMap.needsUpdate = (++this.frameNo % this.shadowEvery) === 0;
-    SCENE_PASS.on = true;
-    this.scene.updateMatrixWorld();
-    SCENE_PASS.on = false;
+    scenePass(this.scene);
     for (const f of this.preRender) f(this.r, this.camera);
     this.composer.render(realDt);
     G.debug.drawCalls = this.r.info.render.calls;

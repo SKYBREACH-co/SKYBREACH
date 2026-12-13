@@ -21,7 +21,7 @@ import { resetHeliTextures } from './models/helicopter.js';
 import { buildAirStation } from './models/airstation.js';
 import { buildSkyLounge, buildPlant, buildExec, buildShaft, buildVault } from './models/interiors.js';
 import { hwOn } from './hwbus.js';
-import { lazyMatrices } from '../../render.js';
+import { lazyMatrices } from '../../scenepass.js';
 import { GlassSystem } from './systems/glass.js';
 import { PowerSystem } from './systems/power.js';
 import { CctvSystem } from './systems/cctv.js';

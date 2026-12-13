@@ -1,7 +1,7 @@
 // Aurora Atlantic AX-900: fictional widebody twin-jet, built in the Airliner Frame (nose at -Z, origin at the centre).
 import * as THREE from 'three';
 import { G } from '../state.js';
-import { lazyMatrices } from '../render.js';
+import { lazyMatrices } from '../scenepass.js';
 import { CONFIG } from '../config.js';
 import { loftSections, latheZ, airfoil, airfoilSection, merge, box, xform } from './geom.js';
 import { makeLivery, makePanelNormal, makePaintWear, makeLogo, makeHatchDecal, makeSpinner, makeGlow } from '../textures.js';

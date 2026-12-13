@@ -12,7 +12,7 @@ import { clamp, lerp, smoothstep, mulberry32, DEG } from '../utils.js';
 import { fuselage } from './airliner.js';
 import { buildCockpit, COCKPIT } from './cockpit.js';
 import { CabinLight } from './cabinlight.js';
-import { lazyMatrices } from '../render.js';
+import { lazyMatrices } from '../scenepass.js';
 
 const CB = CONFIG.cabin, A = CONFIG.airliner;
 const FY = CB.FLOOR_Y, R = A.INNER_RADIUS, TRIM = A.RADIUS - A.INNER_RADIUS;

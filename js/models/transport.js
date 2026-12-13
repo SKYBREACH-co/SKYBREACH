@@ -5,7 +5,7 @@ import { CONFIG } from '../config.js';
 import { loftSections, latheZ, airfoil, airfoilSection, merge, box, cyl, xform, roundedBox } from './geom.js';
 import { makeGlow, makeDustBeam, makeLabel } from '../textures.js';
 import { buildHold } from './hold.js';
-import { lazyMatrices } from '../render.js';
+import { lazyMatrices } from '../scenepass.js';
 import { clamp, lerp, easeInOut, DEG, mulberry32 } from '../utils.js';
 
 const T = CONFIG.transport;

@@ -9,6 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { CabinLight } from './cabinlight.js';
+import { lazyMatrices } from '../scenepass.js';
 
 const DIR = 'assets/soldier/';
 const K = 1.045;                       // the soldier is 1.72 m; the rig is 1.80 m
@@ -237,7 +238,7 @@ export function attachSoldier(kind, joints, scaleRoot, jointOrder, opts = {}) {
     bind[n] = (par === scaleRoot ? new THREE.Vector3() : bind[par.name]).clone().add(j.position);
   }
   if (!S.calibrated) calibrate(bind);
-  const inst = SkeletonUtils.clone(S.scene);
+  const inst = lazyMatrices(SkeletonUtils.clone(S.scene));    // culled out of view: its 70-odd bones skip the matrix pass
   const holder = new THREE.Group();
   holder.name = 'soldier';
   holder.rotation.y = Math.PI; holder.scale.setScalar(K);
@@ -339,13 +340,20 @@ export function updateSoldiers(camera = null, cull = true) {
       // a body close behind the camera can still throw its shadow into view
       const d2 = _sph.center.distanceToSquared(_cam);
       const inView = d2 < 36 || _fr.intersectsSphere(_sph);
+      const was = s.inst.visible;
       s.inst.visible = inView;
       if (!inView) continue;
       if (far2) {
         const lv = d2 > far2 ? 2 : d2 > near2 ? 1 : 0;
         if (lv !== s.lod) { s.lod = lv; for (const m of s.parts) m.geometry = SOLDIER.lods[m.name][lv]; }
       }
-    } else s.inst.visible = true;
+      s.update();
+      // back in view: the bones skipped the matrix pass while culled, and a view drawn after the frame's pass (CCTV)
+      // needs them now
+      if (!was) s.root.updateMatrixWorld(true);
+      continue;
+    }
+    s.inst.visible = true;
     s.update();
   }
 }

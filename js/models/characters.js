@@ -6,6 +6,7 @@ import { roundedBox, taperedCapsule, merge, tint, xform } from './geom.js';
 import { makeCamo, makeGlow, makeLabel } from '../textures.js';
 import { mulberry32 } from '../utils.js';
 import { attachSoldier, hasLook } from './soldier.js';
+import { lazyMatrices } from '../scenepass.js';
 import { CabinLight } from './cabinlight.js';
 import { headGeometry, hairGeometry, tintMul } from './people.js';
 import { attachCivilian, makeLook } from './body.js';
@@ -326,23 +327,24 @@ export function buildCharacter(kind = 'operator', opts = {}) {
   }
 
   // the skinned soldier (operators, Mercer, hijackers, Voss) wears its own body; the segment meshes are kept hidden
-  // as the pieces gore throws, and a little gear stays on the joints (the grapple launcher, role stripes, armband)
+  // as the pieces gore throws (skipping the frame's matrix pass: gore updates the cut limb before it copies them), and
+  // a little gear stays on the joints (the grapple launcher, role stripes, armband)
   for (const n in segments) segments[n].userData.seg = true;
   let skin = null;
   if (hasLook(kind) && !opts.plain) {
     const cm = spec.camoId && UNLOCKS.camo.find((c) => c.id === spec.camoId);
     skin = attachSoldier(kind, joints, scaleRoot, JOINTS, { camo: kind === 'operator' && cm ? { id: cm.id, colours: cm.colours } : null });
     if (skin) {
-      for (const n in segments) segments[n].visible = false;
-      if (jawMesh) jawMesh.visible = false;
+      for (const n in segments) lazyMatrices(segments[n]).visible = false;
+      if (jawMesh) lazyMatrices(jawMesh).visible = false;
       addGear(spec, joints, M.plain);
     }
   }
   if (civilian) {
     root.updateMatrixWorld(true);
     skin = attachCivilian(joints, scaleRoot, opts.look || makeLook(rng), root, { phone: opts.phone, blanket: opts.blanket });
-    for (const n in segments) segments[n].visible = false;
-    if (jawMesh) jawMesh.visible = false;
+    for (const n in segments) lazyMatrices(segments[n]).visible = false;
+    if (jawMesh) lazyMatrices(jawMesh).visible = false;
   }
 
   // NVG (flips up/down), lenses glow green when down; helmet IR strobe visible only through NVGs

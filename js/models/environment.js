@@ -9,7 +9,7 @@ import { mulberry32, Simplex, clamp, lerp, DEG } from '../utils.js';
 import { makeCloudPuff, makeMoon, makeSeaNormal, makeGlow } from '../textures.js';
 import { buildCloudDeck } from './clouds.js';
 import { SkyEnv } from './skyenv.js';
-import { lazyMatrices } from '../render.js';
+import { lazyMatrices } from '../scenepass.js';
 
 const E = CONFIG.env;
 const AIR = CONFIG.physics.AIR_SPEED;

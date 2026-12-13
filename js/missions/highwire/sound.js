@@ -271,7 +271,44 @@ export const HW_SFX = {
     a.tone(o, t + 1.3, { f0: 140, f1: 80, dur: 0.12, gain: 0.3 });
   },
   /** The drill timer: one dry tick a second in the last minute. */
-  hwDrillTick(a, o, t) { a.tone(o, t, { type: 'square', f0: 1850, dur: 0.025, gain: 0.07 }); }
+  hwDrillTick(a, o, t) { a.tone(o, t, { type: 'square', f0: 1850, dur: 0.025, gain: 0.07 }); },
+  // ---------------------------------------------------------------- the finale and the crash
+  /** The Corsair's turbines surging for lift-off: the whine climbing, the blade slap thickening. */
+  hwRotorSurge(a, o, t) {
+    a.tone(o, t, { type: 'sine', f0: 900, f1: 1900, dur: 2.2, gain: 0.07, attack: 0.4 });
+    a.burst(o, t, { dur: 2.4, filter: 'lowpass', freq: 260, freq2: 420, gain: 0.55, noise: 'brown', attack: 0.6 });
+  },
+  /** The tail rotor failing: the burst, a grinding shriek, a 60 Hz sawtooth judder and the cockpit's warning beeps. */
+  hwTailFail(a, o, t) {
+    a.burst(o, t, { dur: 0.08, filter: 'highpass', freq: 1800, gain: 0.9 });
+    a.pings(o, t + 0.02, [820, 1310, 2140], 0.5, 0.2);
+    a.burst(o, t + 0.05, { dur: 2.4, filter: 'bandpass', freq: 1400, freq2: 500, q: 2.5, gain: 0.45, noise: 'pink', attack: 0.05 });
+    a.tone(o, t, { type: 'sawtooth', f0: 60, f1: 46, dur: 2.5, gain: 0.25, attack: 0.05 });
+    for (let i = 0; i < 6; i++) a.tone(o, t + 0.2 + i * 0.38, { type: 'square', f0: 1000, dur: 0.18, gain: 0.06 });
+  },
+  /** The Corsair hitting the pad: the crunch, the blades shattering, the fuel going up in a rolling whoomph. */
+  hwCrash(a, o, t) {
+    a.burst(o, t, { dur: 0.12, filter: 'highpass', freq: 900, gain: 1.0 });
+    a.burst(o, t, { dur: 1.2, filter: 'lowpass', freq: 520, gain: 1.2, noise: 'brown' });
+    a.tone(o, t, { f0: 55, f1: 22, dur: 1.4, gain: 1.0 });
+    a.pings(o, t + 0.04, [380, 610, 990, 1570], 0.9, 0.3);
+    for (let i = 0; i < 10; i++) a.burst(o, t + 0.05 + Math.random() * 0.6, { dur: 0.03, filter: 'bandpass', freq: 1500 + Math.random() * 3500, q: 3, gain: 0.25 });
+    a.burst(o, t + 0.15, { dur: 2.6, filter: 'lowpass', freq: 180, freq2: 900, gain: 0.9, noise: 'brown', attack: 0.25 });
+  },
+  /** Silas Rook dragging himself out of the wreck: a low, wet, breath-through-teeth groan. */
+  hwRookGroan(a, o, t) {
+    const v = a.ctx.createBiquadFilter();
+    v.type = 'bandpass'; v.Q.value = 3; v.frequency.setValueAtTime(420, t); v.frequency.linearRampToValueAtTime(300, t + 1.2);
+    v.connect(o);
+    a.tone(v, t, { type: 'sawtooth', f0: 105, f1: 82, dur: 1.2, gain: 0.5, attack: 0.15 });
+    a.burst(o, t, { dur: 1.1, filter: 'bandpass', freq: 1200, q: 1.2, gain: 0.08, noise: 'pink', attack: 0.2 });
+  },
+  /** A security camera's feed dying: a hiss of white noise and the line tone. */
+  hwStatic(a, o, t, r, opts) {
+    const d = opts.dur || 0.6;
+    a.burst(o, t, { dur: d, filter: 'highpass', freq: 1800, gain: 0.45, noise: 'white' });
+    a.tone(o, t, { type: 'square', f0: 15625 / 4, dur: d * 0.8, gain: 0.015 });
+  }
 };
 
 /**
@@ -306,6 +343,21 @@ function rotorLoop(blades, whine) {
 }
 
 export const HW_LOOPS = {
+  /** The burning wreck: a low roar of flame and the crackle of fuel and paint. Positioned at the wreck. */
+  hwFire: {
+    level: 0.75, spatial: true, ref: 10, tc: 0.4,
+    build(a, L) {
+      chain(a, L, 'brown', [['lowpass', 320]], 1.2);
+      chain(a, L, 'pink', [['bandpass', 900, 0.8]], 0.18);
+    },
+    tick(a, L, now) {
+      if (L.gain > 0.05 && Math.random() < 0.6) {
+        const g = a.ctx.createGain(); g.gain.value = L.gain * 0.3; g.connect(L.out);
+        a.burst(g, now + Math.random() * 0.05, { dur: 0.008 + Math.random() * 0.02, filter: 'bandpass', freq: 1200 + Math.random() * 3500, q: 2, gain: 0.6 });
+        setTimeout(() => g.disconnect(), 300);
+      }
+    }
+  },
   hwRotorW1: rotorLoop(4, 1250),
   hwRotorW2: rotorLoop(4, 1180),
   hwRotorC: rotorLoop(5, 1700),

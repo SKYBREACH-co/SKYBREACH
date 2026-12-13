@@ -492,6 +492,13 @@ registerStates({
       p.c.root.visible = true;
       p.a.enabled = true; p.a.stopAll(0.05); p.a.setLocomotion(0, false); p.a.setAim(0, 0); p.a.setLowReady(true);
       p.a.setBase('netClimb', { fade: 0.08 });
+      // from first person (the finale): the over-the-shoulder camera for the net, first person again on the deck
+      if (G.rig.mode === 'first') {
+        const C = RF.CAM;
+        G.rig.setMode('follow', { space: null, dist: C.dist, up: C.up, pitch: C.pitch * DEG, fov: C.fov, side: C.side, bounds: null, autoCentre: false, blend: 0.4, yaw: G.rig.yaw });
+        G.rig.lookEnabled = true;
+        p.hwNet.first = true;
+      }
       G.rig.autoCentre = false;
       G.touch.setLayout('lobby');
       G.audio.sfx('hwNetCatch', { pos: net.clone(), gain: 0.9 });
@@ -516,7 +523,12 @@ registerStates({
         const sag = FL.NET_SAG * Math.exp(-k * 14) * Math.cos(k * 40);
         N.pos.lerpVectors(N.net, N.deck, smooth(0.3, 0.9, k));
         N.pos.y = lerp(N.net.y - sag, N.deck.y, smooth(0.2, 0.7, k));
-        if (k >= 1) { p.setState('hwRoof', { pos: N.deck.clone(), yaw: N.yaw, keepCamera: true, pitch: G.rig.pitch }); return; }
+        if (k >= 1) {
+          const F = G.phases.finale;
+          if (N.first && F && F.firstPerson) p.setState('hwInside', { pos: N.deck.clone(), yaw: G.rig.yaw, blend: 0.4 });
+          else p.setState('hwRoof', { pos: N.deck.clone(), yaw: N.yaw, keepCamera: true, pitch: G.rig.pitch });
+          return;
+        }
       }
       const r = G.rig;
       r.target.copy(N.pos); r.heading = N.yaw; r.moving = false;

@@ -7,6 +7,9 @@ import { HW } from '../config.js';
 import { BAG } from '../models/kit.js';
 
 const S = HW.storm;
+/** The cleared sky's colours and the moonlight (Storm.setClear). */
+const CLEAR = { zenith: new THREE.Color('#0b1424'), horizon: new THREE.Color('#2a3446'), moon: new THREE.Color('#c4d4ff') };
+const _cm = new THREE.Vector3();
 /** Uniform objects shared by every storm-lit shader (the window shader, light points, rain, the sky). */
 export const STORM_U = { uTime: { value: 0 }, uFlash: { value: 0 } };
 
@@ -14,7 +17,7 @@ const SKY_VS = `
   varying vec3 vDir;
   void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`;
 const SKY_FS = `
-  uniform float uTime, uFlash; uniform vec3 uZenith, uHorizon, uGlow, uBolt; uniform float uBoltK;
+  uniform float uTime, uFlash; uniform vec3 uZenith, uHorizon, uGlow, uBolt; uniform float uBoltK, uClear; uniform vec3 uMoon;
   varying vec3 vDir;
   float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -28,19 +31,23 @@ const SKY_FS = `
     vec2 uv = d.xz / max(0.08, d.y + 0.12) * 0.9 + vec2(uTime * 0.012, uTime * 0.003);
     float c = fbm(uv * 1.6);
     float c2 = fbm(uv * 4.0 + c * 2.0);
-    float cloud = smoothstep(0.35, 0.85, c * 0.75 + c2 * 0.35);
+    // the storm clearing (the extraction): the cloud breaks up into ragged gaps
+    float cloud = smoothstep(0.35 + 0.3 * uClear, 0.85 + 0.15 * uClear, c * 0.75 + c2 * 0.35);
     float below = smoothstep(0.45, -0.02, d.y);
     col = mix(col, uGlow * (0.6 + 0.6 * c2), cloud * (0.35 + 0.65 * below) * step(-0.02, d.y));
     col += uGlow * 0.35 * smoothstep(0.25, -0.05, d.y);
     // lightning: the whole sky lifts, brightest around the bolt
     float near = pow(max(0.0, dot(d, normalize(uBolt))), 6.0);
     col += vec3(0.55, 0.6, 0.78) * uFlash * (0.25 + cloud * 0.9 + near * 2.0 * uBoltK);
+    // the moon through the gaps, and its halo
+    float mc = dot(d, uMoon);
+    col += uClear * (1.0 - cloud * 0.85) * (vec3(0.95, 0.96, 1.0) * smoothstep(0.99955, 0.9998, mc) + vec3(0.12, 0.15, 0.22) * pow(max(0.0, mc), 48.0));
     gl_FragColor = vec4(col, 1.0);
   }`;
 
 const RAIN_VS = `
   attribute vec3 aOff; attribute float aEnd; attribute float aRand;
-  uniform vec3 uCam, uVel; uniform float uTime, uBox, uLen, uR; uniform vec4 uWash[2]; uniform vec4 uOpen[4];
+  uniform vec3 uCam, uVel; uniform float uTime, uBox, uLen, uR, uDensity; uniform vec4 uWash[2]; uniform vec4 uOpen[4];
   uniform mat4 uShInv[2]; uniform vec3 uShHalf[2];
   varying float vA;
   bool sheltered(vec3 p){
@@ -81,7 +88,7 @@ const RAIN_VS = `
         v = mix(v, flow, inCol);
       }
     }
-    vA = sheltered(p) ? 0.0 : (0.06 + 0.14 * aRand);
+    vA = sheltered(p) || aRand > uDensity ? 0.0 : (0.06 + 0.14 * aRand);
     vec3 pos = p - v * uLen * aEnd;
     vec4 mv = viewMatrix * vec4(pos, 1.0);
     // fade near the camera (no streak through the lens) and at the edge of the box
@@ -111,7 +118,8 @@ export class Storm {
     const skyU = {
       uTime: STORM_U.uTime, uFlash: STORM_U.uFlash,
       uZenith: { value: new THREE.Color('#06080c') }, uHorizon: { value: new THREE.Color('#1a1a1f') },
-      uGlow: { value: new THREE.Color('#3a2a22') }, uBolt: { value: this.bolt.dir }, uBoltK: { value: 1 }
+      uGlow: { value: new THREE.Color('#3a2a22') }, uBolt: { value: this.bolt.dir }, uBoltK: { value: 1 },
+      uClear: { value: 0 }, uMoon: { value: new THREE.Vector3(-0.45, 0.42, -0.79).normalize() }
     };
     this.sky = new THREE.Mesh(BAG.add(new THREE.SphereGeometry(20000, 48, 24)),
       BAG.add(new THREE.ShaderMaterial({ uniforms: skyU, vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false, fog: false })));
@@ -128,6 +136,7 @@ export class Storm {
     this.key.target.position.set(0, 0, 0);
     this.group.add(this.ambient, this.hemi, this.key, this.key.target);
     this.base = { amb: 0.18, hemi: 0.35, key: 0.22 };
+    this.clear = 0;               // 0 the storm .. 1 cleared (the extraction): setClear
     this.indoor = 0;              // 0 outdoors .. 1 deep inside (dims the outdoor flash)
     this.innerK = 1;              // how much of the storm's light reaches deep inside (the power cut lowers it)
     // ---------------------------------------------------------------- rain
@@ -155,7 +164,7 @@ export class Storm {
     g.setAttribute('aRand', new THREE.BufferAttribute(rnd, 1));
     this.rainU = {
       uTime: STORM_U.uTime, uFlash: STORM_U.uFlash, uCam: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3() },
-      uBox: { value: S.RAIN_BOX }, uLen: { value: 0.03 }, uR: { value: HW.wash.R },
+      uBox: { value: S.RAIN_BOX }, uLen: { value: 0.03 }, uR: { value: HW.wash.R }, uDensity: { value: 1 },
       uWash: { value: [new THREE.Vector4(), new THREE.Vector4()] },
       uOpen: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
       uCol: { value: new THREE.Color('#6f7c8e') },
@@ -236,6 +245,8 @@ export class Storm {
   stepLightning(dt) {
     const b = this.bolt;
     b.next -= dt;
+    // clearing: no more strikes (the last flicker and the thunder already on their way still come)
+    if (b.next <= 0 && this.clear > 0.15) b.next = this.rand(S.LIGHTNING_EVERY);
     if (b.next <= 0) {
       b.next = this.rand(S.LIGHTNING_EVERY);
       const ang = Math.random() * Math.PI * 2;
@@ -303,9 +314,30 @@ export class Storm {
     this.sky.position.copy(camera.position);
     // sound: rain on the roof and the wind, both quieter indoors
     if (G.audio) {
-      G.audio.loop('hwRain', { gain: 0.55 * (1 - this.indoor * 0.75) });
-      G.audio.loop('hwWind', { gain: (0.35 + 0.45 * this.gust.k) * (1 - this.indoor * 0.85), speed: this.speed });
+      const cl = this.clear;
+      G.audio.loop('hwRain', { gain: 0.55 * (1 - this.indoor * 0.75) * (1 - cl) });
+      G.audio.loop('hwWind', { gain: (0.35 + 0.45 * this.gust.k) * (1 - this.indoor * 0.85) * (1 - cl * 0.7), speed: this.speed * (1 - cl * 0.6) });
     }
+  }
+  /**
+   * The storm clearing for the extraction, k 0 (the storm) to 1 (clear): the rain thins to the last few drops and
+   * stops, no more lightning, the cloud breaks up and the moon shows through, the fog thins, the key light turns to
+   * cool moonlight, the rain and the wind fall away.
+   */
+  setClear(k) {
+    const c = this.clear = Math.max(0, Math.min(1, k));
+    this.rainU.uDensity.value = 1 - c;
+    const U = this.skyU;
+    U.uClear.value = c;
+    U.uZenith.value.set('#06080c').lerp(CLEAR.zenith, c);
+    U.uHorizon.value.set('#1a1a1f').lerp(CLEAR.horizon, c);
+    this.fog.density = 0.0011 + (0.00045 - 0.0011) * c;
+    this.base.key = 0.22 + (0.75 - 0.22) * c;
+    this.base.amb = 0.18 + (0.24 - 0.18) * c;
+    this.key.color.set('#9fb0d0').lerp(CLEAR.moon, c);
+    // the moonlight comes from the moon's side of the sky
+    _cm.copy(U.uMoon.value).multiplyScalar(300);
+    this.key.position.set(-120, 260, -80).lerp(_cm, c);
   }
 
   /** The scene settings the storm owns (fog, the environment map from its sky). */

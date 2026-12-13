@@ -43,6 +43,8 @@ export class FightSystem {
     });
     hwOn('breach:blow', (d) => {
       const hw = G.mission.highwire;
+      // Lights Out: the window breach made with the tower's power already cut
+      if (d.panes && (hw.loungeBreachAt === null || hw.loungeBreachAt === undefined)) hw.darkBreach = !hw.power;
       if (d.panes) hw.loungeBreachAt = G.time;
       if (d.doors === 'f59') hw.vaultBreachAt = G.time;
     });
@@ -82,6 +84,8 @@ export class FightSystem {
     if (this.civ.has(key) || m.result) return;
     this.civ.add(key);
     m.civilianHits++; m.stats.civilianHits++;
+    // the gala's guests are only ever in the Sky Lounge (Glass Act: none of them hit)
+    if (typeof key === 'string' && key.startsWith('guest')) m.stats.guestHits = (m.stats.guestHits || 0) + 1;
     G.phases.addScore(S.civilian, 'CIVILIAN HIT');
     G.audio.say('mercer_civilian', { priority: true });
     G.bus.emit('mission:civilian', { count: m.civilianHits });
@@ -95,6 +99,8 @@ export class FightSystem {
     const m = G.mission, hw = m.highwire;
     const z = h ? zoneOf(h.pos) : (d.pos ? zoneOf(d.pos) : null);
     if (z) m.zonesAlarmed.add(z);
+    // the finale on the roof is a fight in the open already: nobody is calling anything in
+    if (G.phase === 'ROOK_REVEAL' || G.phase === 'FINALE' || G.phase === 'CRASH' || G.phase === 'EXTRACTION') return;
     if (z === 'lounge' && hw.loungeBreachAt !== undefined && hw.loungeBreachAt !== null) return;
     if (z === 'f59' && hw.vaultBreachAt !== undefined && hw.vaultBreachAt !== null) return;
     G.phases.raiseAlarm(d.reason || 'seen', h || null);

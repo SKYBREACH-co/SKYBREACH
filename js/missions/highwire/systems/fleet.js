@@ -3,6 +3,7 @@
 // hover, climb). Also the rotor sounds and the rotor wash sources.
 import * as THREE from 'three';
 import { G } from '../../../state.js';
+import { CONFIG } from '../../../config.js';
 import { HW } from '../config.js';
 import { buildWraith, buildCorsair, Heli } from '../models/helicopter.js';
 import { AIR_STATION, briefingFlight, briefingFlight2, approachToHover, corsairArrival, corsairCrash, orbitPoint, ORBIT_ENTRY_ANGLE, extractionLanding, EXTRACTION_LAND } from '../paths.js';
@@ -92,14 +93,26 @@ export class Fleet {
     w2.fly(new THREE.CatmullRomCurve3([w2.pos.clone(), V([0, 10, 150]), V(H.HAWK_HOVER)]), { speed: 18, onEnd: () => { w2.hawkBound = false; w2.hover(V(H.HAWK_HOVER), -Math.PI / 2); } });
   }
 
-  /** Rook's Corsair: out of the storm to its hover 3 m over the pad. Resolves on arrival. */
-  corsairArrive(duration = 18) {
+  /**
+   * Rook's Corsair: out of the storm to its hover 3 m over the pad, over `duration` seconds from `from` (0..1) of the
+   * way along its arrival spline (a restart picks it up near the end). Resolves on arrival.
+   */
+  corsairArrive(duration = 18, from = 0) {
     const c = this.corsair;
-    c.visible = true; c.rps = c.fullRps; c.spinUp(c.fullRps); c.sway = 0.7; c.tailGone = false; c.spinRate = 0; c.spinYaw = 0;
+    c.visible = true; c.rps = c.fullRps; c.spinUp(c.fullRps); c.sway = 0.7; c.tailGone = false; c.spinRate = 0; c.spinYaw = 0; c.tilt = 0;
     c.m.tail.group.visible = true;
     c.m.landing.intensity = 40; c.m.search.intensity = 60; c.m.beam.visible = true;
     this.wash.add(c);
-    return new Promise((resolve) => c.fly(corsairArrival(), { duration, onEnd: () => { c.hover(V(H.CORSAIR_HOVER), 0); c.hoverP.k = 0.6; resolve(); } }));
+    return new Promise((resolve) => {
+      const curve = corsairArrival();
+      c.fly(curve, { duration: duration / Math.max(0.05, 1 - from), onEnd: () => { c.hover(V(H.CORSAIR_HOVER), 0); c.hoverP.k = 0.6; resolve(); } });
+      if (from > 0) {
+        c.path.s = c.path.len * from; c.path.ease = false;
+        curve.getPointAt(from, c.pos); c.prev.copy(c.pos);
+        curve.getTangentAt(from, _v); c.yaw = Math.atan2(-_v.x, -_v.z);
+        c.apply();
+      }
+    });
   }
   /** Lift-off: climbs at 3 m/s while accelerating north at 1.5 m/s^2. */
   corsairLift() { this.corsair.climb({ rate: H.CORSAIR_CLIMB, accel: H.CORSAIR_ACCEL_N, dir: new THREE.Vector3(0, 0, -1) }); }
@@ -110,7 +123,7 @@ export class Fleet {
     c.crash = { t: 0, onImpact };
     c.fly(corsairCrash(c.pos), { duration: K.impact, ease: false, onEnd: () => {
       c.mode = 'free'; c.spinRate = 0; c.rpsTarget = 0; c.rps = 0.4;
-      c.roll = 0.45; c.pitch = 0.18; c.apply();
+      c.sway = 0; c.tilt = 0.45; c.roll = 0.45; c.pitch = 0.18; c.apply();
       if (c.crash && c.crash.onImpact) c.crash.onImpact();
       c.crash = null;
       c.m.search.intensity = 0; c.m.beam.visible = false;
@@ -125,11 +138,13 @@ export class Fleet {
   // ---------------------------------------------------------------- per step and frame
   step(dt, storm, space) {
     const c = this.corsair;
-    if (c.crash) {
-      c.crash.t += dt;
+    // the crash runs in real seconds (its timeline: the impact at 2.5 s, while the rest of the world is at 0.3x)
+    const crashing = !!c.crash;
+    if (crashing) {
+      c.crash.t += CONFIG.DT;
       c.spinRate = Math.min(1, c.crash.t / H.CRASH.yawRamp) * H.CRASH.yawRate * HW.DEG;
     }
-    for (const h of this.all) h.step(dt);
+    for (const h of this.all) h.step(crashing && h === c ? CONFIG.DT : dt);
     this.wash.step(dt, storm, (x, y, z) => space.floorAt(x, y, z));
   }
   frame(dt, camera) {

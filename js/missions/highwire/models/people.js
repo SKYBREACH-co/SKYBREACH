@@ -130,12 +130,17 @@ EXTRA_KINDS.marsh = {
   dress(c, o) {
     dressGown(c, o);
     // the foil blanket: a crinkled gold-silver drape over the shoulders and down the back
-    const foilMat = new THREE.MeshStandardMaterial({ color: '#D9C27A', roughness: 0.22, metalness: 0.9, side: THREE.DoubleSide });
-    const g = new THREE.CylinderGeometry(0.2, 0.34, 0.85, 18, 6, true, -Math.PI * 0.85, Math.PI * 1.7);
+    const foilMat = new THREE.MeshStandardMaterial({ color: '#D9C27A', roughness: 0.3, metalness: 0.85, side: THREE.DoubleSide, flatShading: true });
+    // a cape from the neck over the shoulders and down to the hips (a lathe profile, open at the front), crinkled
+    const prof = [[0.1, 0.28], [0.2, 0.25], [0.25, 0.18], [0.26, 0.02], [0.28, -0.2], [0.31, -0.42]].map(([r, y]) => new THREE.Vector2(r, y));
+    const g = new THREE.LatheGeometry(prof, 22, -Math.PI * 0.82, Math.PI * 1.64);
     const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const k = Math.sin(i * 12.9898) * 43758.5453; p.setX(i, p.getX(i) * (1 + (k - Math.floor(k) - 0.5) * 0.08)); }
+    for (let i = 0; i < p.count; i++) {
+      const k = Math.sin(i * 12.9898) * 43758.5453, f = 1 + (k - Math.floor(k) - 0.5) * 0.12;
+      p.setX(i, p.getX(i) * f); p.setZ(i, p.getZ(i) * f);
+    }
     g.computeVertexNormals();
-    g.translate(0, -0.12, 0.02);
+    g.translate(0, 0, 0.02);
     const foil = new THREE.Mesh(g, foilMat);
     foil.visible = false; foil.castShadow = true;
     c.joints.chest.add(foil);
@@ -411,8 +416,45 @@ EXTRA_KINDS.hawk = {
   }
 };
 
+// ---------------------------------------------------------------- the extraction: paramedics and police
+/** paramedic: a dark green jacket and trousers with reflective bands on the arms and legs, a kit bag. */
+EXTRA_KINDS.paramedic = {
+  base: 'civilian',
+  opts(o, rng) {
+    const look = makeLook(rng, { fem: o.fem ?? (rng() < 0.45 ? 1 : 0), skin: o.skin });
+    lookFor(look, { top: '#1F4A2E', outer: '#1F4A2E', outerOn: 1, bottom: '#1A3324', shoe: '#0E0E0F', sleeve: 0.97, leg: 1, neck: 0.03, collar: 1, pattern: 0, belt: 0, socks: 0, tights: 0, dress: false });
+    look.acc = look.acc.filter((a) => a !== ACC.HEADPHONES);
+    if (look.hair === 'afro') look.hair = 'short';
+    return { look };
+  },
+  dress(c) {
+    for (const s of ['L', 'R']) {
+      wear(c, 'upperArm' + s, [CYL(0.066, 0.064, 0.035, [0, -0.17, 0], null, '#D8E040', 12)]);
+      wear(c, 'shin' + s, [CYL(0.07, 0.066, 0.04, [0, -0.12, 0], null, '#D8E040', 12)]);
+    }
+    wear(c, 'chest', [RB(0.3, 0.06, 0.012, 0.004, [0, 0.12, 0.165], null, '#D8E040'), RB(0.26, 0.24, 0.14, 0.03, [0.05, -0.02, 0.24], [0, 0, -0.1], '#B02020')]);
+    chainDispose(c);
+  }
+};
+/** police: a black uniform under a hi-vis yellow vest, a peaked cap. */
+EXTRA_KINDS.police = {
+  base: 'civilian',
+  opts(o, rng) {
+    const look = makeLook(rng, { fem: o.fem ?? (rng() < 0.35 ? 1 : 0), skin: o.skin });
+    lookFor(look, { top: '#121418', outer: '#121418', outerOn: 1, bottom: '#121418', shoe: '#0A0A0B', sleeve: 0.97, leg: 1, neck: 0.03, collar: 1, pattern: 0, belt: 1, socks: 0, tights: 0, dress: false });
+    look.acc = look.acc.filter((a) => a !== ACC.HEADPHONES);
+    look.hair = 'short';
+    return { look };
+  },
+  dress(c) {
+    wear(c, 'chest', [CYL(0.2, 0.215, 0.36, [0, 0.08, 0], null, '#D6E02A', 16), RB(0.3, 0.05, 0.012, 0.004, [0, 0.0, 0.215], null, '#C8CCD0')]);
+    wear(c, 'head', [CYL(0.125, 0.12, 0.07, [0, 0.22, 0], null, '#121418', 16), RB(0.2, 0.012, 0.1, 0.004, [0, 0.19, -0.12], null, '#0A0A0B'), CYL(0.127, 0.127, 0.025, [0, 0.215, 0], null, '#E0E0E0', 16)]);
+    chainDispose(c);
+  }
+};
+
 /** Kinds this module adds (EXTRA_KINDS keeps them while the mission is loaded). */
-const KINDS = ['guestMale', 'guestFemale', 'staff', 'marsh', 'rook', 'merc', 'heavy', 'sentry', 'pilot', 'crewChief', 'hawk'];
+const KINDS = ['guestMale', 'guestFemale', 'staff', 'marsh', 'rook', 'merc', 'heavy', 'sentry', 'pilot', 'crewChief', 'hawk', 'paramedic', 'police'];
 const SAVED = Object.fromEntries(KINDS.map((k) => [k, EXTRA_KINDS[k]]));
 for (const k of KINDS) delete EXTRA_KINDS[k];
 export function installPeople() { Object.assign(EXTRA_KINDS, SAVED); }

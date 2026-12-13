@@ -148,6 +148,7 @@ export class TowerSpace {
     this.glass = null;                    // the GlassSystem (panes, cracks, shards) once built
     this.paneSpecs = [];                  // interior panes registered while the floors are built (the glass system takes them)
     this.solids = [];                     // boxes outside any level (the lower tower, the mast)
+    this.movers = [];                     // things that move and stop rounds (the Corsair's hull, its tail rotor): { enabled, raycast, onHit }
     this.active = true;
     this.mode = 'lit';                    // 'lit' | 'dark' (power cut: 10% red emergency light)
     this.curtains = []; this.lavs = {}; this.seats = [];
@@ -230,11 +231,12 @@ export class TowerSpace {
   // ---------------------------------------------------------------- rounds and sight
   /**
    * A round (or a sight line) from ro along unit rd (TF): level floors and ceilings (with their openings), every box,
-   * the curtain wall's panes and spandrels, the lower tower. Returns out = { t, point, normal, surface, pane, box } or null.
+   * the curtain wall's panes and spandrels, the lower tower, and the movers (a mover's raycast(ro, rd, maxT, out)
+   * answers { t, normal, surface }). Returns out = { t, point, normal, surface, pane, box, mover } or null.
    * opts.skipGlass: glass does not stop it (sight lines); opts.only: limit to levels whose span the ray could reach.
    */
   raycast(ro, rd, maxT, out = {}, opts = {}) {
-    let bestT = maxT, surface = null, pane = null, box = null;
+    let bestT = maxT, surface = null, pane = null, box = null, mover = null;
     out.normal = out.normal || new THREE.Vector3(); out.point = out.point || new THREE.Vector3(); out.curtains = out.curtains || []; out.curtains.length = 0;
     const y0 = ro.y, y1 = ro.y + rd.y * maxT, ylo = Math.min(y0, y1) - 0.5, yhi = Math.max(y0, y1) + 0.5;
     for (const L of this.order) {
@@ -264,8 +266,13 @@ export class TowerSpace {
       const gh = this.glass.raycast(ro, rd, bestT, opts.skipGlass);
       if (gh && gh.t < bestT) { bestT = gh.t; surface = gh.surface; out.normal.copy(gh.normal); pane = gh.pane; box = null; }
     }
+    for (const m of this.movers) {
+      if (!m.enabled) continue;
+      const mh = m.raycast(ro, rd, bestT, _mh);
+      if (mh && mh.t > 1e-4 && mh.t < bestT) { bestT = mh.t; surface = mh.surface; out.normal.copy(mh.normal); pane = null; box = null; mover = m; }
+    }
     if (!surface) return null;
-    out.t = bestT; out.surface = surface; out.pane = pane; out.box = box;
+    out.t = bestT; out.surface = surface; out.pane = pane; out.box = box; out.mover = mover;
     out.point.copy(ro).addScaledVector(rd, bestT);
     return out;
   }
@@ -286,7 +293,8 @@ export class TowerSpace {
    * A round stopping on a surface (Mission 1's combat asks first): the tower's own surfaces (a fixed pane, a spandrel,
    * steel) get the effect they look like; true when done here.
    */
-  onSurfaceHit(env, dir) {
+  onSurfaceHit(env, dir, o, p) {
+    if (env.mover && env.mover.onHit && env.mover.onHit(env, dir, o, p)) return true;
     const s = impactSurface(env.surface);
     if (s === env.surface || !G.fx) return false;
     G.fx.impact(env.point.clone(), env.normal.clone(), s, dir.clone());
@@ -331,8 +339,9 @@ export class TowerSpace {
 
   dispose() {
     if (this.glass) this.glass.dispose();
-    this.levels = {}; this.order.length = 0; this.links.length = 0; this.solids.length = 0; this.paneSpecs.length = 0; this.glass = null;
+    this.levels = {}; this.order.length = 0; this.links.length = 0; this.solids.length = 0; this.paneSpecs.length = 0; this.movers.length = 0; this.glass = null;
   }
 }
 const _lp = {};
+const _mh = { t: 0, normal: new THREE.Vector3(), surface: null };
 export { CELL };

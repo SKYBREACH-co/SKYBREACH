@@ -269,11 +269,12 @@ export function buildCorsair() {
   parts.push(xform(roundedBox(0.16, 1.6, 0.9, 0.07), { pos: [0, 2.6, 6.2], rot: [-0.35, 0, 0] }));
   parts.push(box(2.6, 0.05, 0.55, [0, 1.95, 5.2]));
   body.add(new THREE.Mesh(BAG.add(merge(parts)), paint));
-  // the door gunner's K-60 on its pintle (the gunner himself is a hostile character placed by the finale)
-  const gunMount = new THREE.Object3D(); gunMount.position.set(1.15, 1.2, -1.0); body.add(gunMount);
+  // the pintle post at the door's forward edge, and the sill the door gunner sits on (the gunner himself, his K-60 in
+  // his hands, is a hostile character placed by the finale); the aft half of the door is where Rook climbs in
+  const gunMount = new THREE.Object3D(); gunMount.position.set(1.12, 1.15, -1.8); body.add(gunMount);
   const pintle = new THREE.Mesh(BAG.add(merge([cyl(0.03, 0.03, 0.7, 8, [0, -0.35, 0]), box(0.12, 0.12, 0.12, [0, 0, 0])])), mat('machine'));
   gunMount.add(pintle);
-  const gunnerSeat = new THREE.Object3D(); gunnerSeat.position.set(0.45, 0.62, -1.0); body.add(gunnerSeat);
+  const gunnerSeat = new THREE.Object3D(); gunnerSeat.position.set(0.95, 0.62, -1.35); body.add(gunnerSeat);
   // rotors
   const rotor = new Rotor({ R: C.rotorR, blades: C.blades, chord: 0.38, twist: 9, colour: '#121314' });
   rotor.group.position.set(0, 2.95, -0.4);
@@ -332,6 +333,7 @@ export class Heli {
     this.quat = new THREE.Quaternion();
     this.prev = new THREE.Vector3();
     this.spinYaw = 0; this.spinRate = 0;   // the crash spin
+    this.tilt = 0;                         // a standing roll (the wreck on its side)
     this.visible = true;
     this.onEnd = null;
   }
@@ -427,7 +429,7 @@ export class Heli {
     const O = H.ORBIT, s = this.sway, t = this.t;
     if (this.kickT > 0) this.kickT -= dt;
     const kick = this.kickT > 0 ? this.kick * Math.sin((1 - this.kickT / O.gustKickT) * Math.PI) * HW.DEG : 0;
-    this.roll = bank + (Math.sin(t * O.rollHz * Math.PI * 2) * O.roll * HW.DEG + kick) * s;
+    this.roll = (this.tilt || 0) + bank + (Math.sin(t * O.rollHz * Math.PI * 2) * O.roll * HW.DEG + kick) * s;
     this.pitchSway = Math.sin(t * O.pitchHz * Math.PI * 2 + 1.3) * O.pitch * HW.DEG * s;
     this.heave = Math.sin(t * O.heaveHz * Math.PI * 2 + 0.4) * O.heave * s;
     this.apply();

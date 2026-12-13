@@ -17,7 +17,8 @@ function fresh() {
     cosmetic: { stripe: 'amber', line: 'orange', smoke: 'none', camo: 'night' },
     best: {},
     daily: {},
-    missions: 0
+    missions: 0,
+    missionRecords: {}      // missions after the first: id → { ratings, best, medals } (Mission 1 keeps the keys above)
   };
 }
 

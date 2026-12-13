@@ -129,7 +129,8 @@ export class CameraRig {
         if (this.firstFollow) { this.smoothPos.copy(_v3); this.firstFollow = false; }
         else this.smoothPos.x = damp(this.smoothPos.x, _v3.x, 18, realDt), this.smoothPos.y = damp(this.smoothPos.y, _v3.y, 18, realDt), this.smoothPos.z = damp(this.smoothPos.z, _v3.z, 18, realDt);
         this.localPos.copy(this.smoothPos);
-        // look past the pivot along the aim so the crosshair sits on the aim line
+        // look past the pivot along the aim so the crosshair sits on the aim line (recoil kicks the aim, not the camera)
+        if (this.kickPitch || this.kickYaw) { _e.set(this.pitch + this.kickPitch, this.yaw + this.kickYaw, 0, 'YXZ'); _q.setFromEuler(_e); }
         _v3.set(0, 0, -30).applyQuaternion(_q).add(_v2);
         lookAtQuat(this.localPos, _v3, this.localQuat, this.roll);
         break;

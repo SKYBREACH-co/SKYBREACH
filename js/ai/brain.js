@@ -91,6 +91,11 @@ export class HijackerBrain {
     if (this.kind === 'ambush') this.hideInLav();
   }
 
+  /** The pathfinder, collision grid and cover points of the deck this brain's body stands on. */
+  get pf() { return AIShared.pf; }
+  get grid() { return G.world.cabin.grid; }
+  get coverPoints() { return AIShared.cover; }
+
   // ---------------------------------------------------------------- set-up
   /** Begin a patrol at `phase` (0..1) along the route, placing the body on it. */
   startRoute(phase) {
@@ -188,7 +193,7 @@ export class HijackerBrain {
     const dist = Math.hypot(d.pos.x - h.pos.x, d.pos.z - h.pos.z);
     if (dist > MO.allyKilledDist) return;
     h.headAF(this.eye);
-    _v.set(d.pos.x, CB.FLOOR_Y + 1.0, d.pos.z);
+    _v.set(d.pos.x, (d.pos.y ?? CB.FLOOR_Y) + 1.0, d.pos.z);
     if (!cabinLOS(G.world.cabin, this.eye, _v)) return;
     this.addMorale(MO.allyKilled);
     if (!this.checkSurrender() && this.mode !== 'combat') this.goSearch(d.pos);
@@ -227,6 +232,10 @@ export class HijackerBrain {
   }
 
   // ---------------------------------------------------------------- the tick: perception and decisions
+  /** Sight of operator o into the per-pair cache (a mission's brain can narrow it: weapon lights in a power cut). */
+  see(o, c, wide) { return canSee(this.eye, this.h.yaw + this.lookOff, o, c, wide); }
+  /** The detection meter's rate for an operator in view. */
+  rate(o, c) { return seeRate(c.d, o, c.low); }
   think(tdt) {
     const h = this.h;
     h.headAF(this.eye);
@@ -237,10 +246,10 @@ export class HijackerBrain {
       if (!c) { c = {}; this.seen.set(o.id, c); }
       if (blind || this.mode === 'ambush') { c.visible = false; continue; }
       const wide = (this.mode === 'combat' || this.mode === 'shield') && o.id === this.targetId && G.time - this.lastSeenT < 3;
-      canSee(this.eye, h.yaw + this.lookOff, o, c, wide);
+      this.see(o, c, wide);
       if (!c.visible) continue;
       nVis++;
-      const r = seeRate(c.d, o, c.low);
+      const r = this.rate(o, c);
       if (o.id === this.targetId) tgtVis = true;
       if (r > bestRate) { bestRate = r; best = o; }
     }
@@ -284,7 +293,7 @@ export class HijackerBrain {
   }
 
   hear() {
-    const h = this.h, pf = AIShared.pf;
+    const h = this.h, pf = this.pf;
     for (const n of noises) {
       if (n.t <= this.lastNoiseT || n.by === h.id) continue;
       const d = Math.hypot(n.pos.x - h.pos.x, n.pos.z - h.pos.z);
@@ -323,7 +332,7 @@ export class HijackerBrain {
     const fwd = h.forward(_d);
     for (const o of G.hijackers) {
       if (o === h || !isBody(o) || o.bodyFound) continue;
-      _v.set(o.pos.x, CB.FLOOR_Y + 0.35, o.pos.z);
+      _v.set(o.pos.x, (o.floorY ?? CB.FLOOR_Y) + 0.35, o.pos.z);
       const to = _w.subVectors(_v, this.eye), d = to.length();
       if (d > range) continue;
       if ((fwd.x * to.x + fwd.z * to.z) / (Math.hypot(to.x, to.z) || 1) < Math.cos(AI.FOV_DEG / 2 * DEG)) continue;
@@ -506,14 +515,14 @@ export class HijackerBrain {
     this.faceYaw = Math.atan2(-(T.x - h.pos.x), -(T.z - h.pos.z));
   }
   coverGood(c, T) {
-    const g = G.world.cabin.grid;
+    const g = this.grid;
     if (Math.hypot(c.x - T.x, c.z - T.z) < 2.5) return false;
     const hidden = !gridLOS(g, T.x, T.z, c.x, c.z, true);
     return hidden || gridLOS(g, T.x, T.z, c.x, c.z, false);
   }
   /** Score cover around `near` against a threat at T: hidden when crouched, a clear shot when standing, close, not taken. */
   pickCover(T, near) {
-    const h = this.h, g = G.world.cabin.grid;
+    const h = this.h, g = this.grid;
     const R = AI.COVER_SEARCH;
     let best = null, bs = -1e9;
     const consider = (x, z, kind, ref) => {
@@ -531,7 +540,7 @@ export class HijackerBrain {
       if (this.flank && Math.sign(x || 1) !== Math.sign(T.x || 1)) s += 2;
       if (s > bs) { bs = s; best = { x, z, hidden, shoot, ref }; }
     };
-    for (const c of AIShared.cover) consider(c.x, c.z, c.kind, c);
+    for (const c of this.coverPoints) consider(c.x, c.z, c.kind, c);
     // aisle cells around us (rows of seat backs are low cover from the other aisle)
     const c0 = g.col(near.x), r0 = g.row(near.z), span = Math.round(R / g.cell);
     for (let r = r0 - span; r <= r0 + span; r += 2) for (let c = c0 - span; c <= c0 + span; c += 2) {
@@ -623,7 +632,7 @@ export class HijackerBrain {
   // ---------------------------------------------------------------- movement
   moveTo(x, z, speed, onArrive = null, stopShort = 0) {
     const h = this.h;
-    const path = AIShared.pf.find(h.pos.x, h.pos.z, x, z);
+    const path = this.pf.find(h.pos.x, h.pos.z, x, z);
     if (!path) { this.path = null; return false; }
     if (stopShort > 0) {
       // trim the end of the path so he stops a little short of the point
@@ -660,9 +669,9 @@ export class HijackerBrain {
       if (this.pi >= pts.length) { this.path = null; const cb = this.onArrive; this.onArrive = null; if (cb) cb(); }
     }
     // keep apart from the others
-    const g = G.world.cabin.grid;
+    const g = this.grid;
     for (const o of G.hijackers) {
-      if (o === h || !o.alive || o.static || o.state === 'dead') continue;
+      if (o === h || !o.alive || o.static || o.state === 'dead' || Math.abs(o.pos.y - h.pos.y) > 1) continue;
       const dx = h.pos.x - o.pos.x, dz = h.pos.z - o.pos.z, d = Math.hypot(dx, dz);
       if (d > 0.001 && d < 0.5) {
         const push = (0.5 - d) * 0.5, nx = h.pos.x + dx / d * push, nz = h.pos.z + dz / d * push;
@@ -691,7 +700,7 @@ export class HijackerBrain {
     if (!fighting) { h.a.setAim(0, 0); this.lookOff = Math.sin(G.time * 0.4 + this.swayT) * 0.35 * (this.mode === 'idle' && !this.path ? 1 : 0.3); return; }
     this.lookOff = 0;
     const o = opById(this.targetId);
-    const tgt = o && this.tVisible ? o.chest : _v.set(this.lastSeen.x, CB.FLOOR_Y + 1.2, this.lastSeen.z);
+    const tgt = o && this.tVisible ? o.chest : _v.set(this.lastSeen.x, (this.lastSeen.y || h.pos.y) + 1.2, this.lastSeen.z);
     h.headAF(this.eye);
     const dx = tgt.x - this.eye.x, dy = tgt.y - (this.eye.y - 0.15), dz = tgt.z - this.eye.z;
     const pitch = Math.atan2(dy, Math.hypot(dx, dz));
@@ -710,9 +719,9 @@ export class HijackerBrain {
     if (!o || !this.tVisible || o.down) return;
     const yawTo = Math.atan2(-(o.pos.x - h.pos.x), -(o.pos.z - h.pos.z));
     if (Math.abs(wrapAngle(yawTo - h.yaw)) > 0.45) return;
-    const wid = h.weaponId === 'pistol' ? 'pistol' : 'smg';
-    const def = W[wid];
-    if (this.burst <= 0) this.burst = wid === 'smg' ? randInt(AI.BURST_SMG[0], AI.BURST_SMG[1]) : randInt(AI.BURST_PISTOL[0], AI.BURST_PISTOL[1]);
+    const wid = this.gunId();
+    const def = W[wid], auto = wid !== 'pistol';
+    if (this.burst <= 0) this.burst = auto ? randInt(AI.BURST_SMG[0], AI.BURST_SMG[1]) : randInt(AI.BURST_PISTOL[0], AI.BURST_PISTOL[1]);
     this.shoot(o, wid);
     this.burst--; this.mag--;
     if (this.mag <= 0) {
@@ -722,8 +731,19 @@ export class HijackerBrain {
       this.nextShot = this.reloadUntil + 0.2;
       return;
     }
-    const pause = wid === 'smg' ? AI.PAUSE_SMG : AI.PAUSE_PISTOL;
+    const pause = auto ? AI.PAUSE_SMG : AI.PAUSE_PISTOL;
     this.nextShot = G.time + (this.burst > 0 ? 60 / def.rpm : rand(pause[0], pause[1]) * (this.mode === 'shield' ? 1.5 : 1) * (h.state === 'wounded' ? 1.6 : 1));
+  }
+  /** The weapon table entry his rounds use (CONFIG.weapons); a mission's brain may carry its own rifle. */
+  gunId() { return this.h.weaponId === 'pistol' ? 'pistol' : 'smg'; }
+  /** The sound of his shot. */
+  gunSound(wid) { return wid; }
+  /** Extra factors on the hit chance against operator o at d metres (a mission's lighting, NVGs, ropes). */
+  chanceMult() { return 1; }
+  /** A miss struck the space at env (the round along md). */
+  missImpact(env, md) {
+    const surface = env.surface === 'hull' || env.surface === 'window' ? 'plastic' : env.surface;
+    G.fx.impact(env.point.clone(), env.normal.clone(), surface, md.clone(), { gain: 0.5 });
   }
   muzzleAF(out) {
     const w = this.h.weapon, s = w && w.userData.sockets && w.userData.sockets.muzzle;
@@ -745,11 +765,11 @@ export class HijackerBrain {
     const fy = o.yaw, facing = (-Math.sin(fy) * (h.pos.x - o.pos.x) - Math.cos(fy) * (h.pos.z - o.pos.z)) / (Math.hypot(h.pos.x - o.pos.x, h.pos.z - o.pos.z) || 1) > 0.5;
     const shieldF = o.shield && facing ? 0.3 : 1.0;
     const woundF = h.state === 'wounded' ? 0.6 : 1.0;
-    const chance = this.diff.accuracy * Math.sqrt(clamp(1 - d / 45, 0, 1)) * moveF * coverF * flashF * shieldF * woundF;
+    const chance = this.diff.accuracy * Math.sqrt(clamp(1 - d / 45, 0, 1)) * moveF * coverF * flashF * shieldF * woundF * this.chanceMult(o, d);
     const dir = _d.subVectors(o.chest, muzzle).normalize();
     // sound, flash, recoil, and the noise every hijacker within 40 m hears
     const al = G.world.airliner;
-    G.audio.sfx(wid, { pos: al.toWorld(muzzle, new THREE.Vector3()), gain: 0.95, rate: 0.95 + Math.random() * 0.1 });
+    G.audio.sfx(this.gunSound(wid), { pos: al.toWorld(muzzle, new THREE.Vector3()), gain: 0.95, rate: 0.95 + Math.random() * 0.1 });
     G.fx.muzzle(muzzle, dir, 1, false);
     h.a.kick(0.5);
     G.bus.emit('noise', { pos: muzzle.clone(), radius: AI.HEAR.loud, kind: 'hjshot', by: h.id });
@@ -769,10 +789,7 @@ export class HijackerBrain {
       _w.copy(o.chest).add(_v);
       const md = _w.sub(muzzle).normalize();
       const env = raycastCabin(G.world.cabin, muzzle, md, 60, _hit);
-      if (env) {
-        const surface = env.surface === 'hull' || env.surface === 'window' ? 'plastic' : env.surface;
-        G.fx.impact(env.point.clone(), env.normal.clone(), surface, md.clone(), { gain: 0.5 });
-      }
+      if (env) this.missImpact(env, md);
       if (o.p.local && d > 2 && Math.random() < 0.35) G.audio.sfx('ricochet', { gain: 0.35, rate: 1.2 });
     }
   }

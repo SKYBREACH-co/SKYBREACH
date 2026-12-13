@@ -3,7 +3,7 @@
 // This module owns the room: creating and joining it, presence, the packed state strings, the event queue, server
 // time and host migration. It speaks to the game only through G.bus ('net:*' events); mission/online.js is the glue.
 //
-// rooms/{CODE}/meta             host, createdAt, version, phase, phaseAt, seed, weather, difficulty, alert, timerEnd, hull, breach
+// rooms/{CODE}/meta             host, createdAt, version, mission, phase, phaseAt, seed, weather, difficulty, alert, timerEnd, hull, breach
 //              /players/{uid}   name, role, cosmetic, ready, joinedAt, hp, down, s (packed state), t, dv (dive attitude)
 //              /npcs            { s: packed hijackers, t }   (host only, 10 Hz)
 //              /events/{push}   { k, by, d, t }               (processed in push-key order; older than 10 s ignored on join)
@@ -91,7 +91,7 @@ export const Net = {
       const metaRef = fb.ref(this.db, 'rooms/' + code + '/meta');
       const meta = {
         host: this.uid, createdAt: this.serverNow(), version: 1, phase: 'LOBBY', phaseAt: this.serverNow(),
-        seed: opts.seed >>> 0, weather: opts.weather || 'clear', difficulty: opts.difficulty || 'operator',
+        seed: opts.seed >>> 0, weather: opts.weather || 'clear', difficulty: opts.difficulty || 'operator', mission: opts.mission || 'nightjar',
         alert: 'silent', timerEnd: 0, hull: 100, civ: 0, breach: null
       };
       const res = await fb.runTransaction(metaRef, (cur) => (cur ? undefined : meta));

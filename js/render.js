@@ -57,13 +57,13 @@ const LensShader = {
   uniforms: {
     tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.35 }, grain: { value: 0.02 },
     chroma: { value: 0.0015 }, flash: { value: 0 }, damage: { value: 0 }, pulse: { value: 0 },
-    rain: { value: 0 }, aspect: { value: 1.5 }, red: { value: 0 }, blur: { value: 0 }, streak: { value: 0 },
+    rain: { value: 0 }, aspect: { value: 1.5 }, red: { value: 0 }, blur: { value: 0 }, streak: { value: 0 }, suppress: { value: 0 },
     blood: { value: 0 }, bloodRun: { value: 0 }, drops: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
     #include <tonemapping_pars_fragment>
-    uniform sampler2D tDiffuse; uniform float time, vignette, grain, chroma, flash, damage, pulse, rain, aspect, red, blur, streak, blood, bloodRun;
+    uniform sampler2D tDiffuse; uniform float time, vignette, grain, chroma, flash, damage, pulse, rain, aspect, red, blur, streak, blood, bloodRun, suppress;
     uniform vec4 drops[12];
     varying vec2 vUv;
     float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -101,11 +101,13 @@ const LensShader = {
       }
       float ca = chroma * (1.0 + damage * 4.0) * length(d) * 2.0;
       vec3 col;
-      if (blur > 0.0) {
+      // suppressed: the blur creeps in from the edges of the frame
+      float sb = blur + suppress * smoothstep(0.05, 0.45, dot(d * vec2(aspect, 1.0), d * vec2(aspect, 1.0)));
+      if (sb > 0.0) {
         vec3 acc = vec3(0.0);
         for (int i = 0; i < 6; i++) {
           float a = float(i) * 1.0472 + time;
-          acc += texture2D(tDiffuse, uv + vec2(cos(a), sin(a)) * 0.006 * blur).rgb;
+          acc += texture2D(tDiffuse, uv + vec2(cos(a), sin(a)) * 0.006 * sb).rgb;
         }
         col = acc / 6.0;
       } else {
@@ -131,7 +133,7 @@ const LensShader = {
       // damage: desaturate and redden the edges, heartbeat pulse
       float edge = smoothstep(0.08, 0.6, r2);
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(col, vec3(lum), damage * edge * 0.85);
+      col = mix(col, vec3(lum), damage * edge * 0.85 + suppress * 0.3);
       col = mix(col, vec3(0.35, 0.0, 0.0) * (0.6 + 0.4 * pulse), (damage * 0.55 + red) * edge * (0.5 + 0.5 * pulse));
       col += (hash(gl_FragCoord.xy + fract(time * 3.1) * 517.0) - 0.5) * grain;
       col = mix(col, vec3(6.0), clamp(flash, 0.0, 1.0));

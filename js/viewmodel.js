@@ -90,6 +90,7 @@ export class ViewModel {
     this.current = null; this.weapon = null;
     this.ads = 0; this.runK = 0; this.lowK = 0;
     this.sway = new THREE.Vector2(); this.swayV = new THREE.Vector2();
+    this.swayMult = 1;              // sway and breathing scale (a mission's suppression makes them bigger)
     this.kick = { z: 0, zv: 0, x: 0, xv: 0, y: 0, yv: 0, r: 0, rv: 0 };
     this.inert = new THREE.Vector3(); this.inertV = new THREE.Vector3(); this.lastVel = new THREE.Vector2(); this.lean = 0; this.fwdK = 0;
     this.act = null;
@@ -321,11 +322,13 @@ export class ViewModel {
 
   // ---------------------------------------------------------------- per frame
   /**
-   * s: { ads (0..1 wanted), adsTime, speed, running, crouch, stepPhase, yaw, pitch, dt }
+   * s: { ads (0..1 wanted), adsTime, speed, running, crouch, stepPhase, yaw, pitch, dt, unseen }
+   * unseen: the fight is in third person (no view model drawn), but its clock still runs: aiming down the sights,
+   * weapon swaps and the magazine check's events.
    * Returns the FOV multiplier for the main camera (ADS zoom).
    */
   frame(dt, s) {
-    if (!this.visible || !this.weapon) return 1;
+    if (!this.weapon || (!this.visible && !s.unseen)) return 1;
     dt = Math.min(dt, 0.05);
     const P = POSE[this.current] || POSE.mk7;
     const a = this.act;
@@ -342,7 +345,7 @@ export class ViewModel {
     // sway from turning (lags behind the view), springs back
     const dYaw = Math.atan2(Math.sin(s.yaw - this.lastYaw), Math.cos(s.yaw - this.lastYaw)), dPitch = s.pitch - this.lastPitch;
     this.lastYaw = s.yaw; this.lastPitch = s.pitch;
-    const swayF = 1 - adsE * 0.8;
+    const swayF = (1 - adsE * 0.8) * this.swayMult;
     this.swayV.x += clamp(dYaw, -0.1, 0.1) * 2.2 * swayF;
     this.swayV.y -= clamp(dPitch, -0.1, 0.1) * 2.2 * swayF;
     // bob from footsteps: a figure of eight that dips on each footfall, rolls and yaws with the stride, bigger at a run
@@ -355,7 +358,7 @@ export class ViewModel {
     const bobPitch = (Math.abs(Math.sin(ph)) - 0.5) * 0.012 * bk;
     // breathing: a slow figure of eight that fades while moving and mostly stills when aiming
     this.bobT += dt;
-    const still = (1 - adsE * 0.75) * (1 - clamp(this.bobAmp, 0, 1) * 0.6);
+    const still = (1 - adsE * 0.75) * (1 - clamp(this.bobAmp, 0, 1) * 0.6) * this.swayMult;
     const breathe = Math.sin(this.bobT * 1.55) * 0.0017 * still, breatheX = Math.sin(this.bobT * 0.775) * 0.0012 * still;
     const breathePitch = Math.sin(this.bobT * 1.55 - 0.6) * 0.005 * still;
     // movement inertia: the gun lags the body's acceleration on a spring and leans into strafes

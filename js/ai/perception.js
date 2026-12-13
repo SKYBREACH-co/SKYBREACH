@@ -6,6 +6,7 @@ import { G } from '../state.js';
 import { CONFIG } from '../config.js';
 import { cabinLOS, gridLOS } from '../physics/collision.js';
 import { clamp, DEG } from '../utils.js';
+import { FP_STATES } from '../entities/player.js';
 
 const AI = CONFIG.ai, HEAR = AI.HEAR;
 const COS_HALF = Math.cos(AI.FOV_DEG / 2 * DEG);
@@ -23,10 +24,17 @@ let wired = false;
 export function initPerception() {
   if (wired) return;
   wired = true;
-  G.bus.on('shot', (d) => lastShot.set(d.by, G.time));
-  G.bus.on('noise', (d) => { noises.push({ pos: d.pos.clone(), radius: d.radius, kind: d.kind, by: d.by, t: G.time }); if (noises.length > 48) noises.shift(); });
-  G.bus.on('mission:reset', () => { lastShot.clear(); noises.length = 0; });
-  G.bus.on('checkpoint:restart', () => { noises.length = 0; });
+  hearFor((name, fn) => G.bus.on(name, fn));
+}
+/**
+ * Feed the shots and noises a mission's play makes into the snapshots, through that mission's own listen function
+ * (Mission 1's listeners belong to Mission 1; another mission registers the same ones under its own scope).
+ */
+export function hearFor(on) {
+  on('shot', (d) => lastShot.set(d.by, G.time));
+  on('noise', (d) => { noises.push({ pos: d.pos.clone(), radius: d.radius, kind: d.kind, by: d.by, t: G.time }); if (noises.length > 48) noises.shift(); });
+  on('mission:reset', () => { lastShot.clear(); noises.length = 0; });
+  on('checkpoint:restart', () => { noises.length = 0; });
 }
 
 /** Rebuild the operator snapshots (once per fixed step, before the brains run). */
@@ -46,7 +54,7 @@ export function refreshOps(dt) {
 
 function fill(o, p) {
   if (p.local) {
-    if (p.state !== 'interior' || !p.cc || p.deck !== 'main') return false;
+    if (!FP_STATES.has(p.state) || !p.cc || p.deck !== 'main') return false;
     const cc = p.cc, cb = G.combat;
     const down = !!(cb && cb.downed);
     o.pos.copy(cc.pos);
@@ -84,19 +92,20 @@ export function budgetLeft() { return budget.left; }
 export function budgetUsed() { return budget.used; }
 
 /** Is the cabin in Alarm lighting (full white)? Silent and dark lighting shorten sight. */
-export function litCabin() { const m = G.world.cabin.mode; return m === 'alarm' || m === 'dive'; }
+export function litCabin() { const m = G.world.cabin.mode; return m === 'alarm' || m === 'dive' || m === 'lit'; }
 
 const _f = new THREE.Vector3(), _to = new THREE.Vector3();
 /**
  * Can a hijacker with an eye at `eye` facing `yaw` see operator o? cache is a per-pair { v, low } the brain keeps.
+ * range: the sight range to use instead of the cabin lighting's (Mission 2's weapon lights in a power cut).
  * Returns { visible, d, low } (low: crouched behind low cover).
  */
-export function canSee(eye, yaw, o, cache, wide = false) {
+export function canSee(eye, yaw, o, cache, wide = false, rangeOverride = null) {
   const out = cache || {};
   _to.subVectors(o.chest, eye);
   const d = _to.length();
   out.d = d;
-  const range = litCabin() ? AI.RANGE_LIT : AI.RANGE_DIM;
+  const range = rangeOverride ?? (litCabin() ? AI.RANGE_LIT : AI.RANGE_DIM);
   // an operator in plain view while firing is visible a lot further away (muzzle flash)
   const reach = o.fired ? Math.max(range, AI.RANGE_LIT) : range;
   if (d > reach || o.down && d > reach * 0.5) { out.visible = false; return out; }
@@ -110,19 +119,24 @@ export function canSee(eye, yaw, o, cache, wide = false) {
   if (!v) { const v2 = los(eye, o.chest); if (v2 !== null) v = v2; }
   out.v = v; out.visible = v;
   // crouched behind seat backs or a cart: partly hidden
-  out.low = v && o.crouch && !gridLOS(G.world.cabin.grid, eye.x, eye.z, o.pos.x, o.pos.z, true);
+  const cab = G.world.cabin, g = cab.gridAt ? cab.gridAt(o.pos.y) : cab.grid;
+  out.low = v && o.crouch && !gridLOS(g, eye.x, eye.z, o.pos.x, o.pos.z, true);
   return out;
 }
 
-/** The detection formula: meter units per second for an operator in view (Formulas and tuning). */
-export function seeRate(d, o, low) {
-  const range = litCabin() ? AI.RANGE_LIT : AI.RANGE_DIM;
+/**
+ * The detection formula: meter units per second for an operator in view (Formulas and tuning). range and lit stand in
+ * for the cabin lighting's when given (Mission 2: an operator in a weapon light's beam in a power cut is lit).
+ */
+export function seeRate(d, o, low, rangeOverride = null, litOverride = null) {
+  const lit = litOverride ?? litCabin();
+  const range = rangeOverride ?? (lit ? AI.RANGE_LIT : AI.RANGE_DIM);
   const distF = Math.pow(clamp(1 - d / range, 0, 1), 0.7);
-  let lightF = litCabin() ? 1.0 : 0.5;
+  let lightF = lit ? 1.0 : 0.5;
   const al = G.world.airliner;
-  if (o.fired || (al && al.strobeOn && !litCabin() && Math.abs(o.pos.x) > 1.6) || (G.world.env && G.world.env.state && G.world.env.state.flash > 0.3)) lightF = 1.6;
+  if (o.fired || (al && al.strobeOn && !lit && Math.abs(o.pos.x) > 1.6) || (G.world.env && G.world.env.state && G.world.env.state.flash > 0.3)) lightF = 1.6;
   // NVG users with the lights off are harder to spot in the dark
-  if (o.nvg && !litCabin() && !o.fired) lightF *= 0.8;
+  if (o.nvg && !lit && !o.fired) lightF *= 0.8;
   const stanceF = !o.crouch ? 1.0 : (low ? 0.45 : 0.6);
   const moveF = o.still ? 0.8 : (o.running ? 1.4 : 1.0);
   return (1 / AI.DETECT_TIME) * Math.max(distF, o.fired ? 0.35 : 0) * lightF * stanceF * moveF;

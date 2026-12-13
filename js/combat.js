@@ -10,14 +10,16 @@ import { buildFlashbang } from './models/weapons.js';
 import { ViewModel } from './viewmodel.js';
 import { clamp, lerp, DEG, wrapAngle } from './utils.js';
 import { Drones } from './entities/drone.js';
+import { FP_STATES } from './entities/player.js';
 
 const W = CONFIG.weapons, PL = CONFIG.player, CAM = CONFIG.camera, AI = CONFIG.ai, CB = CONFIG.cabin;
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _w2 = new THREE.Vector3();
 const _p = new THREE.Vector3(), _n = new THREE.Vector3(), _e = new THREE.Euler(), _q = new THREE.Quaternion(), _t = new THREE.Vector3();
 const _hit = { normal: new THREE.Vector3(), point: new THREE.Vector3(), curtains: [] };
-const PART_GROUP = { head: 'head', neck: 'neck', chest: 'chest', belly: 'belly', upperArmL: 'arm', upperArmR: 'arm', foreArmL: 'arm', foreArmR: 'arm',
+const _fo = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fv = new THREE.Vector3(), _fe = new THREE.Euler(), _fq = new THREE.Quaternion(), _aa = { yaw: 0, pitch: 0 };
+export const PART_GROUP = { head: 'head', neck: 'neck', chest: 'chest', belly: 'belly', upperArmL: 'arm', upperArmR: 'arm', foreArmL: 'arm', foreArmR: 'arm',
   thighL: 'leg', thighR: 'leg', shinL: 'leg', shinR: 'leg' };
-const THROUGH = new Set(['head', 'neck', 'chest']);
+export const THROUGH = new Set(['head', 'neck', 'chest']);
 
 /** Every character a round can hit: hijackers, passenger rigs, crew (players never take friendly fire). */
 function targets() {
@@ -35,6 +37,7 @@ export class Combat {
     this.cur = null; this.primary = null; this.sidearm = null;
     this.flashbangs = 0; this.medkits = 0;
     this.kick = { p: 0, pv: 0, y: 0, yv: 0 };
+    this.aimSway = { p: 0, y: 0 };   // extra aim drift (radians) a mission adds on top of the recoil (Mission 2's suppression)
     this.action = null;           // { type, t, dur, ... } while busy
     this.cook = null;             // flashbang being cooked
     this.nades = [];              // live flashbangs
@@ -165,13 +168,47 @@ export class Combat {
     const k = this.kick, K = W.RECOIL_K, C = W.RECOIL_DAMP;
     k.pv += (-K * k.p - C * k.pv) * dt; k.p += k.pv * dt;
     k.yv += (-K * k.y - C * k.yv) * dt; k.y += k.yv * dt;
-    G.rig.kickPitch = k.p; G.rig.kickYaw = k.y;
+    G.rig.kickPitch = k.p + this.aimSway.p; G.rig.kickYaw = k.y + this.aimSway.y;
   }
 
   // ---------------------------------------------------------------- shooting
-  /** The eye (AF) and the aim direction with recoil (AF). */
-  eye(out) { const r = G.rig; return out.copy(r.target).add(r.offsetLocal).add(r.bob); }
-  aimDir(out) { return G.rig.lookDir(out); }
+  /**
+   * The eye (AF) and the aim direction with recoil (AF). First person: the head and the view. Third person (a follow
+   * camera, as on Mission 2's roof): the crosshair is the camera's centre ray, so rounds fly along that ray, leaving
+   * it where it passes the operator (cover behind them never stops a round).
+   */
+  eye(out) {
+    const r = G.rig;
+    if (r.mode === 'follow') return this.followRay(out, _fd);
+    return out.copy(r.target).add(r.offsetLocal).add(r.bob);
+  }
+  aimDir(out) {
+    const r = G.rig;
+    if (r.mode !== 'follow') return r.lookDir(out);
+    const a = this.aimAngles(_aa);
+    _e.set(a.pitch + r.kickPitch, a.yaw + r.kickYaw, 0, 'YXZ');
+    return out.set(0, 0, -1).applyEuler(_e);
+  }
+  /** Yaw and pitch of the line rounds leave along, before recoil and spread. */
+  aimAngles(out) {
+    const r = G.rig;
+    if (r.mode !== 'follow') { out.yaw = r.yaw; out.pitch = r.pitch; return out; }
+    this.followRay(_fo, _fd);
+    out.yaw = Math.atan2(-_fd.x, -_fd.z); out.pitch = Math.asin(clamp(_fd.y, -1, 1));
+    return out;
+  }
+  /**
+   * The follow camera's centre ray as camera.js builds it (from the camera, past the pivot, through the point 30 m out
+   * along the aim): origin is put where the ray comes level with the pivot, dir is the unit direction.
+   */
+  followRay(origin, dir) {
+    const r = G.rig;
+    _fe.set(r.pitch, r.yaw, 0, 'YXZ'); _fq.setFromEuler(_fe);
+    _fp.copy(r.target); _fp.y += r.up;
+    origin.set(r.side, 0, r.dist).applyQuaternion(_fq).add(_fp);
+    dir.set(0, 0, -30).applyQuaternion(_fq).add(_fp).sub(origin).normalize();
+    return origin.addScaledVector(dir, Math.max(0, _fv.subVectors(_fp, origin).dot(dir)));
+  }
 
   spread(p, g) {
     const d = g.def, cc = p.cc;
@@ -185,10 +222,10 @@ export class Combat {
     const d = g.def;
     g.mag--;
     g.next = G.time + 60 / d.rpm;
-    const eye = this.eye(_o), fwd = this.aimDir(_v);
+    const eye = this.eye(_o), fwd = this.aimDir(_v), aim = this.aimAngles(_aa);
     // a random direction inside the spread cone
     const sp = this.spread(p, g) * DEG * Math.sqrt(Math.random()), a = Math.random() * Math.PI * 2;
-    _e.set(G.rig.pitch + G.rig.kickPitch + Math.sin(a) * sp, G.rig.yaw + G.rig.kickYaw + Math.cos(a) * sp, 0, 'YXZ');
+    _e.set(aim.pitch + G.rig.kickPitch + Math.sin(a) * sp, aim.yaw + G.rig.kickYaw + Math.cos(a) * sp, 0, 'YXZ');
     const dir = _d.set(0, 0, -1).applyEuler(_e);
     this.trace(p, eye, dir, { weapon: g.id, damage: d.damage, head: d.head });
     // recoil pattern: pitch up, random yaw; bloom
@@ -212,7 +249,21 @@ export class Combat {
   /** A round from origin along dir (AF): the nearest of a body or the cabin takes it. */
   trace(p, origin, dir, o) {
     const cab = G.world.cabin, al = G.world.airliner;
-    const maxT = 60;
+    let maxT = 60;
+    // a space with breakable glass (Mission 2's tower) lets a round carry on through a pane it cracks or opens
+    for (let pass = 0; pass < 4; pass++) {
+      const env = raycastCabin(cab, origin, dir, maxT, _hit);
+      if (!env || env.surface !== 'glass' || !cab.throughGlass) break;
+      const tg = raycastTargets(targets(), al.toWorld(origin, _w), al.dirToWorld(_w2.copy(dir), new THREE.Vector3()).normalize(), env.t, null);
+      if (tg) break;
+      const go = cab.throughGlass(env, dir, o, p);
+      if (!go) return null;
+      origin = env.point.clone().addScaledVector(dir, 0.04);
+      maxT -= env.t;
+      o = Object.assign({}, o, { damage: o.damage * go.damage });
+      dir = dir.clone();
+      if (go.spread) { const a = Math.random() * Math.PI * 2, s = go.spread * DEG * Math.sqrt(Math.random()); _e.set(Math.sin(a) * s, Math.cos(a) * s, 0, 'YXZ'); dir.applyEuler(_e).normalize(); }
+    }
     const env = raycastCabin(cab, origin, dir, maxT, _hit);
     const roW = al.toWorld(origin, _w), rdW = al.dirToWorld(_w2.copy(dir), new THREE.Vector3()).normalize();
     const hit = raycastTargets(targets(), roW, rdW, env ? env.t : maxT, null);
@@ -241,6 +292,7 @@ export class Combat {
       return h;
     }
     if (env) {
+      if (cab.onSurfaceHit && cab.onSurfaceHit(env, dir, o, p)) return null;
       G.fx.impact(env.point.clone(), env.normal.clone(), env.surface, dir);
       if (env.surface === 'hull' || env.surface === 'window') {
         const dmg = env.surface === 'window' ? W.WINDOW_HIT : W.HULL_HIT;
@@ -363,8 +415,7 @@ export class Combat {
     const pos = eye.clone().addScaledVector(fwd, 0.35).addScaledVector(right, -0.15);
     const vel = fwd.clone().multiplyScalar(9).add(_t.set(0, 2.2, 0));
     if (p.cc) vel.add(_t.copy(p.cc.vel).setY(0));
-    const mesh = this.nadeMeshes.find((m) => !m.visible) || this.nadeMeshes[0];
-    mesh.visible = true;
+    const mesh = this.nadeMesh();
     const fuse = Math.max(0.05, W.FLASH_FUSE - cook.t);
     this.nades.push({ pos, vel, fuse, mesh, spin: new THREE.Vector3(8, 3, 5), by: p.id });
     G.audio.say('sq_flash');
@@ -372,10 +423,17 @@ export class Combat {
   }
   /** A teammate's flashbang, thrown on their screen: the same arc and fuse here. */
   spawnNade(pos, vel, fuse, by) {
-    const mesh = this.nadeMeshes.find((m) => !m.visible) || this.nadeMeshes[0];
-    mesh.visible = true;
+    const mesh = this.nadeMesh();
     mesh.position.copy(pos);
     this.nades.push({ pos: pos.clone(), vel: vel.clone(), fuse, mesh, spin: new THREE.Vector3(8, 3, 5), by });
+  }
+  /** A free pooled flashbang mesh, in the active mission's space. */
+  nadeMesh() {
+    const mesh = this.nadeMeshes.find((m) => !m.visible) || this.nadeMeshes[0];
+    const space = G.world.airliner.group;
+    if (mesh.parent !== space) space.add(mesh);
+    mesh.visible = true;
+    return mesh;
   }
   stepNades(dt) {
     const cab = G.world.cabin;
@@ -396,7 +454,8 @@ export class Combat {
           n.spin.multiplyScalar(0.5);
         } else n.pos.addScaledVector(n.vel, dt);
       }
-      if (n.pos.y < CB.FLOOR_Y + 0.04) { n.pos.y = CB.FLOOR_Y + 0.04; n.vel.y = Math.abs(n.vel.y) * 0.3; n.vel.x *= 0.7; n.vel.z *= 0.7; }
+      const fy = cab.floorAt ? cab.floorAt(n.pos.x, n.pos.y, n.pos.z) : CB.FLOOR_Y;
+      if (n.pos.y < fy + 0.04) { n.pos.y = fy + 0.04; n.vel.y = Math.abs(n.vel.y) * 0.3; n.vel.x *= 0.7; n.vel.z *= 0.7; }
       n.mesh.position.copy(n.pos);
       n.mesh.rotation.x += n.spin.x * dt; n.mesh.rotation.y += n.spin.y * dt; n.mesh.rotation.z += n.spin.z * dt;
     }
@@ -609,13 +668,14 @@ export class Combat {
   }
   /** Turn the view towards pt (AF) by at most maxStep radians, or a fraction k of the way. */
   steerTo(pt, eye, maxStep, k) {
-    const rig = G.rig, to = _t.subVectors(pt, eye);
+    const rig = G.rig, to = _t.subVectors(pt, eye), aim = this.aimAngles(_aa);
     const yaw = Math.atan2(-to.x, -to.z), pitch = Math.atan2(to.y, Math.hypot(to.x, to.z));
-    let dy = wrapAngle(yaw - (rig.yaw + rig.kickYaw)), dp = pitch - (rig.pitch + rig.kickPitch);
+    let dy = wrapAngle(yaw - (aim.yaw + rig.kickYaw)), dp = pitch - (aim.pitch + rig.kickPitch);
     if (k !== undefined) { dy *= k; dp *= k; }
     const m = Math.hypot(dy, dp);
     if (m > maxStep) { dy *= maxStep / m; dp *= maxStep / m; }
-    rig.yaw += dy; rig.pitch = clamp(rig.pitch + dp, CAM.FP_PITCH[0] * DEG, CAM.FP_PITCH[1] * DEG);
+    const lim = rig.mode === 'follow' ? rig.pitchLimits : CAM.FP_PITCH;
+    rig.yaw += dy; rig.pitch = clamp(rig.pitch + dp, lim[0] * DEG, lim[1] * DEG);
   }
 
   // ---------------------------------------------------------------- taking damage
@@ -625,7 +685,7 @@ export class Combat {
    * Body armour halves chest and belly; the Pointman's raised shield takes 70% off frontal hits.
    */
   damagePlayer(p, amount, info = {}) {
-    if (this.downed || p.state !== 'interior') return;
+    if (this.downed || !FP_STATES.has(p.state)) return;
     let dmg = amount * (p.diff ? p.diff.damageTaken : 1);
     if (info.part === 'chest' || info.part === 'belly') dmg *= W.ARMOUR;
     const fwd = this.aimDir(_v).setY(0).normalize();
@@ -662,7 +722,7 @@ export class Combat {
     // a blood trail as you crawl
     if (p.cc.speed > 0.1 && G.gore) {
       dn.trailD += p.cc.speed * dt;
-      if (dn.trailD > 0.35) { dn.trailD = 0; const f = this.aimDir(_v); G.gore.trail(p.cc.pos.x, p.cc.pos.z, f.x, f.z); }
+      if (dn.trailD > 0.35) { dn.trailD = 0; const f = this.aimDir(_v); G.gore.trail(p.cc.pos.x, p.cc.pos.z, f.x, f.z, p.cc.pos.y); }
     }
     this.heartT -= dt;
     if (this.heartT <= 0) { this.heartT = 1.1; G.audio.sfx('heartbeat', { gain: 0.6 }); }
@@ -698,15 +758,16 @@ export class Combat {
     if (!this.enabled) return;
     const p = G.local;
     if (!p || !p.cc) return;
-    const vis = !this.downed && !G.cinematic;
+    const first = G.rig.mode === 'first';
+    const vis = !this.downed && !G.cinematic && first;
     if (this.vm.visible !== vis) this.vm.show(vis);
     const g = this.gun;
     const zoom = this.vm.frame(realDt, {
-      ads: this.adsWanted && !this.busy, adsTime: g ? g.def.adsTime : 0.2, speed: p.cc.speed, running: p.cc.running,
+      ads: this.adsWanted && !this.busy, adsTime: g ? g.def.adsTime : 0.2, speed: p.cc.speed, running: p.cc.running, unseen: G.rig.mode === 'follow' && !this.downed,
       crouch: p.cc.crouchK > 0.5, stepPhase: p.cc.stepPhase, yaw: G.rig.yaw, pitch: G.rig.pitch,
       vx: p.cc.vel ? p.cc.vel.x : 0, vz: p.cc.vel ? p.cc.vel.z : 0
     });
-    G.rig.fovTarget = (G.settings.fov || CAM.FP_FOV) * zoom;
+    if (first) G.rig.fovTarget = (G.settings.fov || CAM.FP_FOV) * zoom;
     if (this.magInfo) { this.magInfo.t -= realDt; if (this.magInfo.t <= 0) this.magInfo = null; }
     // HUD feed
     const info = p.ui.info;

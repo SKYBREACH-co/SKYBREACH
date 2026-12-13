@@ -1,8 +1,11 @@
 // The seated crowd: every passenger drawn from a few instanced meshes. Each seated pose is baked once by skinning the
 // civilian body into the clip's first frame (relative to the hip); the female and heavier shapes ride along as
-// vertex deltas, so one mesh per pose serves everyone. Heads (with every accessory, switched per passenger) and each
-// hair style are instanced on the head joint. Per passenger: colours and clothing style, and a pose vector the
+// vertex deltas, so one mesh per pose serves everyone. Heads, each hair style and each head-worn accessory
+// (only for those who wear it) are instanced on the head joint, at three levels of detail by distance. Per passenger: colours and clothing style, and a pose vector the
 // vertex shader uses to lean, twist and sway the upper body about the hip (cowering, ducking, breathing).
+// A mission can seat another crowd the same way (Mission 2's kneeling gala guests): its own set of poses (any clip at
+// any time, so a walk cycle can be baked as frames), its own rigid extras baked on the joints, its own looks, and a
+// yaw per person.
 import * as THREE from 'three';
 import { JOINTS, PARENT, BIND, BIND_WORLD } from './skeleton.js';
 import { getClip, sampleTrack, sampleScalar } from '../anim/clips.js';
@@ -58,7 +61,7 @@ function bakeBody(geo, world) {
   return geo;
 }
 /** Place a rigid part (built in a joint's space) into the pose, relative to the hip, at a fixed upper weight. */
-function bakeRigid(geo, m, upper) {
+export function bakeRigid(geo, m, upper) {
   geo.applyMatrix4(new THREE.Matrix4().makeTranslation(0, -HIP_Y, 0).multiply(m));
   const a2 = geo.attributes.aPax2;
   for (let i = 0; i < a2.count; i++) a2.setY(i, upper);
@@ -96,15 +99,19 @@ function morph(base, fem, heavy) {
   return base;
 }
 
-/** The body for one pose at one build, props included (L: the level of detail). */
-function poseBody(name, shape, world, L) {
-  const parts = [bakeBody(bodyGeometry(shape, L.body), world)];
+/** The seated crowd's props: the phone, the blanket over the lap, and the hood every top can show. */
+function seatedExtras(name, world, detail, L) {
+  const parts = [];
   if (name === 'seatedIdle2') parts.push(bakeRigid(phoneGeometry(), world.handR, 1));
   if (name === 'seatedIdle3') parts.push(bakeRigid(blanketGeometry(L.blanket), world.pelvis, 0));
   if (L.lo !== 2) parts.push(bakeRigid(hoodGeometry(!!L.lo), world.chest, 1));
-  return join(parts);
+  return parts;
 }
-/** Head-worn accessories: each its own instanced mesh, drawn only for the passengers who wear it (none at a distance). */
+/** The body for one pose at one level of detail (L), the set's extras included (extras(name, world, L.body, L)). */
+function poseBody(name, shape, world, L, extras) {
+  return join([bakeBody(bodyGeometry(shape, L.body), world), ...extras(name, world, L.body, L)]);
+}
+/** Head-worn accessories: each its own instanced mesh, drawn only for the people who wear it (none at a distance). */
 const HEAD_ACC = [ACC.GLASSES, ACC.HEADPHONES, ACC.BEARD, ACC.PILLOW, ACC.MASK];
 
 const BASE_SHAPE = { fem: 0, heavy: 0 }, FEM_SHAPE = { fem: 1, heavy: 0 }, HEAVY_SHAPE = { fem: 0, heavy: 1 };
@@ -114,26 +121,42 @@ const BASE_SHAPE = { fem: 0, heavy: 0 }, FEM_SHAPE = { fem: 1, heavy: 0 }, HEAVY
  * seat rows hide most of them anyway). About 16k, 4.5k and 1.3k triangles a passenger.
  */
 const LODS = [{ body: 0.7, lo: false, blanket: 1, to: 3.5 }, { body: 0.4, lo: true, blanket: 0.5, to: 8 }, { body: 0.2, lo: 2, blanket: 0.3, to: Infinity }];
-let ASSETS = null;
-/** Baked once per session for each level of detail: the posed bodies, the head and the hair styles. */
-function assets() {
-  if (ASSETS) return ASSETS;
-  const worlds = Object.fromEntries(CROWD_POSES.map(([name]) => [name, poseMatrices(name, 0)]));
-  const heads = {};
-  for (const [name] of CROWD_POSES) heads[name] = worlds[name].head.clone().premultiply(new THREE.Matrix4().makeTranslation(0, -HIP_Y, 0));
-  const levels = LODS.map((L) => {
-    const lo = L.lo, bodies = {};
-    for (const [name] of CROWD_POSES) {
-      const w = worlds[name];
-      bodies[name] = morph(poseBody(name, BASE_SHAPE, w, L), poseBody(name, FEM_SHAPE, w, L), poseBody(name, HEAVY_SHAPE, w, L));
-    }
+/**
+ * A crowd's pose set: key (its cache name), poses ([variant, weight, clip = variant, time = 0]: the weight picks the
+ * variant when the crowd chooses), extras(variant, joint matrices, detail) → rigid parts baked with bakeRigid.
+ */
+const SEATED = { key: 'seated', poses: CROWD_POSES, extras: seatedExtras };
+const ASSETS = new Map();
+let HEADS = null;
+/** The head, the hair styles and the head-worn accessories for each level of detail, shared by every pose set. */
+function heads() {
+  if (!HEADS) HEADS = LODS.map(({ lo }) => {
     const hair = {}, acc = {};
     for (const st of HAIR_LIST) { const a = hairGeometry(st, 0, lo), b = hairGeometry(st, 1, lo); if (a) hair[st] = morph(a, b, null); }
     if (lo !== 2) for (const a of HEAD_ACC) { const g0 = accessoryGeometry(a, 0, lo), g1 = accessoryGeometry(a, 1, lo); if (g0) acc[a] = morph(g0, g1, null); }
-    return { bodies, head: morph(headGeometry(0, lo), headGeometry(1, lo), null), hair, acc };
+    return { head: morph(headGeometry(0, lo), headGeometry(1, lo), null), hair, acc };
   });
-  ASSETS = { levels, heads };
-  return ASSETS;
+  return HEADS;
+}
+/** Baked once per session for each pose set and level of detail: the posed bodies, with the shared head and hair. */
+function assets(set = SEATED) {
+  let A = ASSETS.get(set.key);
+  if (A) return A;
+  const H = heads();
+  const worlds = Object.fromEntries(set.poses.map(([name, , clip, t]) => [name, poseMatrices(clip || name, t || 0)]));
+  const headM = {};
+  for (const [name] of set.poses) headM[name] = worlds[name].head.clone().premultiply(new THREE.Matrix4().makeTranslation(0, -HIP_Y, 0));
+  const levels = LODS.map((L, li) => {
+    const bodies = {};
+    for (const [name] of set.poses) {
+      const w = worlds[name];
+      bodies[name] = morph(poseBody(name, BASE_SHAPE, w, L, set.extras), poseBody(name, FEM_SHAPE, w, L, set.extras), poseBody(name, HEAVY_SHAPE, w, L, set.extras));
+    }
+    return { bodies, head: H[li].head, hair: H[li].hair, acc: H[li].acc };
+  });
+  A = { levels, heads: headM };
+  ASSETS.set(set.key, A);
+  return A;
 }
 
 function instanced(geo, material, cap) {
@@ -174,9 +197,14 @@ const _fr = new THREE.Frustum(), _sp = new THREE.Sphere(), _cam = new THREE.Vect
  * Seat a crowd: one look and one pose per seat. Returns { meshes, people, place(p, upper, breathe, head), hide(p),
  * cull(camera, group), dispose() }. place() takes Euler angles (x pitch, y yaw, z roll; YXZ order) for the upper body
  * about the hip and for the head on top; cull() draws only those in view, the nearest in full detail.
+ * A seat is { hip (x, y, z: the hip, so the floor is HIP_Y x scale below it), yaw (optional) }.
+ * opts (another crowd): set (a pose set, see SEATED), person(i, rng, seat) → { look, variant, scale } in place of the
+ * passenger's random look and pose, any (true: every pose and hair mesh sized for the whole crowd, so a person can
+ * change pose: p.variant).
  */
-export function buildCrowd(seats, rng) {
-  const A = assets();
+export function buildCrowd(seats, rng, opts = {}) {
+  const set = opts.set || SEATED;
+  const A = assets(set);
   const material = makePaxMaterial({ instanced: true, morph: true });
   const n = seats.length;
   const data = new Float32Array(Math.max(1, n) * PAX_TEXELS * 4);
@@ -186,20 +214,25 @@ export function buildCrowd(seats, rng) {
   tex.needsUpdate = true;
   material.userData.pax.uPaxData.value = tex;
   const people = [];
-  let tot = 0; for (const [, w] of CROWD_POSES) tot += w;
-  const byPose = Object.fromEntries(CROWD_POSES.map(([k]) => [k, 0])), byHair = {}, byAcc = {};
+  let tot = 0; for (const [, w] of set.poses) tot += w;
+  const byPose = Object.fromEntries(set.poses.map(([k]) => [k, 0])), byHair = {}, byAcc = {};
   for (let i = 0; i < n; i++) {
-    const look = makeLook(rng);
-    let r = rng() * tot, variant = CROWD_POSES[0][0];
-    for (const [k, w] of CROWD_POSES) { r -= w; if (r <= 0) { variant = k; break; } }
-    // asleep: sometimes under a blanket, with an eye mask or a neck pillow
-    if (variant === 'seatedIdle3') {
-      look.blanketOn = rng() < 0.6;
-      look.acc = look.acc.filter((a) => a !== ACC.HEADPHONES);
-      if (rng() < 0.3) look.acc.push(ACC.MASK); else if (rng() < 0.35) look.acc.push(ACC.PILLOW);
+    let look, variant, scale;
+    if (opts.person) ({ look, variant, scale } = opts.person(i, rng, seats[i]));
+    else {
+      look = makeLook(rng);
+      let r = rng() * tot;
+      variant = set.poses[0][0];
+      for (const [k, w] of set.poses) { r -= w; if (r <= 0) { variant = k; break; } }
+      // asleep: sometimes under a blanket, with an eye mask or a neck pillow
+      if (variant === 'seatedIdle3') {
+        look.blanketOn = rng() < 0.6;
+        look.acc = look.acc.filter((a) => a !== ACC.HEADPHONES);
+        if (rng() < 0.3) look.acc.push(ACC.MASK); else if (rng() < 0.35) look.acc.push(ACC.PILLOW);
+      }
+      if (variant === 'seatedIdle2' && rng() < 0.4 && !look.acc.includes(ACC.HEADPHONES) && look.hair !== 'afro' && look.hair !== 'cap') look.acc.push(ACC.HEADPHONES);
+      scale = (look.shape.fem ? 0.9 : 0.95) + rng() * 0.11;
     }
-    if (variant === 'seatedIdle2' && rng() < 0.4 && !look.acc.includes(ACC.HEADPHONES) && look.hair !== 'afro' && look.hair !== 'cap') look.acc.push(ACC.HEADPHONES);
-    const scale = (look.shape.fem ? 0.9 : 0.95) + rng() * 0.11;
     byPose[variant]++;
     if (A.levels[0].hair[look.hair]) byHair[look.hair] = (byHair[look.hair] || 0) + 1;
     for (const a of look.acc) if (A.levels[0].acc[a]) byAcc[a] = (byAcc[a] || 0) + 1;
@@ -210,9 +243,9 @@ export function buildCrowd(seats, rng) {
     });
   }
   const sets = A.levels.map((L) => ({
-    bodies: Object.fromEntries(Object.keys(byPose).map((k) => [k, instanced(L.bodies[k], material, byPose[k])])),
+    bodies: Object.fromEntries(Object.keys(byPose).map((k) => [k, instanced(L.bodies[k], material, opts.any ? n : byPose[k])])),
     head: instanced(L.head, material, n),
-    hair: Object.fromEntries(Object.keys(byHair).map((k) => [k, instanced(L.hair[k], material, byHair[k])])),
+    hair: Object.fromEntries(Object.keys(byHair).map((k) => [k, instanced(L.hair[k], material, opts.any ? n : byHair[k])])),
     acc: Object.fromEntries(Object.keys(byAcc).filter((k) => L.acc[k]).map((k) => [k, instanced(L.acc[k], material, byAcc[k])]))
   }));
   const meshes = [];
@@ -224,7 +257,9 @@ export function buildCrowd(seats, rng) {
     /** Seat p: upper-body lean/twist/sway about the hip (YXZ), breathing (0 = rest), and the head's own turn on top. */
     place(p, upper, breathe, headE) {
       const s = p.seat, o = p.index * PAX_TEXELS * 4 + 4;
-      p.bm.makeTranslation(s.hip.x, s.hip.y, s.hip.z).multiply(_s.makeScale(p.scale, p.scale, p.scale));
+      p.bm.makeTranslation(s.hip.x, s.hip.y, s.hip.z);
+      if (s.yaw) p.bm.multiply(_r.makeRotationY(s.yaw));
+      p.bm.multiply(_s.makeScale(p.scale, p.scale, p.scale));
       data[o] = upper.x; data[o + 1] = upper.y; data[o + 2] = upper.z; data[o + 3] = breathe;
       _e.set(upper.x, upper.y, upper.z, 'YXZ');
       p.hm.copy(p.bm).multiply(_r.makeRotationFromEuler(_e)).multiply(_s.makeScale(1, 1 + breathe, 1 + breathe * 0.6)).multiply(A.heads[p.variant]);

@@ -18,6 +18,7 @@ import { registerStates } from '../entities/player.js';
 import { Net, onlineConfigured as netConfigured, MAX_PLAYERS } from '../net.js';
 import { Replay } from '../replay.js';
 import { autoQuality } from '../render.js';
+import { MISSIONS, MISSION_ORDER, HEROES, switchMission, missionRecords, bestRatingOf } from '../missions/index.js';
 
 const RATING_ORDER = ['D', 'C', 'B', 'A', 'S'];
 const PCT = (v) => Math.round(v * 100) + '%';
@@ -421,6 +422,24 @@ export class Menus {
     return this.add(s, parent, it);
   }
   heading(parent, text) { parent.appendChild(el('div', 'mn-head', text)); }
+
+  /** PLAY on a Mission Select card: load that mission (the loading bar shows while it builds), then start or host it. */
+  async playMission(id, mode) {
+    if (this.loading) return;
+    this.loading = true;
+    try {
+      const st = G.settings;
+      await switchMission(id);
+      if (mode === 'host') { this.open('host', { mission: id }); return; }
+      if (id === 'nightjar') { this.open('solo'); return; }
+      this.closeAll();
+      // a mission chosen in Mission Select opens with its cold open
+      startSolo({ difficulty: st.difficulty || 'operator', weather: 'storm', daily: false, coldOpen: true });
+    } catch (e) {
+      console.error(e);
+      this.open('notice', { title: 'COULD NOT LOAD', text: String(e && e.message ? e.message : e) });
+    } finally { this.loading = false; }
+  }
 }
 
 function firstFocusable(s) { return s.items.findIndex((x) => !x.skip); }
@@ -450,27 +469,66 @@ const SCREENS = {
     const panel = el('div', 'mn-panel');
     const logo = el('div', 'logo big');
     logo.innerHTML = 'SKY<span>BREACH</span>';
-    panel.append(logo, el('div', 'mn-op', 'OPERATION NIGHTJAR'));
+    const active = MISSIONS[G.missionId] || MISSIONS.nightjar;
+    panel.append(logo, el('div', 'mn-op', active.title.toUpperCase()));
     const list = el('div', 'mn-list mn-main');
     panel.appendChild(list);
     s.node.appendChild(panel);
     const online = onlineConfigured();
-    this.button(s, list, 'SOLO', () => this.open('solo'), { sub: 'You and the squad AI channel. The whole mission.' });
-    this.button(s, list, 'HOST', () => this.open('host'), { sub: online ? 'Open a room for up to four players' : 'Online co-op needs a Firebase project' });
+    this.button(s, list, 'SOLO', () => this.open('missions', { mode: 'solo' }), { sub: 'Mission Select: you and the squad AI channel.' });
+    this.button(s, list, 'HOST', () => this.open('missions', { mode: 'host' }), { sub: online ? 'Pick a mission, then open a room for up to four players' : 'Online co-op needs a Firebase project' });
     this.button(s, list, 'JOIN', () => this.open('join'), { sub: online ? 'Enter a room code' : 'Online co-op needs a Firebase project' });
     this.button(s, list, 'LOCKER', () => this.open('locker'), { sub: 'Role, helmet stripe, line, smoke and camo' });
     this.button(s, list, 'SETTINGS', () => this.open('settings'), { sub: 'Controls, video, audio, accessibility' });
-    const sv = G.save, best = bestRating(sv);
-    const dBest = sv.daily && sv.daily[String(dailySeed())];
+    const sv = G.save, rec = missionRecords(active.id, sv), best = bestRatingOf(active.id, sv);
+    const dBest = active.id === 'nightjar' && sv.daily && sv.daily[String(dailySeed())];
     let html = '<span>MISSIONS <b>' + (sv.missions || 0) + '</b></span>';
-    for (const d of Object.keys(DIFFICULTY)) html += '<span>' + DIFFICULTY[d].name.toUpperCase() + ' <b>' + ((sv.ratings || {})[d] || '—') + '</b></span>';
+    for (const d of Object.keys(DIFFICULTY)) html += '<span>' + DIFFICULTY[d].name.toUpperCase() + ' <b>' + ((rec.ratings || {})[d] || '—') + '</b></span>';
     if (dBest) html += '<span>TODAY <b>' + dBest.toLocaleString('en-GB') + '</b></span>';
     if (best) html += '<span>BEST <b>' + best + '</b></span>';
     footer(panel, html);
     footer(s.node, KEYS_HINT()).classList.add('mn-keys');
   },
 
+  /**
+   * Mission Select: a large card for each mission (its hero picture from boot, best rating, medals earned), the
+   * difficulty and PLAY. Solo: Mission 1 goes on to its set-up screen as before; Mission 2 starts with its cold open.
+   * Host: the chosen mission is written into the room (meta.mission) and every client loads it on joining.
+   */
+  missions(s) {
+    const mode = s.data.mode || 'solo';
+    s.node.classList.add('mn-missions');
+    const { panel, list } = frame(s, 'MISSION SELECT', mode === 'host' ? 'Choose the mission for your room' : 'Both operations are open from the start');
+    const st = G.settings, sv = G.save;
+    const diffOpts = Object.keys(DIFFICULTY).map((k) => ({ v: k, t: DIFFICULTY[k].name }));
+    const cards = el('div', 'mn-cards');
+    list.appendChild(cards);
+    for (const id of MISSION_ORDER) {
+      const m = MISSIONS[id], rec = missionRecords(id, sv), best = bestRatingOf(id, sv);
+      const card = el('div', 'mn-card' + (G.missionId === id ? ' cur' : ''));
+      const hero = el('div', 'mn-hero');
+      if (HEROES[id]) hero.style.backgroundImage = 'url(' + HEROES[id] + ')';
+      hero.appendChild(el('span', 'mn-hero-l', m.heroLabel || ''));
+      card.append(hero, el('div', 'stencil mn-card-t', m.title.toUpperCase()), el('div', 'mn-card-s', m.subtitle || ''), el('p', 'mn-card-b', m.blurb || ''));
+      const medals = m.scoring.medals || {}, ids = Object.keys(medals), won = ids.filter((k) => (rec.medals || {})[k]);
+      const stats = el('div', 'mn-card-stats');
+      stats.innerHTML = '<span>BEST <b class="rk">' + (best || '—') + '</b></span>' +
+        Object.keys(DIFFICULTY).map((d) => '<span>' + DIFFICULTY[d].name.toUpperCase() + ' <b>' + ((rec.ratings || {})[d] || '—') + '</b></span>').join('') +
+        '<span>MEDALS <b>' + won.length + ' / ' + ids.length + '</b></span>';
+      card.appendChild(stats);
+      const strip = el('div', 'mn-medals');
+      for (const k of ids) { const i = el('i', won.includes(k) ? 'won' : '', medals[k].name.split(' ').map((w) => w[0]).join('')); i.title = medals[k].name + ' — ' + medals[k].desc; strip.appendChild(i); }
+      card.appendChild(strip);
+      cards.appendChild(card);
+      this.choice(s, card, 'Difficulty', diffOpts, () => st.difficulty || 'operator', (v) => Save.setSetting('difficulty', v));
+      this.button(s, card, 'PLAY', () => this.playMission(id, mode), { cls: 'go', sub: m.id === 'highwire' ? 'Weather: Night Storm' : 'Weather and briefing on the next screen' });
+    }
+    this.button(s, list, 'BACK', () => this.back(), { cls: 'quiet' });
+    footer(panel, KEYS_HINT()).classList.add('mn-keys');
+  },
+
   solo(s) {
+    if (G.missionId === 'highwire') { soloHighwire.call(this, s); return; }
     const inGame = !!s.data.inGame;
     const { panel, list } = frame(s, inGame ? 'MISSION SETUP' : 'SOLO', 'Operation Nightjar · Aurora 917');
     const st = G.settings;
@@ -500,7 +558,7 @@ const SCREENS = {
   },
 
   host(s) {
-    const { panel, list } = frame(s, 'HOST', 'Open a room for up to four players');
+    const { panel, list } = frame(s, 'HOST', (MISSIONS[G.missionId] || MISSIONS.nightjar).title + ' · a room for up to four players');
     this.text(s, list, 'Callsign', () => G.settings.name, (v) => { Save.setSetting('name', (v || 'Operator').slice(0, 16)); }, { max: 16, placeholder: 'Operator' });
     onlineSection.call(this, s, list, panel, 'host');
   },
@@ -564,7 +622,7 @@ const SCREENS = {
   pause(s) {
     s.node.classList.add('mn-dim');
     const online = G.mode !== 'solo';
-    const { panel, list } = frame(s, 'PAUSED', online ? 'The mission carries on while this menu is open' : 'Operation Nightjar · ' + (DIFFICULTY[G.difficulty] || {}).name);
+    const { panel, list } = frame(s, 'PAUSED', online ? 'The mission carries on while this menu is open' : (MISSIONS[G.missionId] || MISSIONS.nightjar).title + ' · ' + (DIFFICULTY[G.difficulty] || {}).name);
     this.button(s, list, 'RESUME', () => this.back(), { cls: 'go' });
     const cp = G.mission.checkpoint;
     if (!online && cp && G.phase !== 'LOBBY') this.button(s, list, 'RESTART FROM THE ' + cp.toUpperCase() + ' CHECKPOINT', () => { this.closeAll(); G.phases.restartCheckpoint(); });
@@ -665,8 +723,15 @@ function onlineSection(s, list, panel, kind) {
       if (!ok) throw new Error('Firebase did not start. Check js/firebase-config.js and the connection.');
       const st = G.settings;
       const self = { name: (st.name || 'Operator').slice(0, 16), role: st.role || 'breacher', cosmetic: Object.assign({}, G.save.cosmetic || {}) };
-      if (kind === 'host') await Net.createRoom({ seed: (Math.random() * 0x7FFFFFFF) >>> 0, weather: st.weather || 'clear', difficulty: st.difficulty || 'operator', self });
-      else await Net.joinRoom((s.data.code || '').toUpperCase(), { self });
+      if (kind === 'host') {
+        const storm = G.missionId === 'highwire';
+        await Net.createRoom({ seed: (Math.random() * 0x7FFFFFFF) >>> 0, weather: storm ? 'storm' : st.weather || 'clear', difficulty: st.difficulty || 'operator', mission: G.missionId, self });
+      } else {
+        const res = await Net.joinRoom((s.data.code || '').toUpperCase(), { self });
+        // the room's mission (meta.mission, set by the host in Mission Select) loads before the lobby
+        const want = (res.meta && MISSIONS[res.meta.mission]) ? res.meta.mission : 'nightjar';
+        if (want !== G.missionId) { status.textContent = 'Loading ' + MISSIONS[want].title + '…'; await switchMission(want); }
+      }
       this.closeAll();
       G.online.start();
     } catch (e) {
@@ -678,6 +743,33 @@ function onlineSection(s, list, panel, kind) {
   footer(panel, KEYS_HINT()).classList.add('mn-keys');
 }
 export { SCREENS };
+
+/** Mission 2's setup at the hangar table: difficulty, daily seed and role (the weather is always the storm). */
+function soloHighwire(s) {
+  const inGame = !!s.data.inGame;
+  const { panel, list } = frame(s, inGame ? 'MISSION SETUP' : 'SOLO', 'Operation Highwire · Halcyon Tower');
+  const st = G.settings;
+  const diffOpts = Object.keys(DIFFICULTY).map((k) => ({ v: k, t: DIFFICULTY[k].name }));
+  const desc = {
+    recruit: '3 rooftop sentries, slower mercenaries, a ballistic dot in the scope, auto-braking ropes. 5 civilian hits fail.',
+    operator: '4 rooftop sentries, the intended game: the Heavy, grenades and the full guard. 3 civilian hits fail.',
+    tierOne: '5 rooftop sentries, every guard post manned, no ballistic dot. Score ×2. 3 civilian hits fail.'
+  };
+  this.choice(s, list, 'Difficulty', diffOpts, () => st.difficulty || 'operator', (v) => Save.setSetting('difficulty', v), { desc: (o) => desc[o.v] });
+  const dBest = G.save.daily && G.save.daily[String(dailySeed())];
+  this.toggle(s, list, 'Daily seed', () => st.daily, (v) => Save.setSetting('daily', v),
+    'Today’s guard layout, the same for everyone. ' + (dBest ? 'Your best today: ' + dBest.toLocaleString('en-GB') + '.' : 'No score yet today.'));
+  const roles = Object.keys(ROLES).map((k) => ({ v: k, t: ROLES[k].icon + '  ' + ROLES[k].name }));
+  this.choice(s, list, 'Role', roles, () => st.role || 'breacher', (v) => Save.setSetting('role', v), { desc: (o) => ROLES[o.v].desc });
+  list.appendChild(el('div', 'mn-note', 'Weather: Night Storm, always.'));
+  this.button(s, list, inGame ? 'APPLY AND RESTART THE LOBBY' : 'START MISSION', () => {
+    const opts = { difficulty: st.difficulty, daily: !!st.daily, coldOpen: !inGame };
+    this.closeAll();
+    startSolo(opts);
+  }, { cls: 'go' });
+  this.button(s, list, 'BACK', () => this.back(), { cls: 'quiet' });
+  footer(panel, KEYS_HINT()).classList.add('mn-keys');
+}
 
 function startSolo(opts) {
   if (G.director && G.director.finale) G.director.finale.stop();

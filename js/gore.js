@@ -36,6 +36,7 @@ export class Gore {
     this.group = new THREE.Group(); this.group.name = 'gore';
     cabin.group.add(this.group);
     this.splats = new DecalSet(this.group, makeBloodSplats(), 3, 2, GO.DECALS_FULL, { roughness: 0.22 });
+    this.glassDecals = 0;                 // splats drawn on panes of glass (Mission 2): they count towards the cap
     // blood pools: glossy lobed discs, one instance per corpse
     const pg = new THREE.CircleGeometry(1, 28); pg.rotateX(-Math.PI / 2);
     this.poolMesh = new THREE.InstancedMesh(pg, new THREE.MeshStandardMaterial({ color: '#FFFFFF', alphaMap: makePoolBlob(), roughness: 0.15, metalness: 0.05,
@@ -80,6 +81,10 @@ export class Gore {
     const mode = this.setting, out = { headDestroyed: false, severed: null };
     const v = h.victim, c = v && v.c;
     const fx = this.fx;
+    // armour that stops the round (a mission's helmets and visors): sparks off the steel, no blood
+    if (h.blunt) { fx.impact(h.point, h.normal, 'metal', h.dir); return out; }
+    // a blast's damage: its gore is the blast's own (blast() below), for every body it caught at once
+    if (h.blast) return out;
     if (mode === 'off') { fx.impact(h.point, h.normal, 'body', h.dir); return out; }
     const civ = !v || !HOSTILE.has(v.kind);
     const big = h.weapon === 'mk7' || h.weapon === 'p9' || h.weapon === 'smg' || h.weapon === 'pistol';
@@ -132,8 +137,29 @@ export class Gore {
   spatter(from, dir, range, cell, size) {
     const hit = raycastCabin(this.cab, from, dir, range, _ray);
     if (!hit) return false;
+    // a pane of glass (Mission 2) takes the splat itself: drawn on the pane, counted towards the decal cap
+    if (hit.pane && this.cab.glass && this.cab.glass.bleed(hit.pane, hit.point, size, dir)) return true;
     this.splats.add(hit.point, hit.normal, size, cell, _c.set(Math.random() < 0.5 ? '#6A0808' : '#7A0A0A'), 1);
     return true;
+  }
+
+  /** The decal cap for the current gore setting (Mission 1's caps; blood on glass counts towards them). */
+  decalCap() { const m = this.setting; return m === 'full' ? GO.DECALS_FULL : m === 'reduced' ? GO.DECALS_REDUCED : 0; }
+  /**
+   * A splat drawn on a pane of glass takes one decal from the cap: the other decals' share shrinks to make room (the
+   * oldest fade). Glass may hold at most half the cap; false when it is full (or gore is off).
+   */
+  takeGlassDecal() {
+    const cap = this.decalCap();
+    if (this.glassDecals >= cap / 2) return false;
+    this.glassDecals++;
+    this.splats.setCap(cap - this.glassDecals);
+    return true;
+  }
+  /** The splats on glass now (a pane with blood on it broke, or a checkpoint put them back): the other decals get the rest of the cap. */
+  setGlassDecals(n) {
+    this.glassDecals = Math.max(0, n);
+    this.splats.setCap(Math.max(0, this.decalCap() - this.glassDecals));
   }
 
   /** A blood drop reaching the floor leaves a small decal (throttled so sprays don't flood the cap). */
@@ -232,7 +258,8 @@ export class Gore {
     // a big mist burst and a large spatter behind
     this.mist(cAF, h.dir, 60, 3, 10);
     for (let i = 0; i < 20; i++) { coneDir(_n.set(0, 1, 0), 60, _d).multiplyScalar(rnd(1.5, 4)); fx.blood.emit(cAF.x, cAF.y, cAF.z, _d.x, _d.y, _d.z, rnd(0.5, 1), rnd(0.02, 0.04), 0.012, RED0, RED1, 1, 9.81, 0.3, 1); }
-    if (!this.spatter(cAF, h.dir, 3.5, 3, rnd(0.7, 1.0))) this.splats.add(_a.set(cAF.x, CB.FLOOR_Y, cAF.z).addScaledVector(h.dir, 1.2).setY(CB.FLOOR_Y), _n.set(0, 1, 0), 0.9, 3, _c.set('#6A0808'));
+    const fy = this.floorAt(cAF);
+    if (!this.spatter(cAF, h.dir, 3.5, 3, rnd(0.7, 1.0))) this.splats.add(_a.set(cAF.x, fy, cAF.z).addScaledVector(h.dir, 1.2).setY(fy), _n.set(0, 1, 0), 0.9, 3, _c.set('#6A0808'));
     this.spatter(cAF, coneDir(h.dir, 20, _d), 3.5, 4, rnd(0.5, 0.8));
     fx.sfx('gibSplat', cAF, { gain: 1 }); fx.sfx('bone', cAF, { gain: 0.8, rate: 0.8 });
     if (v.onHeadDestroyed) v.onHeadDestroyed();
@@ -324,26 +351,27 @@ export class Gore {
     g.v.y -= 9.81 * dt;
     const ox = p.x, oz = p.z;
     p.addScaledVector(g.v, dt);
-    const floor = CB.FLOOR_Y + g.r * 0.7;
+    const fy = this.floorAt(p), cy = this.cab.ceilAt ? this.cab.ceilAt(p.x, p.y, p.z) : CB.CEIL_Y;
+    const floor = fy + g.r * 0.7;
     let hit = false;
     if (p.y < floor) {
       p.y = floor;
       if (g.v.y < -0.8) {
         if (g.clean) { if (g.v.y < -1.5) this.fx.sfx('metal', p, { gain: 0.4, rate: 0.7 }); }
-        else { if (g.v.y < -2) this.fx.sfx('gibSplat', p, { gain: 0.35, rate: 1.3 }); if (this.setting !== 'off') this.splats.add(_a.set(p.x, CB.FLOOR_Y, p.z), _n.set(0, 1, 0), rnd(0.12, 0.25), 0, _c.set('#5A0606'), 0.9); }
+        else { if (g.v.y < -2) this.fx.sfx('gibSplat', p, { gain: 0.35, rate: 1.3 }); if (this.setting !== 'off') this.splats.add(_a.set(p.x, fy, p.z), _n.set(0, 1, 0), rnd(0.12, 0.25), 0, _c.set('#5A0606'), 0.9); }
       }
       g.v.y = -g.v.y * 0.25; g.v.x *= 0.55; g.v.z *= 0.55; g.w.multiplyScalar(0.5);
       hit = true;
     }
-    if (p.y > CB.CEIL_Y - g.r) { p.y = CB.CEIL_Y - g.r; g.v.y = -Math.abs(g.v.y) * 0.3; }
+    if (p.y > cy - g.r) { p.y = cy - g.r; g.v.y = -Math.abs(g.v.y) * 0.3; }
     // the hull trim
     const s = this.cab.section(p.z), dy = p.y - s.cy, rr = Math.hypot(p.x, dy), lim = s.r - g.r;
     if (rr > lim) { const k = lim / rr; p.x *= k; const nx = -p.x / lim, ny = -dy / lim; const vn = g.v.x * nx + g.v.y * ny; if (vn < 0) { g.v.x -= 1.5 * vn * nx; g.v.y -= 1.5 * vn * ny; } p.y = s.cy + dy * k; hit = true; }
     // solid grid cells below their tops
-    const grid = this.cab.grid, cc = grid.col(p.x), cr = grid.row(p.z);
+    const grid = this.cab.gridAt ? this.cab.gridAt(p.y) : this.cab.grid, cc = grid.col(p.x), cr = grid.row(p.z);
     if (grid.inside(cc, cr)) {
       const val = grid.data[cr * grid.cols + cc];
-      const top = val === CELL.WALL ? 99 : val === CELL.SEAT ? CB.FLOOR_Y + CB.SEAT_BACK_H : val === CELL.LOW ? CB.FLOOR_Y + 0.95 : -99;
+      const top = val === CELL.WALL ? 99 : val === CELL.SEAT ? fy + CB.SEAT_BACK_H : val === CELL.LOW ? fy + 0.95 : -99;
       if (p.y - g.r < top) {
         if (val !== CELL.WALL && p.y > top - 0.15 && g.v.y < 0) { p.y = top + g.r * 0.7; g.v.y = -g.v.y * 0.2; g.v.x *= 0.6; g.v.z *= 0.6; }
         else {
@@ -359,6 +387,98 @@ export class Gore {
     if (wl > 1e-3) { _q.setFromAxisAngle(_d.copy(g.w).multiplyScalar(1 / wl), wl * dt); o.quaternion.premultiply(_q); }
     if (hit) g.w.multiplyScalar(0.9);
     if (g.v.lengthSq() < 0.02 && p.y <= floor + 0.01) { g.rest += dt; if (g.rest > 0.5) g.frozen = true; } else g.rest = 0;
+  }
+
+  /** The floor under a point (the cabin's one deck, or the space's own answer in a building with several). */
+  floorAt(p) { return this.cab.floorAt ? this.cab.floorAt(p.x, p.y, p.z) : CB.FLOOR_Y; }
+
+  // ---------------------------------------------------------------- explosions (Mission 2's BlastInfo)
+  /**
+   * A BlastInfo { point, radius, damage, source, close } and the bodies it caught: [{ v, d, dir }] (d the distance,
+   * dir outward; close the fraction of the radius that tears bodies apart). Full: a black scorch, smoke and dust, a
+   * ring of blood spray from each body; within close x radius each hostile loses 2 to 4 limbs, with gibs. Reduced:
+   * the scorch and the blood, no severing. Off: the scorch and the dust.
+   */
+  blast(b, bodies = []) {
+    const mode = this.setting, fx = this.fx, P = b.point, R = b.radius;
+    const fy = this.floorAt(_a.set(P.x, P.y + 0.3, P.z));
+    // the scorch and the dust (every setting)
+    if (P.y - fy < 1.2) this.splats.add(_a.set(P.x, fy, P.z), _n.set(0, 1, 0), R * rnd(0.3, 0.36), 3, _c.set('#0c0a08'), 0.95, Math.random() * 6.28);
+    for (let i = 0; i < 22; i++) {
+      _d.set(rnd(-1, 1), rnd(0.1, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(0.6, 3.2));
+      fx.smoke.emit(P.x, P.y + 0.1, P.z, _d.x, _d.y, _d.z, rnd(2.5, 4.5), 0.35, rnd(1.4, 2.6), '#3c3a36', '#77736C', 0.55, -0.05, 1.4);
+    }
+    for (let i = 0; i < 26; i++) {
+      _d.set(rnd(-1, 1), rnd(0, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 12));
+      fx.glow.emit(P.x, P.y + 0.1, P.z, _d.x, _d.y, _d.z, rnd(0.15, 0.45), 0.03, 0.012, '#FFE6B0', '#FF5A10', 1, 9.81, 0.5);
+    }
+    fx.dust(_a.set(P.x, fy + 0.05, P.z), _n.set(0, 1, 0), '#6E6A62', 10);
+    if (mode === 'off') return;
+    const close = R * b.close;
+    for (const hit of bodies) {
+      const v = hit.v, c = v && v.c;
+      if (!c) continue;
+      const civ = !HOSTILE.has(v.kind);
+      c.root.updateMatrixWorld(true);
+      const chest = this.al.toLocal(c.joints.chest.getWorldPosition(_w), new THREE.Vector3());
+      // the ring of spray (and a pool's worth of splats round the body)
+      const n = hit.d < close ? 36 : 14;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + rnd(-0.15, 0.15);
+        _d.set(Math.cos(a), rnd(0.05, 0.6), Math.sin(a)).addScaledVector(hit.dir, 0.8).normalize().multiplyScalar(rnd(2.5, 6.5));
+        fx.blood.emit(chest.x, chest.y, chest.z, _d.x, _d.y, _d.z, rnd(0.5, 1.0), rnd(0.015, 0.035), 0.012, RED0, RED1, 1, 9.81, 0.3, Math.random() < 0.4 ? 1 : 0);
+      }
+      this.mist(chest, hit.dir, hit.d < close ? 40 : 16, 2, 7);
+      const bfy = this.floorAt(chest);
+      for (let i = 0; i < (hit.d < close ? 4 : 2); i++) this.splats.add(_a.set(chest.x + rnd(-0.9, 0.9), bfy, chest.z + rnd(-0.9, 0.9)).addScaledVector(hit.dir, rnd(0.3, 1.4)).setY(bfy), _n.set(0, 1, 0), rnd(0.3, 0.7), 3, _c.set('#5A0606'), 0.92);
+      if (mode !== 'full' || hit.d >= close || civ) continue;
+      // 2 to 4 limbs, the nearer joint of each, flung outward; then chunks
+      c.gore = c.gore || { wounds: [], limb: {} };
+      const limbs = Object.keys(LIMBS).filter((k) => !c.severed.has(k) && !c.severed.has(LIMBS[k][0]));
+      for (let k = 2 + Math.floor(Math.random() * 3); k > 0 && limbs.length; k--) {
+        const seg = limbs.splice(Math.floor(Math.random() * limbs.length), 1)[0];
+        if (c.severed.has(seg)) continue;
+        const j = c.joints[seg];
+        j.updateMatrixWorld(true);
+        const pt = this.al.toLocal(_w.set(0, -BONE_LEN[seg] * 0.25, 0).applyMatrix4(j.matrixWorld), new THREE.Vector3());
+        this.sever(v, { seg, point: pt, dir: _d.copy(hit.dir).setY(hit.dir.y + 0.35).normalize().clone() });
+        // a limb gone takes the one below it with it: never cut the same chain twice
+        for (const x of [...limbs]) if (c.severed.has(x) || c.severed.has(LIMBS[x][0])) limbs.splice(limbs.indexOf(x), 1);
+      }
+      for (let i = 0; i < 5; i++) {
+        const mesh = new THREE.Mesh(this.chunkGeos[i % 3], i % 2 ? this.chunkMats.flesh : this.chunkMats.bone);
+        mesh.castShadow = true;
+        const vel = coneDir(hit.dir, 60, new THREE.Vector3()).multiplyScalar(rnd(3, 8)); vel.y += rnd(1, 3);
+        this.addGib(mesh, _a.copy(chest).add(_d.set(rnd(-0.1, 0.1), rnd(-0.1, 0.1), rnd(-0.1, 0.1))), null, vel, 0.035);
+      }
+      fx.sfx('gibSplat', chest, { gain: 1 });
+    }
+    // a blast within 2 m of the camera spatters the lens
+    if (G.rig && bodies.some((x) => x.d < close)) {
+      this.al.toLocal(G.rig.camera.position, _w2);
+      if (_w2.distanceTo(P) < GO.LENS_RANGE + 1) this.splashLens(0.8);
+    }
+  }
+  /**
+   * Many small cuts from flying glass on the side of a body facing a pane (a frame charge going off beside them):
+   * n wound decals on Full, a third as many on Reduced, none on Off. toward: the unit direction to the glass.
+   */
+  glassCuts(v, toward, n) {
+    const mode = this.setting, c = v && v.c;
+    if (!c || mode === 'off') return;
+    if (mode === 'reduced') n = Math.ceil(n / 3);
+    c.root.updateMatrixWorld(true);
+    c.updateHitboxes();
+    const boxes = c.hitboxes.filter((hb) => !c.severed.has(hb.seg));
+    for (let i = 0; i < n && boxes.length; i++) {
+      const hb = boxes[Math.floor(Math.random() * boxes.length)];
+      _w.lerpVectors(hb.wa, hb.wb, Math.random());
+      const nw = _d.copy(toward).addScaledVector(_n.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)), 0.6).normalize();
+      _w.addScaledVector(nw, hb.r * 0.9);
+      const point = this.al.toLocal(_w, new THREE.Vector3()), normal = this.al.dirToLocal(nw, new THREE.Vector3()).normalize();
+      this.wound(c, { seg: hb.seg, point, normal }, false);
+      if (i % 2 === 0) for (let k = 0; k < 3; k++) { coneDir(normal, 40, _a).multiplyScalar(rnd(0.6, 2)); this.fx.blood.emit(point.x, point.y, point.z, _a.x, _a.y, _a.z, rnd(0.3, 0.6), rnd(0.008, 0.016), 0.008, RED0, RED1, 1, 9.81, 0.4); }
+    }
   }
 
   // ---------------------------------------------------------------- close kills, knife, takedowns
@@ -394,21 +514,21 @@ export class Gore {
 
   // ---------------------------------------------------------------- pools and trails
   /** A pool growing under a corpse at an AF floor point. */
-  pool(x, z) {
+  pool(x, z, floorY = CB.FLOOR_Y) {
     if (this.setting === 'off') return;
     let p = this.pools.find((q) => Math.hypot(q.x - x, q.z - z) < 0.3);
     if (p) return p;
     if (this.pools.length >= 40) return null;
-    p = { i: this.pools.length, x, z, y: CB.FLOOR_Y + 0.003 + this.pools.length * 0.0004, t: 0, spin: Math.random() * 6.28, s: rnd(0.85, 1.1) };
+    p = { i: this.pools.length, x, z, y: floorY + 0.003 + this.pools.length * 0.0004, t: 0, spin: Math.random() * 6.28, s: rnd(0.85, 1.1) };
     this.pools.push(p);
     this.poolMesh.count = this.pools.length;
     return p;
   }
   /** A wounded body dragging itself leaves a smear (AF floor point, movement direction). */
-  trail(x, z, dx, dz) {
+  trail(x, z, dx, dz, floorY = CB.FLOOR_Y) {
     if (this.setting === 'off') return;
     const l = Math.hypot(dx, dz) || 1;
-    this.splats.add(_a.set(x, CB.FLOOR_Y, z), _n.set(0, 1, 0), rnd(0.35, 0.5), 2, _c.set('#4E0606'), 0.85, Math.atan2(-dz / l, dx / l));
+    this.splats.add(_a.set(x, floorY, z), _n.set(0, 1, 0), rnd(0.35, 0.5), 2, _c.set('#4E0606'), 0.85, Math.atan2(-dz / l, dx / l));
   }
 
   // ---------------------------------------------------------------- lens blood
@@ -429,7 +549,7 @@ export class Gore {
   // ---------------------------------------------------------------- per step
   update(dt) {
     const mode = this.setting;
-    if (mode !== this.mode) { this.mode = mode; this.splats.setCap(mode === 'full' ? GO.DECALS_FULL : mode === 'reduced' ? GO.DECALS_REDUCED : 0); }
+    if (mode !== this.mode) { this.mode = mode; this.splats.setCap(Math.max(0, this.decalCap() - this.glassDecals)); }
     if (this.dropT > 0) this.dropT -= dt;
     this.splats.update(dt);
     for (const g of this.gibs) if (!g.frozen) this.stepGib(g, dt);
@@ -490,6 +610,8 @@ export class Gore {
   /** Mission reset: every decal, pool, gib and spurt goes (bodies are their owners' to remove). */
   clear() {
     this.splats.clear();
+    this.glassDecals = 0;
+    this.splats.setCap(this.decalCap());
     for (const g of this.gibs) if (g.obj.parent) g.obj.parent.remove(g.obj);
     this.gibs.length = 0; this.spurts.length = 0;
     this.pools.length = 0; this.poolMesh.count = 0;

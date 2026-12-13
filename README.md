@@ -316,6 +316,39 @@ is unarmed: he puts his hands up as soon as you come within 8 m with a clear lin
 glass and no civilian is within 1 m of it. His round leaves its hole in the curtain wall. A ring at the bottom left
 fills over his 25 s cooldown.
 
+**The Rook reveal.** Once the drill is stopped (or the vault has opened and floor 59 is clear), a security feed takes
+over: green, grainy CCTV with a running timestamp. Stair B's camera shows Rook dragging Elena Marsh up to the roof; the
+roof camera shows his black Corsair coming down out of the rain. He stops, looks into the lens, smiles and shoots it.
+Static, Mercer on the radio, and a short cut of the squad sprinting up the stairs. You come out of the stair B door on
+to the roof in first person: the stair B checkpoint.
+
+**The finale.** The Corsair hovers 3 m over the helipad, turning its open right door towards the nearest of you so
+its door gunner can fire his K-60 (he waits until it is steady in the hover). Four hostiles cover Rook from their posts:
+behind the north-east HVAC unit, on the west side of the roof, on the pad's north side and at the top of the south pad
+stairs. Rook walks Marsh round the penthouse, up the south pad stairs and towards the door. A round into Marsh is a
+civilian hit, and her death fails the mission. After 45 s, or once all four are down, the Corsair settles on the deck,
+Marsh is pushed aboard and Rook climbs in after her. It lifts off at 3 m/s, accelerating north; the altitude bar on the
+right shows how far it has to go. Past 60 m it is gone, and the mission fails. Its hull stops rounds except at the open
+door. The tail rotor takes 300 damage while it spins: an MR-12 round does 150, an MK7 34 and a P9 28. Or call Hawk
+("Overwatch, take the shot") once it has lifted off: he takes the tail rotor with one round. Kill Rook before he boards
+and Marsh is free, but the Corsair still lifts off and still has to be brought down.
+
+**The crash.** With the tail rotor gone, time drops to 0.3x for 3 s and the camera pulls out to a wide shot. The
+Corsair spins, Marsh tumbles out of the door and rolls clear across the deck, and it hits the pad's east edge 2.5 s
+after the rotor failed. The main rotor shatters into three blade fragments that fly out at 40 m/s and kill anyone in
+their way (never towards Marsh). The fireball is a blast, and the wreck burns: 20 damage a second within 4 m. Back in
+first person, Rook drags himself out of the wreck with 1 health and crawls away: hold F for 1.5 s within 1.5 m to
+arrest him (+2,000, and the Cuffed medal), or shoot him (+500). If the vault had opened, the data core's case lies on
+the deck by the wreck: hold F for 3 s to recover it (+250).
+
+**Extraction and debrief.** About 60 s: the rain eases and the moon breaks through; Wraith 1 lands beside the wreck,
+paramedics and police come up the pad stairs, the hostages are led out, Marsh nods at the squad from her foil
+blanket, and Mercer has a word (the arrest or the kill version). Then the crane shot out to the whole tower and the
+title. The debrief is Mission 1's score screen with Mission 2's points, rating and eight medals. At the end, each hostage
+alive is worth +20, Marsh unharmed +1,000, Wraith 1's hull above 75 +300, and the time bonus up to +3,000 (full
+under 20 minutes, none at 40). Ratings: S at 14,000, A at 11,000, B at 8,000, C at 5,000, then D, after the difficulty
+multiplier. Mission 2 keeps its own best score, rating and medals.
+
 ### Controls (hardware keyboard)
 
 The left hand stays on WASD and the right hand on I J K L for the camera. No mouse or trackpad is used during play.
@@ -499,10 +532,13 @@ These URL parameters are for development:
 - `?dev` exposes test helpers on `G.dev`.
 - `?debug=anim|audio|fly` opens the animation viewer, the sound board or a free camera.
 - `?mission=highwire&solo` starts Mission 2 at the air station lobby (skipping the cold open), and
-  `&phase=COLD_OPEN|LOBBY|BRIEFING|OVERWATCH|FASTROPE|ROOF|PLANT|RAPPEL|SKYLOUNGE|EXEC|SHAFT|VAULT` jumps to that point
-  (PLANT: down the stair A bulkhead in the plant room; RAPPEL: on your rope with the roof taken; SKYLOUNGE: on the
-  balcony just after the window breach; EXEC: at the stair A door on floor 62; SHAFT: on the rope under the beam with
-  the card taken and the doors pried; VAULT: in the floor 59 lift lobby after the breach).
+  `&phase=COLD_OPEN|LOBBY|BRIEFING|OVERWATCH|FASTROPE|ROOF|PLANT|RAPPEL|SKYLOUNGE|EXEC|SHAFT|VAULT|ROOK_REVEAL|FINALE|CRASH|EXTRACTION|DEBRIEF`
+  jumps to that point (PLANT: down the stair A bulkhead in the plant room; RAPPEL: on your rope with the roof taken;
+  SKYLOUNGE: on the balcony just after the window breach; EXEC: at the stair A door on floor 62; SHAFT: on the rope
+  under the beam with the card taken and the doors pried; VAULT: in the floor 59 lift lobby after the breach;
+  ROOK_REVEAL: floor 59 cleared and the drill stopped; FINALE: out of the stair B door; CRASH: the tail rotor just
+  destroyed after lift-off; EXTRACTION and DEBRIEF: Rook arrested in the wreck). Add `&core=taken` for the vault opened
+  instead, and `&rook=kill` for Rook shot instead of arrested.
 
 ## Notes on Mission 2's layout
 
@@ -526,6 +562,10 @@ These URL parameters are for development:
   crew standing at z −10.8 to −11.5, which is inside the vault room, north of that wall. The vault room's outer wall at
   z −10 is open in the middle to the hall, and the round door is in the strongroom's south wall inside it, at z −13, so
   the drill rig and its crew stand in front of the door. The data core is at (0, −20.0, −16) behind it, as specified.
+- **The finale's cover.** The specification gives F1 to F4 their posts but not how long they take to react to the
+  squad coming out of the stair B door; they hold their fire for 1.5 s first, so the door is not an instant death.
+- **The extraction's crew** come out of the stairwell on to the roof and up the pad's south stairs, as the pad is the
+  only way to the wreck.
 - **The counterweight.** At (−0.3, −14, −7.7) the 1.4 m counterweight reaches 0.4 m past the shaft's east wall (x = 0);
   it runs in a pocket in that wall.
 - **Status LEDs in the power cut.** The specification turns LED strips dark in the cut. The server racks' status LEDs

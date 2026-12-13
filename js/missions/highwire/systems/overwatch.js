@@ -471,6 +471,14 @@ export class HawkCall {
     const say = (t) => { if (G.hud && (local || G.mode === 'solo')) G.hud.toast('HAWK: ' + t, '#56D8FF', 2.2); };
     if (this.pending) { say('STAND BY'); return; }
     if (G.time < this.readyAt) { say('RELOADING — ' + Math.ceil(this.readyAt - G.time) + ' S'); return; }
+    // the finale: once the Corsair is climbing away, Hawk takes its tail rotor (no tag needed, one round)
+    const F = G.phases && G.phases.finale;
+    if (F && F.rotorShot()) {
+      this.pending = { rotor: true, at: G.time + HW.hawk.DELAY, by };
+      G.audio.say('hw_hawk_rotor', { priority: true });
+      say('TAKING THE TAIL ROTOR');
+      return;
+    }
     const h = this.target();
     if (!h) { say('NO TAGGED TARGET'); return; }
     this.pending = { id: h.id, at: G.time + HW.hawk.DELAY, by };
@@ -516,7 +524,8 @@ export class HawkCall {
   }
   /** Any guest (or Marsh) within 1 m of the line? */
   civilianOnLine(a, b) {
-    const list = G.passengers && G.passengers.targets ? G.passengers.targets() : [];
+    const list = G.passengers && G.passengers.targets ? G.passengers.targets().slice() : [];
+    for (const c of G.crew) if (c.civilian && c.hittable !== false) list.push(c);
     const ab = _n.subVectors(b, a), L2 = ab.lengthSq() || 1;
     for (const t of list) {
       if (!t.pos || t.alive === false) continue;
@@ -530,8 +539,21 @@ export class HawkCall {
     const P = this.pending;
     if (!P || G.time < P.at) return;
     this.pending = null;
-    const h = G.hijackers.find((x) => x.id === P.id);
     const say = (t) => { if (G.hud) G.hud.toast('HAWK: ' + t, '#56D8FF', 2.2); };
+    if (P.rotor) {
+      const F = G.phases.finale;
+      if (!F.rotorShot()) { say('NO SHOT — SHE\'S ALREADY DOWN'); return; }
+      const from = this.muzzle(new THREE.Vector3()), to = F.rotor.centre(new THREE.Vector3());
+      G.audio.sfx('hwMR12', { pos: from.clone(), gain: 0.7, ref: 30 });
+      this.ow.tracers.add(from, to, S.V0 * 0.9, 18, [0.5, 0.55, 0.6]);
+      this.readyAt = G.time + HW.hawk.COOLDOWN;
+      this.shotAt = G.time;
+      G.bus.emit('overwatch:shot', { target: 'rotor', by: P.by, hawk: true });
+      F.destroyRotor('hawk', 'hawk');
+      G.audio.say('hw_hawk_hit', { priority: true });
+      return;
+    }
+    const h = G.hijackers.find((x) => x.id === P.id);
     if (!h || !h.hostile) { say('TARGET\'S ALREADY DOWN'); return; }
     const from = this.muzzle(new THREE.Vector3());
     const head = h.headAF(new THREE.Vector3());

@@ -448,8 +448,8 @@ const COS_LIGHT = Math.cos(PW.cone / 2 * D2R);
 const _e = new THREE.Vector3(), _f = new THREE.Vector3(), _g = new THREE.Vector3();
 /** Rounds that armour can stop (not blades, blasts or falls). */
 const BULLETS = new Set(['mk7', 'p9', 'mr12', 'smg', 'pistol', 'ar9', 'k60', 'rookPistol']);
-/** The fights the floors make: the Sky Lounge's hall and mezzanine are one. */
-export function fightZone(id) { return id === 'f60' || id === 'f61' ? 'lounge' : id; }
+/** The fights the floors make: the Sky Lounge's hall and mezzanine are one, and so are the roof and its helipad. */
+export function fightZone(id) { return id === 'f60' || id === 'f61' ? 'lounge' : id === 'pad' ? 'roof' : id; }
 /** The fight zone of a point in the tower (TF), or null outside. */
 export function zoneOf(p) { const L = G.world.tower && G.world.tower.space.levelAt(p.x, p.y + 0.3, p.z); return L ? fightZone(L.id) : null; }
 function opOf(id) { for (const o of ops) if (o.id === id) return o; return null; }
@@ -1028,5 +1028,371 @@ export class WeaponLights {
   dispose() {
     for (const l of this.pool) { if (l.shadow && l.shadow.map) l.shadow.map.dispose(); l.removeFromParent(); l.target.removeFromParent(); l.dispose(); }
     this.pool.length = 0;
+  }
+}
+
+// ================================================================ the finale on the roof: F1 to F4, the door gunner, Rook
+const FI = HW.finale, GN = HO.gunner, RK = HO.rook;
+const _fa = new THREE.Vector3(), _fb = new THREE.Vector3();
+
+/**
+ * F1 to F4, covering Rook on the roof and the helipad: Mission 2's mercs, alert from the start (each holding cover
+ * facing the stair B door the squad comes out of), in the open under the storm's light: no weapon lights, and the
+ * same sight with the tower's power cut as without it, out to FI.SIGHT.
+ */
+export class FinaleMercBrain extends MercBrain {
+  constructor(h, o = {}) {
+    super(h, o);
+    this.goSearch(new THREE.Vector3(...FI.ARRIVAL));
+    h.aware = true;
+  }
+  get dark() { return false; }
+  /** Not before holdUntil (the squad out of the stair B door: a moment before the cover opens up on them). */
+  fire(dt) { if (G.time >= (this.holdUntil || 0)) super.fire(dt); }
+  see(o, c, wide) { c.lit = null; return canSee(this.eye, this.h.yaw + this.lookOff, o, c, wide, FI.SIGHT); }
+  rate(o, c) { return seeRate(c.d, o, c.low, FI.SIGHT, true); }
+}
+
+/**
+ * The Corsair's door gunner's body: no plate; killed, he goes straight to a ragdoll out of the door, on to the
+ * helipad deck while the Corsair hovers, or past the roof's edge (the long fall and the scream) once it climbs.
+ */
+export class Gunner extends Merc {
+  constructor(opts) {
+    super(Object.assign({ role: 'gunner' }, opts));
+    this.heli = opts.heli;
+  }
+  die(h, g = {}) {
+    super.die(h, g);
+    if (!this.ragdoll) this.startRagdoll(h);
+  }
+  startRagdoll(h) {
+    if (this.ragdoll) return;
+    const c = this.heli, climbing = c.mode === 'climb';
+    // out over the sill: the round's push, the helicopter's own motion, and a lurch out of the door
+    const out = _fa.set(1, 0, 0).applyQuaternion(c.quat).setY(0).normalize();
+    const vel = new THREE.Vector3().copy(c.vel).addScaledVector(out, GN.fallOut).setY(c.vel.y + 0.6);
+    if (h && h.dir) vel.addScaledVector(h.dir, 1.2);
+    this.floorY = climbing ? HW.frame.STREET_Y : G.world.cabin.floorAt(this.pos.x, this.pos.y + 0.5, this.pos.z);
+    super.startRagdoll(Object.assign({}, h || {}, { velocity: vel }));
+    if (!climbing || !this.ragdoll) return;
+    const r = this.ragdoll;
+    r.collide = null;
+    this.fell = true; this.gone = true;
+    this.chestAF(_fb);
+    G.audio.sfx('hwFallScream', { pos: _fb.clone(), gain: 1, ref: 10 });
+    if (G.phases && G.phases.roof) G.phases.roof.falling.push({ h: this, t: 0 });
+    G.bus.emit('hostile:fell', { id: this.id, pos: _fb.clone() });
+  }
+}
+
+/**
+ * The door gunner: seated on the sill of the Corsair's open right door with the K-60, turning it up to 75 degrees
+ * either side of the door's line; bursts of 0.6 to 1.4 s at anyone he can see within 70 m (a factor of 0.2 on
+ * Mission 1's hit roll for every round), a pause of 1 to 2 s between them; every round passing close fills the
+ * suppression meter. He holds his fire until the Corsair is in its hover. He sits where the Corsair carries him (his place and facing are its, every step), so the hull
+ * covers him except from the door's side: he is exposed when it yaws towards the squad. He never surrenders.
+ */
+export class GunnerBrain extends MercBrain {
+  constructor(h, o = {}) {
+    super(h, Object.assign({}, o, { frags: 0 }));
+    this.heli = o.heli;
+    this.traverse = 0; this.base = 0;
+    this.burstEnd = 0;
+    this.nextShot = G.time + rand(1.5, 2.5);
+    this.target = null;
+    this.mode = 'combat';
+    h.aware = true;
+    h.a.setLowReady(false);
+    h.a.setBase('sitHeli', { fade: 0 });
+    h.a.play('aimShoot', { loop: true });
+    this.seat();
+  }
+  get dark() { return false; }
+  /** On the sill: his place and his facing (out of the door, plus the gun's traverse) from the Corsair. */
+  seat() {
+    const c = this.heli, h = this.h;
+    c.toWorld(c.m.gunnerSeat.position, h.pos);
+    h.pos.y -= GN.sit;
+    h.floorY = h.pos.y;
+    this.base = c.yaw + c.spinYaw - Math.PI / 2;
+    h.yaw = this.base + this.traverse;
+  }
+  step(dt) {
+    const h = this.h;
+    if (!h.hostile) return;
+    h.speed = 0; h.crouch = false; h.aware = true;
+    this.seat();
+    if (this.reloading && G.time >= this.reloadUntil) { this.reloading = false; this.mag = CONFIG.weapons.k60.mag; }
+    this.tickAcc -= dt;
+    if (this.tickAcc <= 0) { this.tickAcc += CONFIG.ai.TICK_NEAR; this.pick(); }
+    const o = this.target, arc = GN.arc * D2R;
+    let want = 0;
+    if (o) want = clamp(wrapAngle(Math.atan2(-(o.pos.x - h.pos.x), -(o.pos.z - h.pos.z)) - this.base), -arc, arc);
+    this.traverse = dampAngle(this.traverse, want, 3.5, dt);
+    h.yaw = this.base + this.traverse;
+    if (o) {
+      h.headAF(this.eye);
+      const dx = o.chest.x - this.eye.x, dy = o.chest.y - this.eye.y, dz = o.chest.z - this.eye.z;
+      h.a.setAim(clamp(Math.atan2(dy, Math.hypot(dx, dz)), GN.pitch[0] * D2R, GN.pitch[1] * D2R), 1);
+    } else h.a.setAim(-0.25, 0.6);
+    this.fireStep(o);
+  }
+  /** Whoever he can see within 70 m and inside his arc: the one he had, while he can still see them, or the nearest. */
+  pick() {
+    const h = this.h, arc = GN.arc * D2R + 0.15;
+    h.headAF(this.eye);
+    let best = null, bd = GN.range;
+    for (const o of ops) {
+      if (o.down) continue;
+      const yawTo = Math.atan2(-(o.pos.x - h.pos.x), -(o.pos.z - h.pos.z));
+      if (Math.abs(wrapAngle(yawTo - this.base)) > arc) continue;
+      let c = this.seen.get(o.id);
+      if (!c) { c = {}; this.seen.set(o.id, c); }
+      canSee(this.eye, yawTo, o, c, true, GN.range);
+      if (!c.visible) continue;
+      const d = c.d * (this.target && this.target.id === o.id ? 0.7 : 1);
+      if (d < bd) { bd = d; best = o; }
+    }
+    if (best && (!this.target || this.target.id !== best.id)) this.reactAt = G.time + this.diff.reaction;
+    this.target = best;
+    this.targetId = best ? best.id : null;
+    this.tVisible = !!best;
+  }
+  fireStep(o) {
+    const h = this.h;
+    if (!o || !h.weapon || !h.weapon.parent || this.reloading || G.time < this.reactAt || h.flashed > 1) { if (!o) this.burstEnd = 0; return; }
+    // not until the Corsair is steady in its hover (on the way in he holds on)
+    const fin = G.phases && G.phases.finale;
+    if (fin && fin.state === 'arrive') return;
+    const yawTo = Math.atan2(-(o.pos.x - h.pos.x), -(o.pos.z - h.pos.z));
+    if (Math.abs(wrapAngle(yawTo - h.yaw)) > 0.25) return;
+    if (G.time >= this.burstEnd) {
+      if (G.time < this.nextShot) return;
+      this.burstEnd = G.time + rand(GN.burst[0], GN.burst[1]);
+    }
+    if (G.time < this.nextShot) return;
+    const def = CONFIG.weapons.k60;
+    this.shoot(o, 'k60');
+    this.mag--;
+    this.nextShot = G.time + 60 / def.rpm;
+    if (this.mag <= 0) {
+      this.reloading = true; this.reloadUntil = G.time + def.reload; this.burstEnd = 0;
+      this.nextShot = this.reloadUntil + 0.3;
+      return;
+    }
+    if (G.time >= this.burstEnd) this.nextShot = G.time + rand(GN.gap[0], GN.gap[1]);
+  }
+  chanceMult(o) { return super.chanceMult(o) * GN.accuracy; }
+  shoot(o, wid) {
+    const m = this.muzzleAF(_m).clone();
+    super.shoot(o, wid);
+    suppressAlong(m, o.chest);
+  }
+  checkSurrender() { return false; }
+  tryHostage() { return false; }
+}
+
+/**
+ * Silas Rook's body: 300 health, his body armour taking every round but one to the head x0.5, hardly a flinch; a
+ * leg hit does not drop him wounded (his death is his death). The finale scores him itself (an arrest +2,000, a kill
+ * +500), never as a hostile neutralised. His long raincoat (cloth) is stepped with him, the storm's wind in it.
+ */
+export class Rook extends Merc {
+  constructor(opts) {
+    super(Object.assign({ role: 'rook' }, opts));
+    this.counted = true;
+    this.flinch = RK.flinch;
+    const coat = this.c.coat;
+    if (coat) { coat.floorY = this.floorY; coat.wet = 1; }
+  }
+  armour(h) { if (h.part !== 'head') h.damage *= RK.armour; }
+  die(h, g = {}) {
+    super.die(h, g);
+    if (!this.ragdoll) this.startRagdoll(h);
+  }
+  step(dt) {
+    super.step(dt);
+    const coat = this.c.coat;
+    if (!coat || !this.c.root.visible) return;
+    coat.floorY = this.floorY;
+    const w = G.world.tower;
+    if (w && w.storm) w.storm.windAt(_fa.copy(this.pos).setY(this.pos.y + 1), coat.wind);
+    this.c.root.updateMatrixWorld(true);
+    coat.step(dt);
+  }
+  frame() { if (this.c.coat && this.c.root.visible) this.c.coat.frame(); }
+}
+
+/**
+ * Rook in the finale. drag: out of the stair B door with Marsh's arm in his left hand and the pistol in his right,
+ * along his way to the Corsair (FI.ROOK_PATH: round the penthouse, up the south pad stairs, out to the hover) at
+ * 1.1 m/s, faster once his cover is down (hurry); Marsh stumbles half a step ahead and to his left, between him and
+ * whoever he faces. wait: at the end of the way, facing the nearest of the squad with her in front of him. door: to the
+ * step under the Corsair's open door. board: she is pushed up first, then he climbs (rookBoard); at its 'aboard' he
+ * is in (hidden, out of reach). Every so often he fires the pistol (8 rounds, 45 damage) at whoever he can see within
+ * 30 m. After the crash: crawl, on 1 health, away from the burning wreck at 0.35 m/s until arrested or shot.
+ */
+export class RookBrain extends HijackerBrain {
+  /** o: { way (the finale's route along FI.ROOK_PATH), s (metres along it), onEnd, onAboard } */
+  constructor(h, o = {}) {
+    super(h, { slot: 'rook', kind: 'guard', home: h.pos, yaw: h.yaw });
+    this.way = o.way; this.s = o.s || 0;
+    this.onEnd = o.onEnd || null; this.onAboard = o.onAboard || null;
+    this.stage = 'drag'; this.hurry = false;
+    this.door = new THREE.Vector3(); this.boardAt = 0;
+    this.mag = CONFIG.weapons.rookPistol.mag;
+    this.nextShot = G.time + rand(FI.ROOK_FIRE[0], FI.ROOK_FIRE[1]);
+    this.target = null;
+    this.crawlTo = new THREE.Vector3(...FI.CRAWL_TO);
+    h.aware = true;
+    h.a.setLowReady(false);
+    h.a.setLocoClips('idle', 'rookDrag', 'rookDrag');
+    h.a.setBase(null, { fade: 0 });
+    if (this.way) this.way.at(this.s, h.pos);
+    h.floorY = h.pos.y;
+  }
+  gunId() { return 'rookPistol'; }
+  gunSound() { return 'pistol'; }
+  missImpact(env, md) {
+    const sp = G.world.cabin;
+    if (env.pane && env.surface === 'glass') sp.throughGlass(env, md, { weapon: 'rookPistol', damage: CONFIG.weapons.rookPistol.damage }, { id: this.h.id });
+    else G.fx.impact(env.point.clone(), env.normal.clone(), impactSurface(env.surface), md.clone(), { gain: 0.5 });
+  }
+  checkSurrender() { return false; }
+  tryHostage() { return false; }
+  addMorale() {}
+  onHurt() { if (Math.random() < 0.4) AIShared.say('hj_wounded', this.h); }
+  onShout() {}
+  onAllyDown() {}
+  onAlarm() {}
+
+  step(dt) {
+    const h = this.h;
+    if (!h.alive) return;
+    h.crouch = false; h.aware = true;
+    switch (this.stage) {
+      case 'drag': this.stepDrag(dt); break;
+      case 'wait': h.speed = 0; this.faceNearest(dt); break;
+      case 'door': this.stepDoor(dt); break;
+      case 'crawl': this.stepCrawl(dt); break;
+      default: h.speed = 0; break;
+    }
+    if (this.stage === 'drag' || this.stage === 'wait' || this.stage === 'door') this.stepPistol(dt);
+    else h.a.setAim(0, 0);
+    if (this.stage === 'board' && this.boardAt && G.time >= this.boardAt) this.climb();
+  }
+  /** Along the way at his pace (a little faster once his cover is down). */
+  stepDrag(dt) {
+    const h = this.h, W = this.way, sp = this.hurry ? FI.ROOK_HURRY : FI.ROOK_SPEED;
+    this.s = Math.min(W.total, this.s + sp * dt);
+    W.at(this.s, h.pos);
+    W.dir(this.s, _fa);
+    h.yaw = dampAngle(h.yaw, Math.atan2(-_fa.x, -_fa.z), 6, dt);
+    h.floorY = h.pos.y;
+    h.speed = sp;
+    if (this.s >= W.total) { this.stage = 'wait'; h.speed = 0; if (this.onEnd) this.onEnd(); }
+  }
+  /** At the end of the way: Marsh between him and the nearest of the squad. */
+  faceNearest(dt) {
+    const h = this.h;
+    let best = null, bd = 60;
+    for (const o of ops) { if (o.down) continue; const d = Math.hypot(o.pos.x - h.pos.x, o.pos.z - h.pos.z); if (d < bd) { bd = d; best = o; } }
+    if (best) h.yaw = dampAngle(h.yaw, Math.atan2(-(best.pos.x - h.pos.x), -(best.pos.z - h.pos.z)), 3, dt);
+  }
+  /** To the step under the door (the finale keeps this.door on the Corsair), then the climb. */
+  toDoor() { if (this.stage === 'drag' || this.stage === 'wait') this.stage = 'door'; }
+  stepDoor(dt) {
+    const h = this.h, sp = this.hurry ? FI.ROOK_HURRY : FI.ROOK_SPEED;
+    const dx = this.door.x - h.pos.x, dz = this.door.z - h.pos.z, d = Math.hypot(dx, dz);
+    if (d > 0.12) {
+      const k = Math.min(d, sp * dt) / d;
+      h.pos.x += dx * k; h.pos.z += dz * k;
+      h.yaw = dampAngle(h.yaw, Math.atan2(-dx, -dz), 6, dt);
+      h.speed = sp;
+      return;
+    }
+    // at the step, facing in at the door: she goes first, he follows
+    const c = G.world.tower.fleet.corsair;
+    h.yaw = c.yaw + c.spinYaw + Math.PI / 2;
+    h.speed = 0;
+    this.stage = 'board';
+    this.boardAt = G.time + FI.BOARD_GAP;
+  }
+  climb() {
+    const h = this.h;
+    this.boardAt = 0;
+    h.a.play('rookBoard', { fade: 0.1 });
+    const off = h.a.on((name) => {
+      if (name !== 'aboard') return;
+      off();
+      if (!h.alive || this.stage !== 'board') return;
+      this.stage = 'aboard';
+      h.hittable = false; h.c.root.visible = false;
+      if (h.c.coat) h.c.coat.setVisible(false);
+      if (this.onAboard) this.onAboard();
+    });
+  }
+  /** His pistol: a shot every so often at whoever he can see within 30 m (he looks round for them). */
+  stepPistol(dt) {
+    const h = this.h, W = CONFIG.weapons.rookPistol;
+    this.tickAcc -= dt;
+    if (this.tickAcc <= 0) {
+      this.tickAcc += CONFIG.ai.TICK_NEAR * 2;
+      h.headAF(this.eye);
+      let best = null, bd = FI.ROOK_RANGE;
+      for (const o of ops) {
+        if (o.down) continue;
+        let c = this.seen.get(o.id);
+        if (!c) { c = {}; this.seen.set(o.id, c); }
+        canSee(this.eye, h.yaw, o, c, true, FI.ROOK_RANGE);
+        if (c.visible && c.d < bd) { bd = c.d; best = o; }
+      }
+      if (best && !this.target) this.nextShot = Math.max(this.nextShot, G.time + this.diff.reaction);
+      this.target = best; this.targetId = best ? best.id : null; this.tVisible = !!best;
+    }
+    const o = this.target;
+    if (o) {
+      const dx = o.chest.x - this.eye.x, dy = o.chest.y - this.eye.y, dz = o.chest.z - this.eye.z;
+      h.a.setAim(clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.8, 0.8), 0.8);
+    } else h.a.setAim(0, 0);
+    if (this.reloading) { if (G.time >= this.reloadUntil) { this.reloading = false; this.mag = W.mag; } return; }
+    if (!o || G.time < this.nextShot || h.flashed > 1) return;
+    this.shoot(o, 'rookPistol');
+    this.mag--;
+    this.nextShot = G.time + rand(FI.ROOK_FIRE[0], FI.ROOK_FIRE[1]);
+    if (this.mag <= 0) { this.reloading = true; this.reloadUntil = G.time + W.reload; }
+  }
+  /** Out of the wreck on 1 health, belly down, dragging himself away from the fire towards the pad's middle. */
+  startCrawl(pos, yaw) {
+    const h = this.h;
+    this.stage = 'crawl';
+    h.pos.copy(pos); h.floorY = pos.y; h.yaw = yaw;
+    h.health = 1; h.maxHealth = RK.hp;
+    h.hittable = true; h.c.root.visible = true;
+    if (h.c.coat) { h.c.coat.setVisible(true); h.c.coat.reset(); }
+    h.a.setWeapon(null);
+    h.a.stopAll(0);
+    h.a.setBase('rookCrawl', { fade: 0 });
+    h.place();
+  }
+  stepCrawl(dt) {
+    const h = this.h, T = this.crawlTo;
+    const dx = T.x - h.pos.x, dz = T.z - h.pos.z, d = Math.hypot(dx, dz);
+    h.speed = 0;
+    if (d < 0.2) return;
+    const k = Math.min(d, RK.crawl * dt) / d;
+    h.pos.x += dx * k; h.pos.z += dz * k;
+    h.yaw = dampAngle(h.yaw, Math.atan2(-dx, -dz), 2, dt);
+    // a smear of blood behind him
+    this.trailD = (this.trailD || 0) + RK.crawl * dt;
+    if (this.trailD > 0.35 && G.gore) { this.trailD = 0; G.gore.trail(h.pos.x, h.pos.z, -dx / d, -dz / d, h.floorY); }
+  }
+  /** Face down for the cuffs: the arrest. */
+  arrested() {
+    const h = this.h;
+    this.stage = 'arrested';
+    h.state = 'cuffed'; h.speed = 0;
+    h.a.setBase('rookArrested', { fade: 0.3 });
   }
 }

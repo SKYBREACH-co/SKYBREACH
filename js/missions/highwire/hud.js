@@ -94,6 +94,10 @@ export class HighwireHud {
     const drill = mk('hw-drill');
     drill.innerHTML = '<span>VAULT DRILL</span><b></b>';
     Object.assign(this.els, { drill, drillT: drill.querySelector('b') });
+    // the finale: the Corsair's height (0 to 60 m) on the right edge, the escape line at the top
+    const alt = mk('hw-alt');
+    alt.innerHTML = '<span>CORSAIR</span><div class="bar"><div class="fill"></div></div><b></b>';
+    Object.assign(this.els, { alt, altFill: alt.querySelector('.fill'), altT: alt.querySelector('b') });
     // Hawk's cooldown ring, bottom left
     const hawk = mk('hw-hawk');
     hawk.innerHTML = `<svg viewBox="0 0 48 48"><circle class="bg" cx="24" cy="24" r="20"/><circle class="fg" cx="24" cy="24" r="20" stroke-dasharray="${RING.toFixed(2)}"/></svg><div><b>HAWK</b><span></span></div>`;
@@ -176,6 +180,7 @@ export class HighwireHud {
     this.updateAim(hud, p, info, on && p.state === 'hwRoof');
     this.updateFell(p, info);
     this.updateDrill(on);
+    this.updateAltitude(on && G.phase === 'FINALE');
     this.updateHawk(on && HAWK_PHASES.has(G.phase) && HAWK_STATES.has(p.state));
     this.updateFrags(on && (p.state === 'hwInside' || p.state === 'hwRoof'));
   }
@@ -190,6 +195,18 @@ export class HighwireHud {
     setText(E.drillT, formatTime(Math.ceil(Math.max(0, left))));
     E.drill.classList.toggle('low', !rec.done && left < 60);
     E.drill.classList.toggle('done', !!rec.done && !!rec.stopped);
+  }
+  /** The Corsair's height above the roof while it can still get away: red, pulsing, in its last ten metres. */
+  updateAltitude(on) {
+    const E = this.els, F = G.phases && G.phases.finale;
+    const y = on && F ? F.altitude : null;
+    show(E.alt, y !== null);
+    if (y === null) return;
+    const top = HW.finale.FAIL_ALT, k = Math.min(1, y / top);
+    const h = (k * 100).toFixed(1) + '%';
+    if (E.altFill._h !== h) { E.altFill._h = h; E.altFill.style.height = h; }
+    setText(E.altT, Math.round(y) + ' M');
+    E.alt.classList.toggle('high', F.state === 'climb' && y > top - 10);
   }
   updateHawk(on) {
     const E = this.els, H = G.phases && G.phases.hawk;

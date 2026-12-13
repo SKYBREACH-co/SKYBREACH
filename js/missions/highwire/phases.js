@@ -3,8 +3,10 @@
 // Operation Highwire's own phases: COLD_OPEN, LOBBY, BRIEFING, OVERWATCH (the sentries, the tower's alert and Wraith
 // 1's hull), FASTROPE (the run in, the hover and the ropes), ROOF, PLANT (the optional power cut, per player: solo
 // changes the phase, online it is the player's own sub-state of the roof), RAPPEL (the anchors, the charges and the
-// window Sync Breach), SKYLOUNGE, EXEC (Rook's card, the lift doors), SHAFT (the descent and the door Sync Breach)
-// and VAULT; each later phase joins with its milestone. A checkpoint keeps what a restart needs (the score, the
+// window Sync Breach), SKYLOUNGE, EXEC (Rook's card, the lift doors), SHAFT (the descent and the door Sync Breach),
+// VAULT (the drill), ROOK_REVEAL (the CCTV cutscene), FINALE (Rook, Marsh and the Corsair on the roof: the stair B
+// checkpoint), CRASH (the tail rotor gone: the spin, the crash, the arrest or the kill), EXTRACTION (the cutscene)
+// and DEBRIEF (the score screen with Mission 2's medals). A checkpoint keeps what a restart needs (the score, the
 // survivors, the alert, the glass, the mains, the card and the shaft's doors). Slow motion, fades and timers are Mission 1's, borrowed unchanged, plus
 // an eased return from slow motion for the breach.
 import * as THREE from 'three';
@@ -26,6 +28,9 @@ import { GrenadeSystem } from './systems/grenades.js';
 import { TrapSystem } from './systems/traps.js';
 import { DrillSystem } from './systems/drill.js';
 import { HawkCall } from './systems/overwatch.js';
+import { FinaleSystem } from './systems/finale.js';
+import { tally } from './scoring.js';
+import { HighwireDebrief } from './debrief.js';
 import { spawnAll } from './spawns.js';
 
 const PM = PhaseMachine.prototype;
@@ -70,11 +75,15 @@ export class HighwirePhases {
     this.traps = new TrapSystem(mission);
     this.drill = new DrillSystem(mission);
     this.hawk = new HawkCall(this.overwatch);
+    this.finale = new FinaleSystem(mission);
+    this.debrief = new HighwireDebrief();
+    this.revealDue = false;
     this.snaps = {};
     this.restarters.orbit = () => this.restartOrbit();
     this.restarters.roof = () => this.restartRoof();
     this.restarters.balcony = () => this.restartBalcony();
     this.restarters.vault = () => this.restartVault();
+    this.restarters.stairB = () => this.restartStairB();
     G.mission = freshHighwire();
     G.events = { step() {}, reset() {} };
     G.phase = 'MENU';
@@ -109,6 +118,9 @@ export class HighwirePhases {
     this.timers.length = 0;
     this.endSlowMo();
     this.failed = null;
+    this.revealDue = false;
+    if (this.debrief) this.debrief.stop();
+    if (this.w && this.w.storm) this.w.storm.setClear(0);
     if (G.hud) G.hud.hideFail();
     if (this.overwatch) this.overwatch.stop();
     if (this.insertion) this.insertion.reset();
@@ -290,9 +302,83 @@ export class HighwirePhases {
     G.audio.cue('breach');
     if (G.hud) G.hud.banner('VAULT FLOOR', 'Floor 59 · clear the vault crew and stop the drill', '#FF4A3A');
   }
-  /** The things a player can hold F for indoors: the breaker, Rook's card, the lift doors, clipping on to the beam. */
+  /**
+   * ROOK_REVEAL: the vault ends (the drill stopped and the core secured, or the drill finished with floor 59 clear).
+   * The finale's cast takes its places and the Corsair starts its descent while the CCTV cutscene plays; anyone left
+   * standing on floor 59 stays behind there. Cutscene ends → FINALE.
+   */
+  beginReveal() {
+    if (G.phase !== 'VAULT' || G.mission.result) return;
+    this.go('ROOK_REVEAL');
+    const p = this.ensureLocal();
+    this.leaveVault();
+    this.finale.prepare(false);
+    p.locked = true;
+    if (G.combat) G.combat.setEnabled(false);
+    this.cine.play('reveal').then(() => { if (G.phase === 'ROOK_REVEAL') this.beginFinale(); });
+  }
+  /** The squad gone up stair B: whoever still stands on floor 59 is left there (out of the rest of the mission). */
+  leaveVault() {
+    const y59 = HW.levels.f59.floor;
+    const stay = (h) => !(Math.abs((h.floorY ?? h.pos.y) - y59) < 1.5);
+    for (const h of G.hijackers) if (!stay(h)) h.dispose();
+    G.hijackers = G.hijackers.filter(stay);
+  }
+  /**
+   * FINALE: out of the stair B door on to the roof in first person, in the worst of the storm. The stair B checkpoint.
+   * Tail rotor destroyed → CRASH; the Corsair past 60 m → fail.
+   */
+  beginFinale() {
+    const p = this.ensureLocal(), cp = HW.checkpoints.stairB;
+    this.go('FINALE');
+    this.finale.begin();
+    p.locked = false;
+    p.setState('hwInside', { pos: new THREE.Vector3(...cp.pos), yaw: cp.yaw });
+    this.checkpoint('stairB');
+    G.audio.musicMode('hwFinale');
+    G.audio.setMusic(1);
+    if (G.hud) G.hud.banner('THE ROOF', 'Stop Rook before the Corsair gets away · its tail rotor, or call Hawk (' + G.input.keyLabel('comms') + ')', '#FF4A3A');
+  }
+  /** CRASH: the tail rotor destroyed (systems/finale.js runs the spin, the crash, the wide shot and the fire). */
+  beginCrash(who) {
+    if (G.phase !== 'FINALE') return;
+    this.go('CRASH', { by: who });
+    this.objectiveDone('rook');
+    G.audio.musicMode('hwCrash');
+    this.finale.startWide();
+  }
+  /** EXTRACTION: Rook dealt with ('arrest' or 'kill'). The cutscene, then the debrief. */
+  beginExtraction(how) {
+    if (G.phase !== 'CRASH' || G.mission.result) return;
+    const m = G.mission, p = this.ensureLocal();
+    m.endedAt = G.time;
+    m.highwire.marsh = m.highwire.marsh === 'dead' ? 'dead' : 'safe';
+    this.go('EXTRACTION', { how });
+    this.endSlowMo();
+    if (this.finale.wide) this.finale.endWide();
+    // the cutscene has the camera from here (the squad on the deck are its own figures)
+    p.setState('menu');
+    p.locked = true;
+    if (G.combat) G.combat.setEnabled(false);
+    G.bus.emit('mission:extraction', { how });
+    this.cine.play('extraction').then(() => { if (G.phase === 'EXTRACTION') this.beginDebrief(); });
+  }
+  /** DEBRIEF: the tally (the end-of-mission points, the rating, the medals, saved) and the score screen. */
+  beginDebrief() {
+    if (G.phase !== 'EXTRACTION') return;
+    const m = G.mission;
+    this.go('DEBRIEF');
+    m.result = 'complete';
+    const sum = tally();
+    G.bus.emit('mission:complete', { score: sum.score, rating: sum.rating, medals: sum.medals });
+    G.audio.musicMode('hwQuiet');
+    const p = this.ensureLocal();
+    p.locked = true;
+    this.debrief.play(sum);
+  }
+  /** The things a player can hold F for: the breaker, Rook's card, the lift doors, the wires, the drill, Rook's arrest and the core. */
   get interactions() {
-    if (!this._inter) this._inter = [this.w.power.breaker, ...this.route.interactions, ...this.traps.interactions, ...this.drill.interactions];
+    if (!this._inter) this._inter = [this.w.power.breaker, ...this.route.interactions, ...this.traps.interactions, ...this.drill.interactions, ...this.finale.interactions];
     return this._inter;
   }
   /** The working floors back as they were before the mission: the mains on, the card in its drawer, the shaft shut. */
@@ -483,6 +569,43 @@ export class HighwirePhases {
     p.setState('hwInside', { pos: new THREE.Vector3(...cp.pos), yaw: cp.yaw });
     G.audio.musicMode('hwVault');
   }
+  /**
+   * Back to the roof outside the stair B door at the start of the finale: the score, the alert, the survivors inside
+   * and the drill and the core as they were at the vault's end; the finale's cast at their places again, Rook seven
+   * metres along his way with Marsh, the Corsair just coming in over the pad. First person.
+   */
+  restartStairB() {
+    const snap = this.snaps.stairB, p = this.ensureLocal();
+    if (!snap) { this.restartVault(); return; }
+    this.endSlowMo();
+    this.restoreSnap(snap);
+    const w = this.w, f = w.fleet, hw = G.mission.highwire;
+    this.finale.reset();
+    this.spawnAll(G.difficulty, mulberry32(G.seed ^ 0x4857), { only: snap.alive });
+    this.leaveVault();
+    w.station.group.visible = false;
+    w.storm.shelters[0] = null;
+    w.storm.setClear(0);
+    f.atOrbitEntry(); f.holdOrbit(true); f.setRiding(null);
+    this.insertion.reset(); this.insertion.layCoiled();
+    this.roof.reset(); this.roof.secured = true;
+    this.rappel.reset(); this.rappel.restoreReleased(snap.ropes || []); this.rappel.state = 'landed';
+    this.liftshaft.state = 'done';
+    f.hawkHover(true);
+    hw.loungeBreachAt = G.time - 999; hw.vaultBreachAt = G.time - 999;
+    // the drill and the core as the vault left them (stopped and secured, or done and taken)
+    this.drill.restore(Object.assign({}, snap.drill), false);
+    this.revealDue = true;
+    if (G.combat) { G.combat.reset(); G.combat.setup(p); }
+    G.phase = 'ROOK_REVEAL';
+    this.finale.prepare(true);
+    this.go('FINALE');
+    this.finale.begin();
+    p.locked = false; p.health = CONFIG.player.HEALTH; p.hurtFlash = 0;
+    const cp = HW.checkpoints.stairB;
+    p.setState('hwInside', { pos: new THREE.Vector3(...cp.pos), yaw: cp.yaw });
+    G.audio.musicMode('hwFinale');
+  }
   /** Where a player stands up on the balcony behind the pane under their anchor (their slot's, in solo the middle two). */
   balconySpot(p) {
     const LV = HW.lounge, RP = HW.rappel, i = this.rappel.landingIndex(p);
@@ -561,6 +684,28 @@ export class HighwirePhases {
   devJump(ph) {
     const p = this.ensureLocal();
     if (ph === 'COLD_OPEN') { this.playColdOpen(); return; }
+    if (ph === 'ROOK_REVEAL' || ph === 'FINALE' || ph === 'CRASH' || ph === 'EXTRACTION' || ph === 'DEBRIEF') {
+      // floor 59 cleared and the drill stopped (or ?core=taken: finished, Rook's team away with the core)
+      this.devJump('VAULT');
+      this.devClear(['f59']);
+      if (/core=taken/.test(location.search)) this.drill.finish(); else this.drill.stop(p.id);
+      this.revealDue = true;
+      if (ph === 'ROOK_REVEAL') { this.beginReveal(); return; }
+      this.beginReveal();
+      this.cine.stop();
+      this.finale.prepare(true);
+      this.beginFinale();
+      if (ph === 'FINALE') return;
+      // Rook and Marsh aboard, the Corsair lifting off; then the tail rotor gone
+      this.finale.devAboard();
+      if (ph === 'CRASH') { this.finale.destroyRotor('squad', p.id); return; }
+      // the crash already over: the wreck burning, Marsh safe, Rook arrested (?rook=kill: shot)
+      this.finale.devDown(/rook=kill/.test(location.search) ? 'kill' : 'arrest');
+      this.beginExtraction(G.mission.highwire.rook === 'arrested' ? 'arrest' : 'kill');
+      if (ph === 'EXTRACTION') return;
+      this.cine.skip();
+      return;
+    }
     if (ph === 'LOBBY') return;
     p.setState('hwSeated', { heli: 'wraith1', side: 'left' });
     if (ph === 'BRIEFING') { this.startBriefing(); return; }
@@ -703,7 +848,6 @@ export class HighwirePhases {
       t.left -= real;
       if (t.left <= 0) { this.timers.splice(i, 1); t.fn(); }
     }
-    G.phaseTime = (G.phaseTime || 0) + dt;
     this.overwatch.step(dt);
     this.insertion.step(dt);
     this.roof.step(dt);
@@ -715,12 +859,21 @@ export class HighwirePhases {
     this.traps.step(dt);
     this.drill.step(dt);
     this.hawk.step(dt);
+    // the vault's end: the reveal a moment after (the banner has its moment)
+    if (G.phase === 'VAULT' && !this.revealDue && !G.mission.result && G.mode !== 'client' && this.finale.vaultOver()) {
+      this.revealDue = true;
+      this.after(HW.finale.REVEAL_AFTER, () => { if (G.phase === 'VAULT') this.beginReveal(); });
+    }
+    this.finale.step(dt);
+    this.debrief.step(dt);
   }
   frame(realDt) {
     this.overwatch.frame(realDt); this.insertion.frame(); this.rappel.frame(); this.liftshaft.frame();
     this.traps.frame(realDt, G.rig.camera.position);
     this.drill.frame();
+    this.finale.frame();
+    this.debrief.frame(realDt);
   }
   dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); this.insertion.dispose(); this.roof.dispose(); this.rappel.dispose(); this.liftshaft.dispose(); this.fight.dispose();
-    this.grenades.dispose(); this.traps.dispose(); this.drill.dispose(); this._inter = null; }
+    this.grenades.dispose(); this.traps.dispose(); this.drill.dispose(); this.finale.dispose(); this.debrief.dispose(); this._inter = null; }
 }

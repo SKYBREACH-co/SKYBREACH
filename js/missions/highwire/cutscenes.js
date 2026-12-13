@@ -4,11 +4,16 @@
 //  1. Cold open, "The Gala" (about 75 s): the Sky Lounge taken over, Rook's entrance, the news, the title.
 //  2. Briefing, "Wraith Inbound" (about 110 s): lift-off, the low run between the towers, Mercer's hologram, Hawk,
 //     the close-ups, and the doors sliding open with the tower filling the frame (control passes on the hit).
+//  3. Rook reveal (about 15 s, skippable solo only): two CCTV feeds (green-tinted, grainy, scanlines, the timestamp),
+//     stair B and the roof; Rook shoots the camera; static; Mercer on the radio; the squad sprinting up stair B.
+//  5. Extraction, "Clear Skies" (about 60 s): the rain easing, Wraith 1 down beside the wreck, paramedics and police,
+//     Marsh in a foil blanket, Mercer and the squad (the arrest or the kill version), the crane back to the whole
+//     tower under the moon, the title. (4, the crash, runs in game: systems/finale.js.)
 import * as THREE from 'three';
 import { G } from '../../state.js';
 import { Timeline, ABORT, pathFn } from '../../cinematics.js';
 import { CONFIG } from '../../config.js';
-import { clamp, lerp, easeInOut, easeOut, easeIn, el, mulberry32 } from '../../utils.js';
+import { clamp, lerp, easeInOut, easeOut, easeIn, el, mulberry32, wrapAngle } from '../../utils.js';
 import { buildCharacter } from '../../models/characters.js';
 import { buildWeapon } from '../../models/weapons.js';
 import { Animator } from '../../anim/animator.js';
@@ -18,6 +23,7 @@ import { owned } from './models/people.js';
 import { disposeGear, buildHoloTablet } from './models/gear.js';
 import { BAG, canvas, canvasTex } from './models/kit.js';
 import { latheZ } from '../../models/geom.js';
+import { Way } from './systems/finale.js';
 
 const C = HW.cine, LV = HW.lounge, Y0 = HW.levels.f60.floor, YS = LV.STAGE.y;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -25,6 +31,16 @@ const _v = V(0, 0, 0), _v2 = V(0, 0, 0), _v3 = V(0, 0, 0), _up = V(0, 1, 0), _xA
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
 const EASE = { linear: (k) => k, inOut: easeInOut, out: easeOut, in: easeIn };
 const facing = (x, z, tx, tz) => Math.atan2(-(tx - x), -(tz - z));
+
+const pad2 = (n) => String(n).padStart(2, '0');
+/** The CCTV static: a tile of white noise, drawn once and shifted about every frame. */
+let CCTV_NOISE = null;
+function noiseURL() {
+  const c = canvas(128, 128), g = c.getContext('2d'), img = g.createImageData(128, 128);
+  for (let i = 0; i < img.data.length; i += 4) { const v = Math.random() * 255; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  return c.toDataURL();
+}
 
 // ---------------------------------------------------------------- an actor: a rig, its animator, a place in a space
 class Actor {
@@ -221,7 +237,8 @@ export class HighwireCine {
       this.resolve = resolve;
       this.name = name;
       this.begin();
-      this.run(name === 'coldOpen' ? () => this.coldOpen() : () => this.briefing());
+      const scripts = { coldOpen: () => this.coldOpen(), briefing: () => this.briefing(), reveal: () => this.reveal(), extraction: () => this.extraction() };
+      this.run(scripts[name]);
     });
   }
   /** Stop without finishing (a reset or a return to the menu): nothing is resolved. */
@@ -287,6 +304,7 @@ export class HighwireCine {
       for (const c of w.lounge.chandeliers) { c.ax = c.az = c.vx = c.vz = 0; }
     }
     if (w && w.storm) w.storm.shelters[1] = null;
+    this.cctv(null);
   }
   clearCabin() {
     if (!this.cabin) return;
@@ -316,7 +334,7 @@ export class HighwireCine {
   skip() {
     const a = G.audio;
     a.sfx('uiSelect');
-    if (this.name === 'coldOpen' || this.inDoors) {
+    if (this.name !== 'briefing' || this.inDoors) {
       this.tl.abort();
       a.stopVoices();
       this.finish();
@@ -409,6 +427,7 @@ export class HighwireCine {
     const span = this.skipEl.querySelector('span');
     const key = G.input.mode === 'touch' ? 'SKIP' : G.input.keyLabel('skip');
     span.textContent = votes || 'HOLD ' + key + ' TO SKIP';
+    this.skipEl.style.display = this.name === 'reveal' && G.mode !== 'solo' ? 'none' : '';
   }
 
   // ------------------------------------------------ per step and frame
@@ -440,7 +459,7 @@ export class HighwireCine {
       if (this.skipHold >= C.SKIP_HOLD && this.tl.t > 0.5) {
         this.skipHold = 0; this.skipLatch = true;
         if (G.mode === 'solo') this.skip();
-        else G.bus.emit('cine:skipVote', { id: G.localId });
+        else if (this.name !== 'reveal') G.bus.emit('cine:skipVote', { id: G.localId });
       }
     }
     if (this.skipEl) {
@@ -1001,5 +1020,294 @@ export class HighwireCine {
     G.rig.addTrauma(0.3);
     await this.wait(3.8);
     this.inDoors = false;
+  }
+
+  // =============================================================================================== 3. THE ROOK REVEAL
+  /**
+   * The CCTV look (label: the camera's name), or off (null): the picture desaturated to a green tint and lifted, heavy
+   * grain, scanlines and a vignette, the camera's name, a running timestamp and REC.
+   */
+  cctv(label) {
+    const cv = G.render && G.render.r ? G.render.r.domElement : null;
+    if (!label) {
+      if (cv) cv.style.filter = '';
+      if (this.cctvEl) { this.cctvEl.remove(); this.cctvEl = null; }
+      if (G.render && this.active) G.render.lens.grain.value = 0.06;
+      return;
+    }
+    if (cv) cv.style.filter = 'grayscale(0.9) sepia(0.55) hue-rotate(58deg) saturate(1.6) contrast(1.2) brightness(1.55)';
+    G.render.lens.grain.value = 0.1;
+    if (!this.cctvEl) {
+      this.cctvEl = el('div', 'cctv');
+      this.cctvEl.innerHTML = '<div class="cctv-lines"></div><div class="cctv-cam"></div><div class="cctv-time"></div><div class="cctv-rec">● REC</div><div class="cctv-static"></div>';
+      this.root.insertBefore(this.cctvEl, this.overlay);
+      if (!CCTV_NOISE) CCTV_NOISE = noiseURL();
+      this.cctvEl.querySelector('.cctv-static').style.backgroundImage = 'url(' + CCTV_NOISE + ')';
+    }
+    this.cctvEl.querySelector('.cctv-cam').textContent = 'HALCYON SECURITY · ' + label;
+    this.cctvStatic(false);
+  }
+  /** The feed breaking up into static. */
+  cctvStatic(on) {
+    const st = this.cctvEl && this.cctvEl.querySelector('.cctv-static');
+    if (st) st.style.opacity = on ? '1' : '0';
+  }
+  /**
+   * "Rook reveal" (about 15 s). Feed 1, stair B: Rook drags Marsh up the last flight to the roof door. Feed 2, the
+   * roof camera on the east side: the Corsair coming down out of the rain with its landing lights on; Rook walks her
+   * out, stops, looks straight into the lens (it zooms in on him), smiles and shoots it. Static; Mercer on the radio.
+   * Then a short handheld cut of the squad sprinting up stair B; control on the roof outside the stair B door.
+   */
+  async reveal() {
+    const w = this.w, a = G.audio;
+    a.musicMode('hwSting');
+    const rook = Actor.build('rook', 77, w.root);
+    rook.arm('rookPistol', 'pistol');
+    rook.a.setLocoClips('idle', 'rookDrag', 'rookDrag');
+    const marsh = Actor.build('marsh', 61, w.root);
+    marsh.a.setLocoClips('idle', 'marshDragged', 'marshDragged');
+    this.actors.push(rook, marsh);
+    // the pair along a way of TF points; Marsh half a step ahead and to his left
+    const pair = { way: null, s: 0, speed: 0 };
+    const walkPair = (pts, speed) => { pair.way = new Way(pts.map((q) => V(q[0], q[1], q[2]))); pair.s = 0; pair.speed = speed; };
+    this.stepHooks.push((dt) => {
+      const W = pair.way;
+      if (!W) return;
+      pair.s = Math.min(W.total, pair.s + pair.speed * dt);
+      const moving = pair.s < W.total;
+      W.at(pair.s, rook.pos);
+      if (moving) { W.dir(pair.s, _v); rook.yaw += wrapAngle(Math.atan2(-_v.x, -_v.z) - rook.yaw) * Math.min(1, dt * 6); }
+      rook.a.setLocomotion(moving ? pair.speed : 0, false);
+      marsh.a.setLocomotion(moving ? pair.speed : 0, false);
+      const fx = -Math.sin(rook.yaw), fz = -Math.cos(rook.yaw), rx = Math.cos(rook.yaw), rz = -Math.sin(rook.yaw);
+      marsh.pos.set(rook.pos.x + fx * 0.5 - rx * 0.35, W.at(pair.s + 0.5, _v2).y, rook.pos.z + fz * 0.5 - rz * 0.35);
+      marsh.yaw = rook.yaw;
+    });
+    // the clock on the feed: just before half past midnight
+    const clock = { t: 27 * 60 + 38 };
+    this.frameHooks.push((rdt) => {
+      clock.t += rdt;
+      const el2 = this.cctvEl && this.cctvEl.querySelector('.cctv-time');
+      if (el2) { const m = Math.floor(clock.t / 60), sec = Math.floor(clock.t % 60), fr = Math.floor((clock.t % 1) * 25); el2.textContent = '00:' + pad2(m) + ':' + pad2(sec) + ':' + pad2(fr); }
+      const st = this.cctvEl && this.cctvEl.querySelector('.cctv-static');
+      if (st && st.style.opacity !== '0') st.style.backgroundPosition = Math.floor(Math.random() * 128) + 'px ' + Math.floor(Math.random() * 128) + 'px';
+    });
+    // ---- feed 1, 0-5.4 s: CAM 07, stair B, high in the corner over the roof landing
+    rook.at(5.2, -2.1, -7.5, Math.PI / 2);
+    walkPair([[5.2, -2.1, -7.5], [7, -2.1, -7.5], [7, -2.1, -7.0], [7, 0, -4.3], [7.6, 0, -3.3], [8.2, 0, -3]], 1.35);
+    this.cctv('CAM 07 · STAIR B');
+    this.shot({ dur: 5.4, fov: 74, ease: 'linear', pos: [[4.55, 3.1, -2.1]], look: [[6.7, -1.3, -6.6]] });
+    this.black(0, 0.25);
+    await this.wait(5.4);
+    // ---- 5.4-5.8 s: the feed switches
+    this.cctvStatic(true);
+    a.sfx('hwStatic', { gain: 0.35, dur: 0.35 });
+    await this.wait(0.4);
+    // ---- feed 2, 5.8-11.6 s: CAM 02, the roof, east: the Corsair coming down, Rook out of the door
+    this.cctv('CAM 02 · ROOF EAST');
+    rook.at(8.4, 0, -3, -Math.PI / 2);
+    walkPair([[8.4, 0, -3], [9.3, 0, -1.8], [10.3, 0, 1.0]], 1.15);
+    const cam = V(13.2, 3.3, 7.2), head = V(0, 0, 0);
+    this.shot({ dur: 6.0, fov: 62, ease: 'linear', pos: [[cam.x, cam.y, cam.z]], look: [[7.4, 4.0, -8.5]] });
+    await this.wait(3.2);
+    // he stops, turns, and looks straight into the lens; the camera zooms in on him
+    pair.speed = 0;
+    const faceCam = facing(10.3, 1.0, cam.x, cam.z);
+    this.stepHooks.push((dt) => { rook.yaw += wrapAngle(faceCam - rook.yaw) * Math.min(1, dt * 4); });
+    rook.a.setLook(0, 0.25);
+    this.shot({ dur: 1.6, fov: [62, 18], ease: 'inOut', pos: [[cam.x, cam.y, cam.z]], look: (k, t, out) => out.lerpVectors(V(7.4, 4.0, -8.5), rook.joint('head', head), easeInOut(k)) });
+    await this.wait(1.9);
+    // the smile, a beat, the pistol up, and the shot
+    rook.a.setAim(Math.atan2(cam.y - 1.5, Math.hypot(cam.x - 10.3, cam.z - 1.0)), 1);
+    rook.a.play('aimShoot', { fade: 0.15 });
+    await this.wait(0.7);
+    const wp = rook.weapon, sk = wp && wp.userData.sockets && wp.userData.sockets.muzzle;
+    if (sk) { wp.updateMatrixWorld(true); const mz = _v3.copy(sk.pos).applyMatrix4(wp.matrixWorld); G.fx.muzzle(mz.clone(), _v2.subVectors(cam, mz).normalize().clone(), 1, false); }
+    rook.a.kick(1);
+    a.sfx('pistol', { gain: 0.9 });
+    a.sfx('hwGlassCrack', { gain: 0.6 });
+    G.rig.addTrauma(0.5);
+    await this.wait(0.06);
+    // ---- 11.6-13 s: static; Mercer on the radio
+    this.cctvStatic(true);
+    a.sfx('hwStatic', { gain: 0.5, dur: 1.4 });
+    this.voice('hw_mercer_rev_01', { now: true }).catch(() => {});
+    await this.wait(1.4);
+    // ---- 13-15 s: handheld, the squad sprinting up stair B behind the point man
+    this.cctv(null);
+    pair.way = null;
+    rook.c.root.visible = false; marsh.c.root.visible = false;
+    a.musicMode('hwFinale');
+    const squad = [];
+    const n = Math.min(4, Math.max(2, G.players.size));
+    for (let i = 0; i < n; i++) {
+      const m = Actor.build('operator', 101 + i * 37, w.root, { stripe: CONFIG.hud.STRIPES[i % 4] });
+      m.arm('mk7');
+      m.a.setLowReady(false);
+      squad.push(m); this.actors.push(m);
+    }
+    const run = new Way([V(5, -4.2, -3.2), V(5, -4.2, -4.3), V(5, -2.1, -7.0), V(5.2, -2.1, -7.5), V(7, -2.1, -7.5), V(7, -2.1, -7.0), V(7, 0, -4.3)]);
+    const sq = { s: 3.6 };
+    this.stepHooks.push((dt) => {
+      sq.s += 3.4 * dt;
+      squad.forEach((m, i) => {
+        const si = sq.s - i * 1.1;
+        run.at(si, m.pos);
+        run.dir(Math.max(0, si), _v);
+        m.yaw = Math.atan2(-_v.x, -_v.z);
+        m.a.setLocomotion(3.4, false);
+      });
+    });
+    // from the top of the upper flight, backing off towards the roof door as they come round the landing and up at it
+    this.shot({ dur: 2.2, fov: 60, ease: 'linear', handheld: 0.8, pos: [[6.85, 1.45, -3.75], [7.5, 1.4, -3.2]], look: [[6.4, -1.6, -7.2], [6.9, -0.6, -5.6]] });
+    this.black(0, 0.05);
+    a.sfx('footConcrete', { gain: 0.8 });
+    await this.wait(1.9);
+    this.black(1, 0.25);
+    await this.wait(0.3);
+  }
+
+  // =============================================================================================== 5. CLEAR SKIES
+  /**
+   * The extraction (about 60 s), the arrest or the kill version as the finale left it. The gameplay scene stays as it
+   * is (the wreck burning, Rook cuffed face down or dead where he fell); the cutscene adds Mercer, paramedics and
+   * police, Marsh in her foil blanket and the squad, and clears the storm.
+   */
+  async extraction() {
+    const w = this.w, a = G.audio, f = w.fleet, st = w.storm, hw = G.mission.highwire, fin = G.phases.finale;
+    const arrested = hw.rook === 'arrested';
+    const PAD = HW.tower.PAD.y;
+    a.musicMode('hwEnding');
+    // the storm clears over the first eight seconds
+    const clear = { t: 0 };
+    this.stepHooks.push((dt) => { clear.t += dt; st.setClear(easeInOut(Math.min(1, clear.t / 8))); });
+    // steam and smoke off the wreck
+    const rest = V(...HW.heli.CRASH.rest);
+    let puff = 0;
+    this.stepHooks.push((dt) => {
+      puff -= dt;
+      if (puff > 0 || !G.fx) return;
+      puff = 0.12;
+      const x = rest.x + (Math.random() - 0.5) * 3, z = rest.z + (Math.random() - 0.5) * 6;
+      G.fx.smoke.emit(x, PAD + 1 + Math.random(), z, 0.3, 1.4 + Math.random(), 0, 4 + Math.random() * 2, 0.5, 3.5, '#9aa0a8', '#4a4e54', 0.35, -0.12, 0.9);
+    });
+    // the squad: one operator per player, in a loose line on the pad facing the landing helicopter
+    const squad = [];
+    const players = [...G.players.values()].slice(0, 4);
+    players.forEach((p, i) => {
+      const m = Actor.build('operator', 101 + (p.slot ?? i) * 37, w.root, { stripe: CONFIG.hud.STRIPES[(p.slot ?? i) % 4] });
+      m.arm('mk7');
+      m.a.setLowReady(true);
+      m.at(0.6 + i * 1.1, PAD, 2.4 + (i % 2) * 0.5, facing(0.6 + i * 1.1, 2.4, -4.5, -1));
+      squad.push(m); this.actors.push(m);
+      if (p.local && p.c) p.c.root.visible = false;
+    });
+    // Marsh: the gameplay figure hidden, a new one in her foil blanket where she sat
+    const m0 = fin && fin.marsh ? fin.marsh.pos.clone().setY(PAD) : V(...HW.finale.MARSH_LAND);
+    if (fin && fin.marsh) fin.marsh.c.root.visible = false;
+    const marsh = Actor.build('marsh', 61, w.root).at(m0.x, PAD, m0.z, facing(m0.x, m0.z, 0, 14));
+    if (marsh.c.setBlanket) marsh.c.setBlanket(true);
+    marsh.a.setBase('marshBlanket', { fade: 0 });
+    this.actors.push(marsh);
+    // ---- 1. 0-8 s: low on the deck, the last drops past the steam; Wraith 1 touches down; Mercer steps out
+    f.extractionLand(7.6);
+    this.shot({ dur: 8.2, fov: 44, ease: 'linear', pos: [[-11.5, PAD + 0.6, 7.5], [-10.6, PAD + 0.9, 6.2]], look: [[2, PAD + 2.4, -2], [-1.5, PAD + 3.2, -2]] });
+    this.black(0, 1.6);
+    await this.wait(8.0);
+    const w1 = f.w1;
+    w1.m.setDoor('left', 1);
+    if (this.cabin && this.cabin.mercer) this.cabin.mercer.c.root.visible = false;
+    const door = w1.toWorld(V(-HW.lobby.DOOR_OFF - 0.4, 0, -0.3), V(0, 0, 0)).setY(PAD);
+    const mercer = Actor.build('mercer', 41, w.root).at(door.x, PAD, door.z, facing(door.x, door.z, squad[0].pos.x, squad[0].pos.z));
+    this.actors.push(mercer);
+    // ---- 2. 8-20 s: paramedics and police up the pad stairs; hostages led out below; Marsh nods at the squad
+    const crew = [];
+    const up = [[0, 0.5, 15.4], [0, PAD, 11], [0, PAD, 8.4]];
+    const kinds = ['police', 'paramedic', 'police', 'paramedic', 'paramedic', 'police'];
+    kinds.forEach((k, i) => {
+      const x = this.extraCrew(k, 300 + i * 13, up, i);
+      crew.push(x);
+    });
+    // two paramedics go to Marsh; the police to the squad and, in the arrest version, to Rook
+    const rk = fin && fin.rook;
+    crew[1].then = [[[m0.x - 0.8, m0.z + 0.9]], 1.6, (x) => { x.yaw = facing(x.pos.x, x.pos.z, m0.x, m0.z); x.a.setBase('guestCower', { fade: 0.4 }); }];
+    crew[3].then = [[[m0.x + 0.9, m0.z + 0.6]], 1.6, (x) => { x.yaw = facing(x.pos.x, x.pos.z, m0.x, m0.z); }];
+    if (arrested && rk) {
+      const rp = rk.pos;
+      crew[0].then = [[[rp.x - 0.9, rp.z + 0.4]], 1.7, (x) => { x.yaw = facing(x.pos.x, x.pos.z, rp.x, rp.z); }];
+      crew[2].then = [[[rp.x + 0.8, rp.z + 0.9]], 1.7, (x) => { x.yaw = facing(x.pos.x, x.pos.z, rp.x, rp.z); }];
+    } else {
+      crew[0].then = [[[1.0, 5.6]], 1.6];
+      crew[2].then = [[[-2.4, 4.4]], 1.6];
+    }
+    crew[4].then = [[[-1.5, 7.2]], 1.5];
+    crew[5].then = [[[2.5, 7.6]], 1.5];
+    // hostages out of the stair B door on the roof below, a police officer leading them
+    const out = [];
+    const lead = Actor.build('police', 401, w.root).at(8.6, 0, -3, -Math.PI / 2);
+    this.actors.push(lead);
+    lead.walk([[11.4, -1.6], [14.5, 3.5]], 1.2);
+    for (let i = 0; i < 5; i++) {
+      const g = Actor.build(i % 2 ? 'guestFemale' : 'guestMale', 500 + i * 7, w.root).at(8.4, 0, -3, -Math.PI / 2);
+      if (g.c.setSkirt) g.c.setSkirt('stand');
+      out.push(g); this.actors.push(g);
+      this.at(1.2 + i * 1.3, () => g.walk([[10.8, -1.8 + i * 0.2], [13.2 + (i % 2) * 0.6, 3.2 + i * 0.9]], 1.1));
+    }
+    this.shot({ dur: 12, fov: 42, ease: 'inOut', pos: [[2.6, PAD + 2.7, -7.4], [3.4, PAD + 2.3, -5.6]], look: [[0.5, PAD - 0.4, 8.5], [m0.x, PAD + 0.4, m0.z]] });
+    await this.wait(7.0);
+    // Marsh, wrapped in the foil, looks up at the squad and nods
+    this.shot({ dur: 5, fov: 30, ease: 'out', pos: [[m0.x - 2.6, PAD + 1.2, m0.z - 2.2], [m0.x - 2.2, PAD + 1.15, m0.z - 1.9]], look: [[m0.x, PAD + 0.85, m0.z], [m0.x, PAD + 0.9, m0.z]] });
+    marsh.yaw = facing(m0.x, m0.z, squad[0].pos.x, squad[0].pos.z);
+    const nod = { t: 0 };
+    this.at(1.8, () => { this.stepHooks.push((dt) => { nod.t += dt; marsh.a.setLook(0, nod.t < 1.2 ? -0.35 * Math.sin(Math.min(1, nod.t / 1.2) * Math.PI) : 0); }); });
+    await this.wait(5.0);
+    // ---- 3. 20-35 s: Mercer walks up to the squad
+    const sq0 = squad[0].pos, mx = sq0.x - 1.6, mz = sq0.z - 1.8;
+    mercer.walk([[mx, mz]], 1.3, (x) => { x.yaw = facing(x.pos.x, x.pos.z, sq0.x, sq0.z); });
+    for (const m of squad) m.yaw = facing(m.pos.x, m.pos.z, mx, mz);
+    // d: from Mercer's mark towards the point man; e: square to it (the side away from the rest of the line)
+    const dl = Math.hypot(sq0.x - mx, sq0.z - mz), dx = (sq0.x - mx) / dl, dz = (sq0.z - mz) / dl, ex = dz, ez = -dx;
+    const ots = (back, side, y) => [sq0.x + dx * back + ex * side, PAD + y, sq0.z + dz * back + ez * side];
+    this.shot({ dur: 6, fov: 38, ease: 'inOut', pos: [ots(1.3, 1.2, 1.7), ots(1.0, 0.95, 1.66)], look: (k, t, out) => mercer.joint('head', out) });
+    await this.voice('hw_end_01', {}, 5.0);
+    // the reverse: past Mercer's shoulder on to the squad
+    const rev = (back, side, y) => [mx - dx * back + ex * side, PAD + y, mz - dz * back + ez * side];
+    this.shot({ dur: 6, fov: 34, ease: 'linear', pos: [rev(1.2, 1.0, 1.68), rev(1.1, 0.9, 1.66)], look: [[sq0.x + ex * -0.6, PAD + 1.5, sq0.z + ez * -0.6]] });
+    if (arrested && rk) this.at(0.4, () => this.shot({ dur: 4.5, fov: 36, ease: 'inOut', pos: [[rk.pos.x - 2.6, PAD + 1.5, rk.pos.z + 2.2], [rk.pos.x - 2.2, PAD + 1.3, rk.pos.z + 1.8]], look: [[rk.pos.x, PAD + 0.3, rk.pos.z]] }));
+    await this.voice(arrested ? 'hw_end_02a' : 'hw_end_02b', {}, 4.5);
+    this.shot({ dur: 5, fov: 30, ease: 'linear', pos: [ots(0.7, 0.8, 1.66), ots(0.6, 0.72, 1.65)], look: (k, t, out) => mercer.joint('head', out) });
+    await this.voice('hw_end_03', {}, 4.0);
+    // ---- 4. 35-50 s: the crane back from the roof: the wreck, the squad's silhouettes, out to the whole tower in the moonlight
+    this.shot({ dur: 15, fov: [44, 38], ease: 'inOut', pos: [[4, PAD + 9, 16], [30, 40, 80], [150, -20, 330], [260, -90, 480]], look: [[2, PAD, 1], [0, -10, 0], [0, -90, 0], [0, -120, 0]] });
+    await this.wait(14.6);
+    // ---- 5. 50-60 s: the title; fade out
+    this.titleSlam('OPERATION HIGHWIRE — COMPLETE').classList.add('long');
+    a.cue('swell');
+    await this.wait(7.5);
+    this.black(1, 2.2);
+    await this.wait(2.4);
+  }
+  /** One of the extraction's paramedics or police, up the pad's south stairs to the deck (its own walk on the steps), then on to x.then. */
+  extraCrew(kind, seed, up, i) {
+    const w = this.w;
+    const x = Actor.build(kind, seed, w.root);
+    const lane = (i % 2 ? 0.45 : -0.45);
+    const way = new Way(up.map((q) => V(q[0] + lane, q[1], q[2])));
+    x.at(way.pts[0].x, way.pts[0].y, way.pts[0].z, Math.PI);
+    this.actors.push(x);
+    const go = { s: -i * 1.4 };
+    x.then = null;      // [points, speed, onEnd]: where to walk on to once up on the deck
+    this.stepHooks.push((dt) => {
+      if (x.route) return;
+      if (go.s >= way.total) { if (x.then) { const t = x.then; x.then = null; x.walk(t[0], t[1], t[2]); } return; }
+      go.s += 1.6 * dt;
+      if (go.s < 0) { x.c.root.visible = false; return; }
+      x.c.root.visible = true;
+      way.at(go.s, x.pos);
+      way.dir(go.s, _v);
+      x.yaw = Math.atan2(-_v.x, -_v.z);
+      x.a.setLocomotion(go.s < way.total ? 1.6 : 0, false);
+    });
+    return x;
   }
 }

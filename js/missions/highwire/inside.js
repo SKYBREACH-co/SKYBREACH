@@ -7,11 +7,13 @@
 //             the walker; walking on to a new floor shows its name. F (held) works the floors' interactions: the plant
 //             room's breaker, Rook's card, the lift doors, clipping on to the beam (Mission 1's interaction framework).
 //             A flight that is chained or rigged says so when you walk up to it. Up the stair bulkhead on to the roof,
-//             the walker carries on in third person (hwRoof), and the roof's stairs bring you back down here.
+//             the walker carries on in third person (hwRoof), and the roof's stairs bring you back down here. In the
+//             finale (FINALE, CRASH) the squad stays in first person out on the roof and the helipad, with the roof's
+//             hazards: the rotor wash's push, the wind at the parapet, the BMU gap and the pad's rim into its net.
 import * as THREE from 'three';
 import { G } from '../../state.js';
 import { CONFIG } from '../../config.js';
-import { registerStates } from '../../entities/player.js';
+import { registerStates, STATES } from '../../entities/player.js';
 import { damp, lerp, DEG } from '../../utils.js';
 import { HW } from './config.js';
 import { TowerWalker } from './physics/walker.js';
@@ -29,6 +31,16 @@ const _right = new THREE.Vector3();
 /** What a shut flight tells you (the link's blocked reason). */
 const BLOCKED = { chained: 'CHAINED AND PADLOCKED — NO WAY THROUGH HERE', rigged: 'Rigged with explosives. Find another way.' };
 const BLOCKED_R = 1.6;
+const _wp = new THREE.Vector3(), _mv = new THREE.Vector3();
+const _wash = { k: 0, force: new THREE.Vector3(), dir: new THREE.Vector3() };
+/** Out in the open air: on the roof (outside the penthouse) or on the helipad. */
+function openAir(w) {
+  const L = w.link ? null : w.level;
+  if (w.link) return w.link.kind === 'padStairs';
+  if (!L || (L.id !== 'roof' && L.id !== 'pad')) return false;
+  const P = HW.tower.PENTHOUSE;
+  return L.id === 'pad' || !(Math.abs(w.pos.x) < P.x[1] && Math.abs(w.pos.z) < P.z[1]);
+}
 
 /** The floor's name for the HUD (the level's own name, or its id). */
 function levelName(L) { return L ? (HW.levels[L.id] && HW.levels[L.id].name) || L.name || L.id.toUpperCase() : ''; }
@@ -73,6 +85,7 @@ registerStates({
       G.audio.setSpace('bay');
       tower().fleet.setRiding(null);
       p.hwLevel = w.level;
+      p.hwOpen = false;
       p.bobAmp = 0;
       p.locked = false;
       // inside the tower: no longer a target for anyone outside (the roof's sentries)
@@ -87,6 +100,25 @@ registerStates({
       if (!downed && !still && inp.pressed('crouch')) p.hwCrouch = !p.hwCrouch;
       const mv = still ? ZERO : inp.axis('move');
       w.speedMult = downed ? 0.28 : stunned ? 0.4 : 1;
+      // the finale in the open: the Corsair's rotor wash pushes you outwards and slows you walking into it; the
+      // storm's wind pushes at the parapet (crouch to brace)
+      const F = G.phases.finale, open = !!(F && F.firstPerson) && openAir(w);
+      let edgeK = null;
+      if (open) {
+        const fleet = tower().fleet;
+        fleet.wash.at(_wp.copy(w.pos).setY(w.pos.y + 1), _wash);
+        if (_wash.k > 0) w.ext.addScaledVector(_wash.force, 1 / HW.fastrope.MASS);
+        _mv.set(w.vel.x, 0, w.vel.z);
+        if (_mv.lengthSq() > 0.01) w.speedMult *= fleet.wash.walkMult(w.pos, _mv.normalize());
+        if (!p.hwAim) p.hwAim = { cur: null, act: null, last: -99, shots: 0, drift: new THREE.Vector3() };
+        edgeK = STATES.hwRoof.wind(p, w, dt);
+      } else w.drift.set(0, 0, 0);
+      if (open !== !!p.hwOpen) {
+        p.hwOpen = open;
+        G.audio.setSpace(open ? 'outside' : 'bay');
+        body(p).exposed = open;
+        if (!open) G.audio.loop('hwEdgeWind', { gain: 0 });
+      }
       w.runBlock = Math.max(0, (w.runBlock || 0) - dt);
       w.step({ move: stunned ? { x: mv.x * 0.3, y: mv.y * 0.3 } : mv, run: !downed && inp.held('run') && mv.y > 0.3 && w.runBlock <= 0,
         crouch: p.hwCrouch || downed, strafe: true }, r.yaw, dt);
@@ -112,9 +144,23 @@ registerStates({
       const ph = w.stepPhase * Math.PI;
       r.bob.set(Math.cos(ph) * p.bobAmp * 0.5, -Math.abs(Math.sin(ph)) * p.bobAmp, 0);
       r.target.set(w.pos.x, w.pos.y + (downed ? 0.38 : w.eye()), w.pos.z);
-      // up the bulkhead's stairs and out on to the roof: third person again (and back to ROOF from the plant room)
+      // over an open edge in the finale: the BMU gap is a fatal fall, the helipad's rim drops you into its net
+      let gust = null;
+      if (open) {
+        const edge = STATES.hwRoof.overEdge(w);
+        if (edge) {
+          if (edge.kind === 'gap') p.setState('hwFall', { pos: w.pos.clone(), vel: _wp.set(w.vel.x + w.push.x + w.drift.x, 0, w.vel.z + w.push.z + w.drift.z).addScaledVector(edge.out, HW.falls.OUT_V).clone(), yaw: r.yaw });
+          else p.setState('hwNet', { pos: w.pos.clone(), out: edge.out.clone(), yaw: r.yaw });
+          return;
+        }
+        const storm = tower().storm;
+        G.audio.loop('hwEdgeWind', { gain: edgeK.sound * (1 - storm.indoor), gust: storm.gust.k });
+        if (edgeK.push > 0.05 && !p.hwCrouch && (storm.gust.phase === 'warn' || storm.gust.phase === 'peak')) gust = 'GUST AT THE PARAPET — CROUCH (C) TO BRACE';
+      }
+      // up the bulkhead's stairs and out on to the roof: third person again (and back to ROOF from the plant room);
+      // in the finale the squad stays in first person out there
       const L = w.link ? null : w.level;
-      if (L && L.id === 'roof') {
+      if (L && L.id === 'roof' && !(F && F.firstPerson)) {
         p.setState('hwRoof', { keepWalker: true, keepCamera: true });
         G.phases.leavePlant(p);
         return;
@@ -138,7 +184,7 @@ registerStates({
       const pick = downed || still ? null : pickInteraction(p, list);
       releaseHold(p, pick, list);
       if (pick && stepInteraction(p, pick, dt)) return;
-      if (!pick) p.ui.info.hint = G.phases.route.hint(p) || this.blockedHint(w);
+      if (!pick) p.ui.info.hint = gust || G.phases.route.hint(p) || this.blockedHint(w);
     },
     /** Walking up to a flight that is shut: why. */
     blockedHint(w) {
@@ -161,6 +207,8 @@ registerStates({
       const r = G.rig;
       r.offsetLocal.set(0, 0, 0); r.bob.set(0, 0, 0); r.rollTarget = 0;
       p.locked = false;
+      if (p.hwOpen) { p.hwOpen = false; G.audio.loop('hwEdgeWind', { gain: 0 }); }
+      if (p.hwWalk) p.hwWalk.drift.set(0, 0, 0);
       if (G.combat && next !== 'hwInside' && next !== 'kia') G.combat.setEnabled(false);
     }
   }

@@ -134,7 +134,7 @@ export class Finale {
     const wrap = el('div', 'db-wrap');
     const head = el('div', 'db-head');
     head.append(el('div', 'db-title stencil', 'MISSION COMPLETE'),
-      el('div', 'db-sub', 'OPERATION NIGHTJAR  ·  ' + String(s.difficulty).toUpperCase() + '  ·  ' + formatTime(s.seconds) + (G.daily ? '  ·  DAILY' : '')));
+      el('div', 'db-sub', (s.title || 'OPERATION NIGHTJAR') + '  ·  ' + String(s.difficulty).toUpperCase() + '  ·  ' + formatTime(s.seconds) + (G.daily ? '  ·  DAILY' : '')));
     const main = el('div', 'db-main');
     // rating and total
     const rate = el('div', 'db-rating panel');
@@ -158,16 +158,17 @@ export class Finale {
     // stats
     const st = s.stats, stats = el('div', 'db-stats panel');
     stats.append(el('div', 'label', 'STATS'));
-    const rows = [['Time', formatTime(s.seconds)], ['Accuracy', s.accuracy + '%'], ['Shots fired', st.shots], ['Headshots', st.headshots],
+    // a mission's own rows and medal table (Mission 2's summary carries them; Mission 1's are these)
+    const rows = s.rows || [['Time', formatTime(s.seconds)], ['Accuracy', s.accuracy + '%'], ['Shots fired', st.shots], ['Headshots', st.headshots],
       ['Neutralised', st.neutralised], ['Zip-tied', st.zipTies], ['Knife and takedowns', st.knifeKills], ['Flashbangs', st.flashbangs],
       ['Civilians hit', s.civilians], ['Hull integrity', Math.round(s.hull) + '%'], ['Captain', s.captain ? 'Unharmed' : 'Injured']];
     for (const [k, v] of rows) { const row = el('div', 'db-row'); row.append(el('span', '', k), el('b', '', String(v))); stats.appendChild(row); }
     main.append(rate, pts, stats);
     // medals: earned ones lit
-    const medals = el('div', 'db-medals');
-    for (const id in MEDALS) {
+    const medals = el('div', 'db-medals'), table = s.medalTable || MEDALS;
+    for (const id in table) {
       const m = el('div', 'db-medal' + (s.medals.includes(id) ? ' on' : ''));
-      m.append(el('b', '', MEDALS[id].name), el('span', '', MEDALS[id].desc));
+      m.append(el('b', '', table[id].name), el('span', '', table[id].desc));
       medals.appendChild(m);
     }
     wrap.append(head, main, medals);

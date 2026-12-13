@@ -44,8 +44,9 @@ export const HIGHWIRE_CLIPS = {
     thighL:[[0,30,0,0],[0.25,110,0,0],[0.75,110,0,0],[1,0,0,0]], thighR:[[0,30,0,0],[0.25,110,0,0],[0.75,110,0,0],[1,0,0,0]],
     shinL:[[0,-40,0,0],[0.25,-140,0,0],[0.75,-140,0,0],[1,0,0,0]], shinR:[[0,-40,0,0],[0.25,-140,0,0],[0.75,-140,0,0],[1,0,0,0]] } },
 
-  // The crawl code lays the root flat, belly down. Right leg drags straight (wounded).
-  rookCrawl: { duration: 1.4, loop: true, speed: 0.35, keys: {
+  // Belly down (the whole body turned -90 deg about X, the pelvis 0.14 m off the deck), head first; the right leg drags
+  // straight (wounded).
+  rookCrawl: { duration: 1.4, loop: true, speed: 0.35, rootRot: [[0,-90,0,0]], rootY: [[0,-0.78],[0.7,-0.775],[1.4,-0.78]], keys: {
     head:[[0,30,0,0]],
     upperArmL:[[0,150,0,-20],[0.7,95,0,-35],[1.4,150,0,-20]], foreArmL:[[0,10,0,0],[0.7,70,0,0],[1.4,10,0,0]],
     upperArmR:[[0,95,0,35],[0.7,150,0,20],[1.4,95,0,35]], foreArmR:[[0,70,0,0],[0.7,10,0,0],[1.4,70,0,0]],
@@ -222,6 +223,11 @@ export const HIGHWIRE_CLIPS = {
     upperArmL:[[0,35,0,-10]], foreArmL:[[0,55,0,0]], handL:[[0,-10,0,0]], upperArmR:[[0,10,0,12]], foreArmR:[[0,30,0,0]] } },
 
   // ---------------------------------------------------------------- Rook and Marsh
+  // Marsh at the end: kneeling upright on the deck, the foil blanket clutched closed at her chest, head bowed, breathing
+  marshBlanket: { duration: 4.0, loop: true, rootY: [[0,-0.42],[2,-0.43],[4,-0.42]], flatFoot: true, keys: {
+    spine:[[0,-6,0,0],[2,-7,0,0],[4,-6,0,0]], chest:[[0,-4,0,0],[2,-2,0,0],[4,-4,0,0]], head:[[0,-16,0,0],[2,-13,4,0],[4,-16,0,0]],
+    thighL:[[0,0,0,-6]], thighR:[[0,0,0,6]], shinL:[[0,-92,0,0]], shinR:[[0,-92,0,0]],
+    upperArmL:[[0,6,0,10]], upperArmR:[[0,6,0,-10]], foreArmL:[[0,128,-34,0]], foreArmR:[[0,128,34,0]], handL:[[0,-10,0,0]], handR:[[0,-10,0,0]] } },
   // Rook walks at 1.1 m/s, left hand gripping Marsh's right upper arm, the pistol forward in the right
   rookDrag: { duration: 1.1, loop: true, speed: 1.1, events: [[0,'stepL'],[0.55,'stepR']], rootY: [[0,-0.01],[0.27,0.015],[0.55,-0.01],[0.82,0.015],[1.1,-0.01]], keys: {
     pelvis:[[0,0,4,0],[0.55,0,-4,0],[1.1,0,4,0]], spine:[[0,-4,0,0]], chest:[[0,-2,18,0]], head:[[0,0,-16,0],[0.55,2,-10,0],[1.1,0,-16,0]],
@@ -241,8 +247,8 @@ export const HIGHWIRE_CLIPS = {
     thighL:[[0,0,0,0],[0.3,80,0,0],[0.6,50,0,0],[1.0,10,0,0],[1.4,0,0,0]], shinL:[[0,0,0,0],[0.3,-90,0,0],[0.6,-60,0,0],[1.0,-10,0,0],[1.4,0,0,0]],
     thighR:[[0,0,0,0],[0.6,-20,0,0],[1.0,40,0,0],[1.4,0,0,0]], shinR:[[0,0,0,0],[0.6,-30,0,0],[1.0,-80,0,0],[1.4,0,0,0]],
     upperArmL:[[0,10,0,-8],[0.4,150,0,-10],[1.0,100,0,-10],[1.4,20,0,-8]], foreArmL:[[0,10,0,0],[0.4,30,0,0],[1.0,80,0,0],[1.4,20,0,0]] } },
-  // face down on the deck, wrists pulled behind the back for the cuffs (the arrest code lays the root flat)
-  rookArrested: { duration: 3.0, loop: true, keys: {
+  // face down on the deck (as the crawl), wrists pulled behind the back for the cuffs
+  rookArrested: { duration: 3.0, loop: true, rootRot: [[0,-90,0,0]], rootY: [[0,-0.79],[1.5,-0.785],[3,-0.79]], keys: {
     head:[[0,40,-30,0],[1.5,42,-28,0],[3,40,-30,0]], spine:[[0,4,0,0]],
     upperArmL:[[0,-60,0,-20]], foreArmL:[[0,110,0,30]], upperArmR:[[0,-60,0,20]], foreArmR:[[0,110,0,-30]],
     thighL:[[0,0,0,-8]], thighR:[[0,0,0,8]], shinL:[[0,-6,0,0]], shinR:[[0,-8,0,0]], footL:[[0,60,0,0]], footR:[[0,60,0,0]] } },

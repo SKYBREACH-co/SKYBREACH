@@ -302,8 +302,14 @@ export const HW = {
       accuracy: 0.15, gap: [1.0, 2.0], close: 9, blindFor: 4 },
     sentry: { hp: 80, weapon: 'ar9' },
     tech: { hp: 60 },
-    gunner: { hp: 100, weapon: 'k60' },
-    rook: { hp: 300, armour: 0.5, weapon: 'rookPistol', crawl: 0.35, height: 1.88 },
+    // the Corsair's door gunner: seated on the sill of the right door beside the pintle; a factor on Mission 1's hit
+    // roll for each K-60 round (as the Heavy's), bursts and the gaps between them (s), how far he can swing the gun
+    // either side of the door and up or down (degrees), how far he can see (m); sit: his root below the seat point (m);
+    // fallOut: how hard (m/s) a dead man lurches out of the door
+    gunner: { hp: 100, weapon: 'k60', accuracy: 0.2, burst: [0.6, 1.4], gap: [1.0, 2.0], arc: 75, pitch: [-65, 15], range: 70,
+      sit: 0.40, fallOut: 2.5 },
+    // Rook: his armour takes every round but one to the head x0.5; crawl speed after the crash (m/s); his flinch
+    rook: { hp: 300, armour: 0.5, weapon: 'rookPistol', crawl: 0.35, height: 1.88, flinch: 0.35 },
     HELMET_RANGE: 10,
     // cover: seconds a player holds one spot (within camp metres) behind cover before a frag comes; aim: the miss radius
     // at no accuracy (shrinking with the difficulty's accuracy); flight: seconds in the air (clamped), the rest of the fuse rolling
@@ -445,14 +451,44 @@ export const HW = {
     ARREST_HOLD: 1.5, ARREST_DIST: 1.5,
     FIRE_R: 4, FIRE_DPS: 20,
     DEBRIS: { n: 3, len: 2, speed: 40 },
-    CRASH_SLOWMO: 0.3, CRASH_SLOWMO_T: 3.0
+    CRASH_SLOWMO: 0.3, CRASH_SLOWMO_T: 3.0,
+    // the reveal comes this long after the vault ends (the banner has its moment); at the stair B checkpoint Rook is
+    // already this far (m) along his path, Marsh half a metre ahead of him and to his left
+    REVEAL_AFTER: 2.5, ROOK_LEAD: 7, MARSH_AHEAD: 0.5, MARSH_SIDE: 0.35,
+    // Rook drags her at 1.1 m/s (rookDrag), faster once his cover is down; his pistol at anyone within range, a shot
+    // every so often (s)
+    ROOK_SPEED: 1.1, ROOK_HURRY: 1.7, ROOK_RANGE: 30, ROOK_FIRE: [1.0, 2.2],
+    // F1 to F4 in the open under the storm see this far (m); at the door Marsh is pushed up first, he follows after (s)
+    SIGHT: 40, BOARD_GAP: 0.8,
+    // boarding: the Corsair settles to this height (its skids just off the deck) and he climbs in at its door (Corsair
+    // frame x, z); the gunner turns the helicopter towards the squad, within this many degrees of north
+    BOARD_Y: 6.4, DOOR_STEP: [1.75, -0.55], HOVER_YAW: 50,
+    // the Corsair's arrival: begun with the reveal, it reaches the hover this long after the reveal's 15 s; at a
+    // restart from stair B it is already this far along its spline (0..1) and takes this long over the rest
+    ARRIVE_AFTER: 3, ARRIVE_FROM: 0.8, ARRIVE_RESTART: 5,
+    // s after the squad comes out of the stair B door before F1 to F4 open fire (they are watching Rook's back)
+    FIRST_HOLD: 1.5,
+    // the round-stopping hull (Corsair frame boxes: x, y, z ranges); the right door is open where the gunner sits
+    HULL: [[[-1.0, 0.2], [0.25, 2.05], [-5.2, 1.2]], [[0.2, 1.0], [0.25, 2.05], [-5.2, -1.9]], [[0.2, 1.0], [0.25, 2.05], [-0.1, 1.2]],
+      [[-0.45, 0.45], [0.7, 1.7], [1.2, 6.2]]],
+    // the crash: Marsh tumbles out of the door this long into the spin and lands in this many seconds; Rook drags himself
+    // out of the wreck this long after the impact and crawls towards the pad's centre; the fireball's blast; the fire
+    MARSH_OUT: 0.6, MARSH_FLIGHT: 1.4, CRAWL_AFTER: 3.0, CRAWL_TO: [0, 6, 1], FIREBALL: { radius: 6, damage: 120 },
+    // the data core's case (the drill finished first), thrown clear of the wreck on to the deck (TF, outside the fire):
+    // hold F this long within this distance of it; once Rook is dealt with the squad has this long after the impact
+    // to find it before the extraction
+    CORE_HOLD: 3.0, CORE_R: 2.0, CORE_AT: [6.6, 6.1, -3.6], CORE_GRACE: 15,
+    // from Rook dealt with to the extraction (s)
+    END_AFTER: 2.5,
+    // the crash's wide shot (TF): where the camera stands and what it looks at, while time runs at 0.3x
+    CRASH_CAM: { pos: [-14, 9.5, 14], look: [6, 7, -1], fov: 50 }
   },
 
   checkpoints: {
     roof: { id: 'roof', name: 'ROOF', pos: [0, 6, 4], yaw: Math.PI },
     balcony: { id: 'balcony', name: 'SKY LOUNGE', pos: [0, -12.6, 19], yaw: 0 },
     vault: { id: 'vault', name: 'FLOOR 59', pos: [-1, -21.0, -4], yaw: Math.PI },
-    stairB: { id: 'stairB', name: 'STAIR B', pos: [9.5, 0, -3], yaw: -Math.PI / 2 }
+    stairB: { id: 'stairB', name: 'STAIR B', pos: [9.5, 0, -3], yaw: Math.PI * 0.95 }    // facing south down Rook's way, the pad on the right
   },
 
   // ---------------------------------------------------------------- Hawk and the Overwatch role

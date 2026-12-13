@@ -320,7 +320,9 @@ export const HW = {
     HOSTAGE_FIRST: { reach: 3.2, sight: 15 },
     FLANK_AFTER: 3,                 // seconds out of sight before the second man on a target goes round by the other level
     SUPPRESS: { near: 2, add: 25, decay: 40, at: 50, sway: 1.5 },
-    POWER: { lit: 25, dark: 10, cone: 30, detect: 0.6, nvgAccuracy: 0.6, lights: 6 },
+    // the power cut: sight lit / dark metres, cone degrees, detection and accuracy factors, real lights; a hostile's
+    // muzzle flash in the dark marks him for the squad for reveal seconds
+    POWER: { lit: 25, dark: 10, cone: 30, detect: 0.6, nvgAccuracy: 0.6, lights: 6, reveal: 1.5 },
     ROPE_HIT: 0.5,
     SURRENDER_TECH: 8,
     PLANT_HEAR: 0.5

@@ -413,26 +413,32 @@ export class HighwireHud {
     setText(E.rS, '/ ' + sc.spares * sc.magSize);
     setText(E.rE, sc.reload ? 'RELOADING' : 'MR-12');
   }
-  /** Diamonds over tagged hostiles (sentries, and anyone tagged through the glass); an arc over any sentry whose spot meter is filling. */
+  /**
+   * Diamonds over tagged hostiles (sentries, and anyone tagged through the glass); an arc over any sentry whose spot
+   * meter is filling; a flash mark over anyone whose muzzle flash gave him away in the power cut.
+   */
   updateMarks(on) {
     let n = 0;
     if (on) {
       const cam = G.rig.camera, W = window.innerWidth, H = window.innerHeight, tags = G.mission.tags;
       for (const h of G.hijackers) {
         if (!h.hostile) continue;
-        const sentry = h.role === 'sentry', tagged = tags.has(h.id);
-        if (!sentry && !tagged) continue;
+        const sentry = h.role === 'sentry', tagged = tags.has(h.id), flash = (h.revealUntil || 0) > G.time && h.alive;
+        if (!sentry && !tagged && !flash) continue;
         const meter = sentry && h.brain ? h.brain.meter || 0 : 0, alarm = sentry && h.brain && h.brain.mode === 'alarm';
-        if (!tagged && meter < 0.08 && !alarm) continue;
+        if (!tagged && !flash && meter < 0.08 && !alarm) continue;
         h.headAF(_p); _p.y += 0.45;
         _p.project(cam);
         if (_p.z > 1 || Math.abs(_p.x) > 1.05 || Math.abs(_p.y) > 1.05) continue;
         let m = this.marks[n];
-        if (!m) { m = this.marks[n] = el('div', 'mk'); m.innerHTML = '<i class="tg"></i><b class="sp"></b>'; this.markRoot.appendChild(m); }
+        if (!m) { m = this.marks[n] = el('div', 'mk'); m.innerHTML = '<i class="tg"></i><b class="sp"></b><u class="fl"></u>'; this.markRoot.appendChild(m); }
         n++;
         m.style.transform = 'translate(' + ((_p.x * 0.5 + 0.5) * W).toFixed(1) + 'px,' + ((-_p.y * 0.5 + 0.5) * H).toFixed(1) + 'px)';
         m.firstChild.style.display = tagged ? '' : 'none';
-        const sp = m.lastChild, k = alarm ? 1 : clamp(meter, 0, 1);
+        const fl = m.children[2];
+        fl.style.display = flash ? '' : 'none';
+        if (flash) fl.style.opacity = clamp((h.revealUntil - G.time) / 0.5, 0, 1).toFixed(2);
+        const sp = m.children[1], k = alarm ? 1 : clamp(meter, 0, 1);
         sp.style.display = k > 0.05 ? '' : 'none';
         sp.style.setProperty('--k', k.toFixed(2));
         sp.classList.toggle('hot', k > 0.6);

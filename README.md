@@ -289,7 +289,8 @@ takedown, +500 zip-tied, −500 a civilian hit) and civilian-hit limit, on each 
 - **Suppression.** Every K-60 round passing within 2 m of you adds 25 to a meter that drains at 40 a second. Above 50
   the edges of the view blur, the colour drains and your aim sways 1.5× as much.
 - **In the power cut** a merc sees 25 m inside his light's 30° cone and only 10 m outside it, detects you at 0.6×, and
-  hits you at 0.6× while you wear night vision. Muzzle flashes give positions away. Up to six weapon lights are real
+  hits you at 0.6× while you wear night vision. His weapon light gives him away, and so does his muzzle flash: anyone
+  who fires in the dark is marked with an orange ring for 1.5 s. Up to six weapon lights are real
   lights at once (the nearest casts shadows on High and Ultra). In the plant room the noise halves everyone's hearing.
 
 **The gala's hostages.** 96 guests and waiting staff kneel in rows in front of the stage, hands on heads. The squad's

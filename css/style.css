@@ -662,6 +662,7 @@ body.menu-open #hud { opacity: 0; transition: opacity 0.15s; }
 .hw-marks { inset: 0; transition: none; }
 .hw-marks .mk { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .hw-marks .tg { position: absolute; left: -7px; top: -7px; width: 12px; height: 12px; border: 2px solid var(--amber); transform: rotate(45deg); box-shadow: 0 0 3px #000; }
+.hw-marks .fl { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; border: 2px dotted #FF7A3A; box-shadow: 0 0 6px rgba(255,122,58,0.8), inset 0 0 4px rgba(255,122,58,0.6); }
 .hw-marks .sp { position: absolute; left: -14px; top: -30px; width: 28px; height: 14px; overflow: hidden; }
 .hw-marks .sp::before { content: ''; position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; box-sizing: border-box; border: 3px solid transparent;
   border-top-color: #FFD24A; border-left-color: #FFD24A; border-right-color: #FFD24A; opacity: calc(0.35 + var(--k) * 0.65); clip-path: inset(0 calc(100% - var(--k) * 100%) 0 0); }

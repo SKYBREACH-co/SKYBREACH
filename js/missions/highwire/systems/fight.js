@@ -35,6 +35,12 @@ export class FightSystem {
     // Elena Marsh counts as a civilian, and her death fails the mission at once (whoever killed her)
     hwOn('civilian:dead', (d) => { if (d.victim && d.victim.marsh) { G.mission.highwire.marsh = 'dead'; G.phases.fail('marsh'); } });
     hwOn('ai:alarm', (d) => this.onAiAlarm(d));
+    // in the power cut every muzzle flash gives the shooter away: the HUD marks him for a moment
+    hwOn('npc:shot', (d) => {
+      if (G.world.cabin.mode !== 'dark') return;
+      const h = G.hijackers.find((x) => x.id === d.id);
+      if (h && h.role !== 'sentry') h.revealUntil = G.time + HW.hostiles.POWER.reveal;
+    });
     hwOn('breach:blow', (d) => {
       const hw = G.mission.highwire;
       if (d.panes) hw.loungeBreachAt = G.time;

@@ -11,7 +11,8 @@ import { codeGlyph } from '../input.js';
 // the 3 x 3 block round K, row by row; K itself is the centre
 const GRID = ['KeyU', 'KeyI', 'KeyO', 'KeyJ', 'KeyK', 'KeyL', 'KeyM', 'Comma', 'Period'];
 const SUPPRESS = new Set(GRID);
-const ACTIVE = new Set(['lobby', 'ramp', 'freefall', 'tow', 'roof', 'peek', 'override', 'interior', 'pilot']);
+/** The player states the wheel opens in (a mission adds its own while it is active). */
+export const COMMS_STATES = new Set(['lobby', 'ramp', 'freefall', 'tow', 'roof', 'peek', 'override', 'interior', 'pilot']);
 
 export class CommsWheel {
   constructor(parent) {
@@ -26,8 +27,9 @@ export class CommsWheel {
       if (def) {
         cell.innerHTML = '<span class="key">' + codeGlyph(code) + '</span><b></b>';
         cell.querySelector('b').textContent = def.text;
-        cell.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.choice = def; this.highlight(); this.send(); this.close(); });
-        this.cells.set(def.id, cell);
+        // the call is looked up when it is chosen: a mission may give a key a call of its own
+        cell.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.choice = COMMS.find((c) => c.code === code); this.highlight(); this.send(); this.close(); });
+        this.cells.set(code, cell);
       } else cell.innerHTML = '<span class="label">COMMS</span>';
       grid.appendChild(cell);
     }
@@ -39,7 +41,7 @@ export class CommsWheel {
 
   canOpen() {
     const p = G.local;
-    return !!p && !G.paused && !G.cinematic && ACTIVE.has(p.state) && !(G.menus && G.menus.isOpen()) && !G.mission.outPlayers.has(p.id);
+    return !!p && !G.paused && !G.cinematic && COMMS_STATES.has(p.state) && !(G.menus && G.menus.isOpen()) && !G.mission.outPlayers.has(p.id);
   }
 
   /** Per fixed step: open while the comms key is held, pick with the keys round K, send on release. */
@@ -64,6 +66,7 @@ export class CommsWheel {
 
   show(touch) {
     this.open = true; this.touch = touch; this.choice = null;
+    for (const [code, cell] of this.cells) { const def = COMMS.find((c) => c.code === code); if (def) cell.querySelector('b').textContent = def.text; }
     this.highlight();
     this.hint.innerHTML = touch ? 'Tap a call' : G.input.mode === 'pad' ? 'Point the right stick at a call, release the D-pad to send'
       : 'Press a key, release <span class="key">' + G.input.keyLabel('comms') + '</span> to send';
@@ -79,7 +82,7 @@ export class CommsWheel {
     if (G.input.suppressCodes === SUPPRESS) G.input.suppressCodes = null;
     G.input.suppressLook = false;
   }
-  highlight() { for (const [id, c] of this.cells) c.classList.toggle('sel', !!this.choice && this.choice.id === id); }
+  highlight() { for (const [code, c] of this.cells) c.classList.toggle('sel', !!this.choice && this.choice.code === code); }
 
   send() {
     const def = this.choice, p = G.local;

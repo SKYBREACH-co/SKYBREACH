@@ -296,13 +296,29 @@ export const HW = {
   // ---------------------------------------------------------------- hostiles
   hostiles: {
     merc: { hp: 100, plate: 0.6, weapon: 'ar9' },
-    heavy: { hp: 250, torso: 0.4, visorHits: 2, weapon: 'k60', speed: 0.7, burst: [3, 5], moraleBelow: 0.3, flinch: 0.3, scale: 1.12 },
+    // accuracy: a factor on Mission 1's hit roll for each K-60 round, so a sustained burst suppresses rather than shreds;
+    // gap: seconds between bursts; close: he stops walking in at this range while he can see his target
+    heavy: { hp: 250, torso: 0.4, visorHits: 2, weapon: 'k60', speed: 0.7, burst: [3, 5], moraleBelow: 0.3, flinch: 0.3, scale: 1.12,
+      accuracy: 0.15, gap: [1.0, 2.0], close: 9, blindFor: 4 },
     sentry: { hp: 80, weapon: 'ar9' },
     tech: { hp: 60 },
     gunner: { hp: 100, weapon: 'k60' },
     rook: { hp: 300, armour: 0.5, weapon: 'rookPistol', crawl: 0.35, height: 1.88 },
     HELMET_RANGE: 10,
-    GRENADE: { cover: 4, range: 15, fuse: 1.5, radius: 6, damage: 120, scatter: 4, guestRun: 3 },
+    // cover: seconds a player holds one spot (within camp metres) behind cover before a frag comes; aim: the miss radius
+    // at no accuracy (shrinking with the difficulty's accuracy); flight: seconds in the air (clamped), the rest of the fuse rolling
+    GRENADE: { cover: 4, range: 15, fuse: 1.5, radius: 6, damage: 120, scatter: 4, guestRun: 3, camp: 1.5, aim: 2.2, release: 0.45, flight: [0.55, 1.05],
+      bounce: 0.35, roll: 0.6, r: 0.04 },
+    // explosions (frags, tripwires, charges, the crash): within close x radius bodies are torn apart; impulse N·s at the
+    // centre spread over a body's mass (kg), lift the upward share of the throw; glass within paneR metres of the blast
+    // bursts; the bang carries hear metres and shakes the camera within shake metres
+    BLAST: { close: 0.4, impulse: 500, mass: 80, lift: 0.35, paneR: 1.5, hear: 40, shake: 18 },
+    // frame charges: anyone within near metres inside a pane when it blows takes damage and cuts (wound decals on Full);
+    // a merc killed within near metres of a blown exterior pane goes out through it at this chance, at speed m/s
+    CHARGE: { near: 2, damage: 60, cuts: 12, out: 0.5, speed: 4.5 },
+    // G4 and G5 take a guest as soon as they fight one of the squad they can see (within sight metres), from reach metres
+    HOSTAGE_FIRST: { reach: 3.2, sight: 15 },
+    FLANK_AFTER: 3,                 // seconds out of sight before the second man on a target goes round by the other level
     SUPPRESS: { near: 2, add: 25, decay: 40, at: 50, sway: 1.5 },
     POWER: { lit: 25, dark: 10, cone: 30, detect: 0.6, nvgAccuracy: 0.6, lights: 6 },
     ROPE_HIT: 0.5,
@@ -375,7 +391,23 @@ export const HW = {
     BRIDGE: { x: [-16.5, -8], z: [-4, -2.5] },
     CHANDELIERS: [[0, -10.5, 14], [-10, -10.5, 14], [10, -10.5, 14], [-10, -10.5, 0], [10, -10.5, 0]],
     BREACH_X: [-4.5, -1.5, 1.5, 4.5], BREACH_Y: -10.7, LAND_Y: -12.6, LAND_Z: 19,
-    GUEST_WALK: 8, GUEST_SPEED: 1.1
+    GUEST_WALK: 8, GUEST_SPEED: 1.1,
+    // the gala's hostages (systems/guests.js): a guest takes 100 damage before dying; one in ten is waiting staff;
+    // each kneels a little off the grid (jitter m, yaw rad); the 12 nearest the camera within rigRange m are full rigs,
+    // and so are the hurtRigs nearest of the wounded (frozen in their last pose beyond rigRange; past that number they
+    // drop back to the crowd, and their wounds are put back on when they are near enough for a rig again);
+    // leans (rad) of the upper body for cowering, flattened (GET DOWN) and hurt; a grenade's scramble runs at
+    // scramble m/s. Once the lounge is secure: rise s to stand, the rows of a column leave rowGap s apart, the first
+    // column start s after the secure call; everyone goes through the east service door (door: KITCHEN.doors index)
+    // to a standing place in the kitchen (two areas clear of the counters, spot m apart). The crew chief comes down
+    // from the balcony at chief.speed m/s to his post by that door and waves them through every chief.signal s.
+    GUESTS: {
+      hp: 100, staff: 0.1, jitter: 0.08, yaw: 0.2, rigs: 12, rigRange: 14, hurtRigs: 24,
+      lean: { cower: -0.45, flat: -1.15, hurt: -0.6 },
+      scramble: 3.2, rise: 1.0, rowGap: 0.7, start: 3, door: 1,
+      kitchen: [[-4.0, 4.0, -19.9, -15.9], [-4.0, 4.0, -12.9, -9.4]], spot: 0.8,
+      chief: { from: [-1.5, -12.6, 18.6], speed: 2.4, post: [9.8, -16.8, -7.6], face: [11, 2], signal: 4 }
+    }
   },
   exec: {
     MEETING: { z: [-20.5, -15.5], x: [-15, -7, 7, 15], w: 6 },

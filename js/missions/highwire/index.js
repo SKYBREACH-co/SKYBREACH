@@ -31,13 +31,18 @@ import { HIGHWIRE_CLIPS } from './clips.js';
 import { HighwireCine } from './cutscenes.js';
 import { HighwireHud } from './hud.js';
 import { Ragdoll } from '../../anim/ragdoll.js';
-import { resetHostileKit } from './ai/hostiles.js';
+import { resetHostileKit, WeaponLights } from './ai/hostiles.js';
+import { refreshOps } from '../../ai/perception.js';
 import './states.js';
 import './outside.js';
 import './facade.js';
 import './inside.js';
 import './shaft.js';
 import { TOUCH_LAYOUTS } from '../../ui/touch.js';
+import { COMMS_STATES } from '../../ui/comms.js';
+import { COMMS } from '../../config.js';
+import { resetFragKit } from './systems/grenades.js';
+import { GuestSystem } from './systems/guests.js';
 import { FP_STATES } from '../../entities/player.js';
 
 // Touch fallback buttons for Mission 2's own situations (Multiplayer, controls: SCOPE, BREATH, ...)
@@ -53,6 +58,10 @@ const HW_TOUCH = {
   // in the lift shaft: the stick lowers; F places the door charge, then BREACH
   shaft: [['BREACH', 'action', 'big'], ['BRAKE', 'run']]
 };
+/** The comms wheel in this mission: "Follow me" becomes the call for Hawk (Gameplay: Hawk), in the states it opens in. */
+const HW_COMMS = { follow: { id: 'overwatch', text: 'Overwatch, take the shot.' } };
+const HW_COMMS_STATES = ['hwRoof', 'hwInside', 'hwRappel', 'hwShaft'];
+const commsSaved = new Map();
 /** What a player carries for Mission 2 (built on use) and drops when the mission is freed. */
 const PLAYER_FIELDS = ['hwWalker', 'hwWalk', 'hwBody', 'hwRope', 'hwLand', 'hwDown', 'hwDownAt', 'hwSeat', 'hwRole', 'hwCrouch', 'hwAim', 'hwNet', 'hwFall',
   'hwRap', 'hwBreach', 'hwLevel', 'hwShaft', 'hwPlant'];
@@ -99,11 +108,13 @@ async function buildTowerWorld(root, quality, renderer, progress = () => {}, opt
     station.group.visible = false;          // shown for the lobby and the briefing's lift-off
     root.add(station.group);
   }
-  const w = { space, storm, city, exterior, roof, floors, lounge, plant, exec, shaft, vault, fleet, station, power: null, cctv: null };
+  const w = { space, storm, city, exterior, roof, floors, lounge, plant, exec, shaft, vault, fleet, station, power: null, cctv: null, lights: null };
   if (!opts.hero) {
     // the mains (the plant room's breaker, every floor's lights and the emergency red) and the security cameras
     w.power = new PowerSystem(w, root);
     w.cctv = new CctvSystem(w, renderer, quality);
+    // the hostiles' weapon lights in the power cut (the six nearest the camera are real lights)
+    w.lights = new WeaponLights(root, quality);
   }
   return w;
 }
@@ -129,6 +140,8 @@ const highwire = {
   install(G) {
     installGear(); installPeople(); installLines(); installSounds();
     Object.assign(TOUCH_LAYOUTS, HW_TOUCH);
+    for (const c of COMMS) { const r = HW_COMMS[c.id]; if (r && !commsSaved.has(c)) { commsSaved.set(c, { id: c.id, text: c.text }); Object.assign(c, r); } }
+    for (const st of HW_COMMS_STATES) COMMS_STATES.add(st);
     if (G.audio) G.audio.setExtMusic(new HighwireMusic(G.audio));
   },
   /** Take them out again, leaving Mission 1's tables exactly as they were. */
@@ -136,6 +149,9 @@ const highwire = {
     if (G.audio) G.audio.setExtMusic(null);
     uninstallSounds(); uninstallLines(); uninstallPeople(); uninstallGear();
     for (const k of Object.keys(HW_TOUCH)) delete TOUCH_LAYOUTS[k];
+    for (const [c, v] of commsSaved) Object.assign(c, v);
+    commsSaved.clear();
+    for (const st of HW_COMMS_STATES) COMMS_STATES.delete(st);
   },
 
   /** Build the world and this mission's occupants of G; report progress 0..1. */
@@ -160,6 +176,9 @@ const highwire = {
     this.cine = new HighwireCine(this);
     this.hudLayer = new HighwireHud();
     G.phases = new HighwirePhases(this);
+    // the gala's ninety-six hostages, kneeling in the Sky Lounge from the start (Mission 1's passengers' place)
+    onProgress(0.85, 'Seating the gala…');
+    G.passengers = new GuestSystem(w);
     await yieldFrame();
     onProgress(0.9, 'Warming up shaders…');
     G.render.r.compile(sc, G.render.camera);
@@ -194,11 +213,13 @@ const highwire = {
     if (G.fx) G.fx.clear();
     if (G.gore) G.gore.clear();
     for (const h of G.hijackers || []) h.dispose();
+    if (G.passengers && G.passengers.dispose) G.passengers.dispose();
     Ragdoll.active.length = 0;
     const w = this.w;
     if (w) {
       w.cctv.dispose();
       w.power.dispose();
+      w.lights.dispose();
       BAG.sweep(w.root);
       w.root.removeFromParent();
       w.space.dispose();
@@ -206,7 +227,7 @@ const highwire = {
     }
     // effects and gore made their own pooled meshes under the tower root: swept above with it
     BAG.dispose();
-    resetKit(); resetHeliTextures(); resetHostileKit();
+    resetKit(); resetHeliTextures(); resetHostileKit(); resetFragKit();
     const sc = G.world.scene;
     sc.fog = null; sc.environment = null;
     G.world.tower = null;
@@ -249,7 +270,10 @@ const highwire = {
     if (this.cine) this.cine.step(dt);
     if (G.phases) G.phases.step(dt);
     if (G.local) { G.local.step(dt); G.local.a.update(dt); }
+    // what the hostiles inside can see and hear of the squad this step (Mission 1's perception), then their brains
+    refreshOps(dt);
     for (const h of G.hijackers) h.step(dt);
+    if (G.passengers) G.passengers.step(dt);
     Ragdoll.update(dt);
     if (w.space.glass) w.space.glass.step(dt);
     if (G.fx) G.fx.update(dt);
@@ -271,6 +295,8 @@ const highwire = {
     // the floors' light for where the camera is now, then the security cameras (they borrow the rig for floor 59)
     w.power.frame(realDt, cam.position);
     w.cctv.frame(realDt, cam.position);
+    w.lights.setOn(w.space.mode === 'dark');
+    w.lights.frame(cam.position);
     // Mission 1's fight (the roof): its view model clock (aiming down the sights) and the HUD's feed
     if (G.combat && G.combat.enabled) G.combat.frame(realDt);
     if (w.space.glass) w.space.glass.frame(realDt);

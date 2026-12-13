@@ -243,7 +243,35 @@ export const HW_SFX = {
     a.burst(o, t, { dur: 0.08, filter: 'bandpass', freq: 2200, q: 2, gain: 0.5 });
     for (let i = 0; i < 6; i++) a.burst(o, t + 0.12 + i * 0.11, { dur: 0.09, filter: 'bandpass', freq: 700 + Math.random() * 900, q: 4, gain: 0.35 });
     a.burst(o, t + 0.85, { dur: 0.12, filter: 'bandpass', freq: 2500, q: 2, gain: 0.45 });
-  }
+  },
+  // ---------------------------------------------------------------- the fight inside
+  /** The Heavy's K-60: a deeper, heavier crack than the AR-9, with more body. */
+  hwK60(a, o, t, r) {
+    a.burst(o, t, { dur: 0.07, filter: 'highpass', freq: 900 * r, gain: 0.85 });
+    a.tone(o, t, { f0: 95, f1: 38, dur: 0.13, gain: 0.6 });
+    a.burst(o, t, { dur: 0.24, filter: 'lowpass', freq: 480, gain: 0.45, noise: 'brown' });
+  },
+  /** A frag going off indoors: the crack, the low thump, the room ringing, fragments rattling off the walls. */
+  hwFrag(a, o, t) {
+    a.burst(o, t, { dur: 0.09, filter: 'highpass', freq: 1300, gain: 1.0 });
+    a.burst(o, t, { dur: 0.9, filter: 'lowpass', freq: 650, gain: 1.1, noise: 'brown' });
+    a.tone(o, t, { f0: 62, f1: 24, dur: 0.85, gain: 1.0 });
+    a.burst(o, t + 0.03, { dur: 1.6, filter: 'lowpass', freq: 260, gain: 0.55, noise: 'brown', attack: 0.06 });
+    for (let i = 0; i < 12; i++) a.burst(o, t + 0.05 + Math.random() * 0.5, { dur: 0.02, filter: 'bandpass', freq: 2200 + Math.random() * 3800, q: 3, gain: 0.18 });
+  },
+  /** A grenade's body clinking off a hard floor. */
+  hwFragBounce(a, o, t, r) { a.pings(o, t, [1450 * r, 2380 * r, 3310 * r], 0.12, 0.22); a.burst(o, t, { dur: 0.02, filter: 'highpass', freq: 2600, gain: 0.35 }); },
+  /** Side-cutters through a tripwire: a click, the wire's tension let go as a thin twang. */
+  hwWireSnip(a, o, t) { a.burst(o, t, { dur: 0.015, filter: 'highpass', freq: 4200, gain: 0.5 }); a.tone(o, t + 0.01, { type: 'triangle', f0: 1650, f1: 820, dur: 0.22, gain: 0.08 }); },
+  /** The drill winding down when it is stopped: the whine falling away, a last grind, the clunk of the feed. */
+  hwDrillStop(a, o, t) {
+    a.tone(o, t, { type: 'sawtooth', f0: 2400, f1: 180, dur: 1.4, gain: 0.12 });
+    a.burst(o, t, { dur: 0.6, filter: 'bandpass', freq: 900, freq2: 220, q: 1.5, gain: 0.35, noise: 'brown' });
+    a.burst(o, t + 1.3, { dur: 0.06, filter: 'lowpass', freq: 800, gain: 0.5, noise: 'brown' });
+    a.tone(o, t + 1.3, { f0: 140, f1: 80, dur: 0.12, gain: 0.3 });
+  },
+  /** The drill timer: one dry tick a second in the last minute. */
+  hwDrillTick(a, o, t) { a.tone(o, t, { type: 'square', f0: 1850, dur: 0.025, gain: 0.07 }); }
 };
 
 /**
@@ -399,6 +427,33 @@ export const HW_LOOPS = {
     build(a, L) {
       chain(a, L, 'white', [['lowpass', 1600], ['highpass', 120]], 0.5);
       L.fan = osc(a, L, 'sine', 240, 0.015); L.fan2 = osc(a, L, 'sine', 487, 0.006);
+    }
+  },
+  /**
+   * The vault drill: a 2.4 kHz modulated sawtooth and its grinding noise (positioned at the bit; it runs on its
+   * own generator, so the power cut leaves it). p.load 0..1 roughens the grind; p.jam drops the whine as it binds.
+   */
+  hwDrill: {
+    level: 0.6, spatial: true, ref: 4, tc: 0.15,
+    build(a, L) {
+      L.saw = osc(a, L, 'sawtooth', 2400, 0.0);
+      L.bp = a.ctx.createBiquadFilter(); L.bp.type = 'bandpass'; L.bp.frequency.value = 2400; L.bp.Q.value = 2;
+      L.saw.g.disconnect(); L.saw.g.connect(L.bp); L.bp.connect(L.out); L.nodes.push(L.bp);
+      L.saw.g.gain.value = 0.22;
+      // the whine wavers: a 7 Hz wobble of 60 Hz on the saw
+      L.lfo = a.ctx.createOscillator(); L.lfo.frequency.value = 7; const d = a.ctx.createGain(); d.gain.value = 60;
+      L.lfo.connect(d); d.connect(L.saw.o.frequency); L.lfo.start(); L.nodes.push(L.lfo, d);
+      L.grind = chain(a, L, 'brown', [['bandpass', 520, 1.1], ['peaking', 1800, 2]], 0.9);
+      L.chatter = chain(a, L, 'white', [['bandpass', 3800, 3]], 0.08);
+      // grinding comes in surges as the bit bites
+      L.lfo2 = a.ctx.createOscillator(); L.lfo2.frequency.value = 1.7; const d2 = a.ctx.createGain(); d2.gain.value = 0.35;
+      L.lfo2.connect(d2); d2.connect(L.grind.g.gain); L.lfo2.start(); L.nodes.push(L.lfo2, d2);
+    },
+    set(a, L, p) {
+      const t = a.now, jam = p.jam ? 1 : 0;
+      setP(L.saw.o.frequency, 2400 * (1 - 0.35 * jam), t, 0.3);
+      setP(L.bp.frequency, 2400 * (1 - 0.35 * jam), t, 0.3);
+      setP(L.chatter.g.gain, 0.08 + 0.12 * (p.load || 0), t, 0.3);
     }
   },
   /** The lift shaft: a low howling draught up the shaft, cable creaks, and every sound coming back off 80 m of concrete. */

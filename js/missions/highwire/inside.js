@@ -27,7 +27,7 @@ const FOOT = { f63: 'footMetal', f61: 'footMarble', f60: 'footMarble', f59: 'foo
 const ZERO = { x: 0, y: 0 };
 const _right = new THREE.Vector3();
 /** What a shut flight tells you (the link's blocked reason). */
-const BLOCKED = { chained: 'CHAINED AND PADLOCKED — NO WAY THROUGH HERE', rigged: 'WELDED SHUT AND RIGGED WITH CHARGES — THE WAY DOWN IS THE LIFT SHAFT' };
+const BLOCKED = { chained: 'CHAINED AND PADLOCKED — NO WAY THROUGH HERE', rigged: 'Rigged with explosives. Find another way.' };
 const BLOCKED_R = 1.6;
 
 /** The floor's name for the HUD (the level's own name, or its id). */

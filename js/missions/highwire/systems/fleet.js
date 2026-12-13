@@ -82,8 +82,15 @@ export class Fleet {
     const curve = new THREE.CatmullRomCurve3([p0, V([p0.x + 1, p0.y + 5, p0.z - 35]), V([12, (p0.y + R.y) / 2 + 6, -100]), orbitPoint(Math.PI / 2, R.r, R.y), orbitPoint(aE, R.r, R.y)]);
     w1.fly(curve, { speed: 16, onEnd: orbit });
   }
-  /** Hawk's hover 80 m south of the tower, level with the Sky Lounge (the Overwatch role's interior position). */
-  hawkHover() { this.w2.fly(new THREE.CatmullRomCurve3([this.w2.pos.clone(), V([0, 10, 150]), V(H.HAWK_HOVER)]), { speed: 18, onEnd: () => this.w2.hover(V(H.HAWK_HOVER), Math.PI) }); }
+  /** Hawk's hover 80 m south of the tower, level with the Sky Lounge, his left door towards the glass (instant: a restart). */
+  hawkHover(instant = false) {
+    const w2 = this.w2;
+    w2.spinUp(w2.fullRps); w2.sway = 1;
+    if (instant) { w2.rps = w2.fullRps; w2.place(V(H.HAWK_HOVER), -Math.PI / 2); w2.hover(V(H.HAWK_HOVER), -Math.PI / 2); w2.hoverP.k = 1; return; }
+    if (w2.mode === 'hover' || w2.mode === 'path' && w2.hawkBound) return;
+    w2.hawkBound = true;
+    w2.fly(new THREE.CatmullRomCurve3([w2.pos.clone(), V([0, 10, 150]), V(H.HAWK_HOVER)]), { speed: 18, onEnd: () => { w2.hawkBound = false; w2.hover(V(H.HAWK_HOVER), -Math.PI / 2); } });
+  }
 
   /** Rook's Corsair: out of the storm to its hover 3 m over the pad. Resolves on arrival. */
   corsairArrive(duration = 18) {

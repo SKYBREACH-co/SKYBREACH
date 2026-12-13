@@ -447,3 +447,115 @@ export class Overwatch {
   }
   dispose() { this.tracers.dispose(); this.ballistics.clear(); }
 }
+
+// ---------------------------------------------------------------- Hawk on call (Gameplay: Hawk)
+/**
+ * "Overwatch, take the shot" (the comms wheel's "Follow me" in this mission): 2.0 s after the call Hawk kills the
+ * hostile a player last tagged, if Wraith 2 has a line to him that passes only through the tower's exterior glass and
+ * no civilian is within 1 m of it. Then 25 s before he can take another. His round leaves its hole in the curtain wall.
+ */
+export class HawkCall {
+  constructor(ow) {
+    this.ow = ow;
+    this.reset();
+    hwOn('comms', (d) => { if (d.id === 'overwatch') this.call(d.by, d.local); });
+    hwOn('mission:reset', () => this.reset());
+  }
+  reset() { this.readyAt = 0; this.pending = null; this.shotAt = -99; }
+  get w() { return this.ow.w; }
+  /** 0..1: how far through the cooldown (1: ready). */
+  get ready() { return clamp(1 - (this.readyAt - G.time) / HW.hawk.COOLDOWN, 0, 1); }
+  /** A player's call (the host resolves it; a client's call reaches the host as a comms event). */
+  call(by, local) {
+    if (G.mode === 'client') return;
+    const say = (t) => { if (G.hud && (local || G.mode === 'solo')) G.hud.toast('HAWK: ' + t, '#56D8FF', 2.2); };
+    if (this.pending) { say('STAND BY'); return; }
+    if (G.time < this.readyAt) { say('RELOADING — ' + Math.ceil(this.readyAt - G.time) + ' S'); return; }
+    const h = this.target();
+    if (!h) { say('NO TAGGED TARGET'); return; }
+    this.pending = { id: h.id, at: G.time + HW.hawk.DELAY, by };
+    say('ON IT');
+  }
+  /** The hostile tagged most recently, still in the fight. */
+  target() {
+    let best = null, bt = -Infinity;
+    for (const [id, tg] of G.mission.tags) {
+      if (tg.until !== undefined && tg.until < G.time) continue;
+      const h = G.hijackers.find((x) => x.id === id);
+      if (!h || !h.hostile) continue;
+      const t = tg.t ?? (tg.until ?? 0);
+      if (t > bt) { bt = t; best = h; }
+    }
+    return best;
+  }
+  /** Hawk's muzzle: Wraith 2's left door. */
+  muzzle(out) {
+    const g = this.w.fleet.w2.m.group;
+    g.updateMatrixWorld(true);
+    return out.set(-1.0, 1.3, 0).applyMatrix4(g.matrixWorld);
+  }
+  /**
+   * The line from Wraith 2 to a point: clear if everything it meets on the way is the tower's exterior glass (the
+   * laminated curtain wall). Returns the panes it crosses, or null when anything else is in the way.
+   */
+  lineTo(from, to) {
+    const sp = this.w.space, panes = [];
+    const dir = _d.subVectors(to, from), L = dir.length();
+    dir.multiplyScalar(1 / L);
+    let s = 0;
+    const ro = _w.copy(from);
+    for (let n = 0; n < 6; n++) {
+      const env = sp.raycast(ro, dir, L - s - 0.05, _hit);
+      if (!env) return panes;
+      if (!env.pane || env.pane.kind !== 'lam') return null;
+      panes.push({ pane: env.pane, point: env.point.clone() });
+      s += env.t + 0.02;
+      ro.copy(from).addScaledVector(dir, s);
+    }
+    return null;
+  }
+  /** Any guest (or Marsh) within 1 m of the line? */
+  civilianOnLine(a, b) {
+    const list = G.passengers && G.passengers.targets ? G.passengers.targets() : [];
+    const ab = _n.subVectors(b, a), L2 = ab.lengthSq() || 1;
+    for (const t of list) {
+      if (!t.pos || t.alive === false) continue;
+      const c = _t.set(t.pos.x, t.pos.y + (t.low ? 0.4 : 0.8), t.pos.z);
+      const k = clamp(_v.subVectors(c, a).dot(ab) / L2, 0, 1);
+      if (_v.copy(a).addScaledVector(ab, k).distanceTo(c) < HW.hawk.CIVILIAN_CLEAR) return true;
+    }
+    return false;
+  }
+  step() {
+    const P = this.pending;
+    if (!P || G.time < P.at) return;
+    this.pending = null;
+    const h = G.hijackers.find((x) => x.id === P.id);
+    const say = (t) => { if (G.hud) G.hud.toast('HAWK: ' + t, '#56D8FF', 2.2); };
+    if (!h || !h.hostile) { say('TARGET\'S ALREADY DOWN'); return; }
+    const from = this.muzzle(new THREE.Vector3());
+    const head = h.headAF(new THREE.Vector3());
+    const panes = this.lineTo(from, head);
+    if (!panes) { say('NO LINE OF SIGHT'); return; }
+    if (this.civilianOnLine(from, head)) { say('NO SHOT — CIVILIANS IN THE LINE'); return; }
+    this.fire(h, from, head, panes, P.by);
+  }
+  fire(h, from, head, panes, by) {
+    const dir = _d.subVectors(head, from).normalize().clone();
+    const gl = this.w.space.glass;
+    for (const x of panes) if (gl) gl.crack(x.pane, x.point, dir, 'hawk');
+    G.audio.sfx('hwMR12', { pos: from.clone(), gain: 0.7, ref: 30 });
+    G.audio.sfx('hwSnap', { pos: head.clone(), gain: 0.8 });
+    this.ow.tracers.add(from, head, S.V0 * 0.9, 18, [0.5, 0.55, 0.6]);
+    const hit = { victim: h, part: 'head', seg: 'head', point: head.clone(), normal: dir.clone().negate(), dir, damage: Math.max(S.DAMAGE * CONFIG.weapons.mr12.head, h.health + 1),
+      weapon: 'mr12', distance: from.distanceTo(head), lethal: false, throughAndThrough: true, by: 'hawk', headGib: true };
+    hit.raw = hit.damage;
+    h.takeHit(hit);
+    G.bus.emit('hit', hit);
+    G.mission.tags.delete(h.id);
+    this.readyAt = G.time + HW.hawk.COOLDOWN;
+    this.shotAt = G.time;
+    G.bus.emit('overwatch:shot', { target: h.id, by, hawk: true });
+    if (G.hud) G.hud.toast('HAWK: TARGET DOWN', '#56D8FF', 2);
+  }
+}

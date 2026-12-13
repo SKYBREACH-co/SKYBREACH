@@ -11,7 +11,10 @@
 // one charge icon per player (empty, placed, armed), the charge's hold bar; BREACH goes in the context slot. Tagged
 // hostiles keep their diamonds through the glass. Indoors, Mission 1's hold bar under the crosshair for the floors'
 // interactions (the breaker, the card, the lift doors); in the shaft, the same panel as the facade's: the boots'
-// height above the floor 59 sill, the door charges, their hold.
+// height above the floor 59 sill, the door charges, their hold. On floor 59 the vault drill's timer, top centre (26 px
+// mono, red under 1:00, green once stopped). From the window breach on, Hawk's cooldown ring bottom left (it fills
+// over 25 s). A live frag is marked with a red grenade icon and its distance (held to the screen's edge when it is
+// out of view or behind).
 import * as THREE from 'three';
 import { G } from '../../state.js';
 import { CONFIG, DIFFICULTY, ROLES } from '../../config.js';
@@ -36,6 +39,13 @@ const PHASE_OBJECTIVE = {
   EXEC: 'card', SHAFT: 'shaft', VAULT: 'vault', ROOK_REVEAL: 'rook', FINALE: 'rook', CRASH: 'rook'
 };
 const NO_HUD = new Set(['MENU', 'COLD_OPEN', 'BRIEFING', 'ROOK_REVEAL', 'EXTRACTION', 'DEBRIEF']);
+// Hawk hovers off the south face from the window breach to the end
+const HAWK_PHASES = new Set(['SKYLOUNGE', 'EXEC', 'SHAFT', 'VAULT', 'FINALE', 'CRASH']);
+const HAWK_STATES = new Set(['hwInside', 'hwRoof', 'hwShaft']);
+const RING = 2 * Math.PI * 20;
+const GRENADE_SVG = '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="rgba(40,0,0,0.55)" stroke="#FF4A3A" stroke-width="2"/>' +
+  '<ellipse cx="16" cy="18.5" rx="6.5" ry="7.5" fill="#FF4A3A"/><rect x="13" y="8" width="6" height="4" rx="1" fill="#FF4A3A"/>' +
+  '<path d="M19 9 q5 -1 5 5" stroke="#FF4A3A" stroke-width="2" fill="none"/><path d="M11 17 h10 M11 21 h10" stroke="rgba(40,0,0,0.7)" stroke-width="1.2"/></svg><em></em>';
 const WHERE = { hwLobby: 'APRON', hwSeated: 'ABOARD', hwBriefing: 'ABOARD' };
 
 const setText = (n, t) => { if (n._t !== t) { n._t = t; n.textContent = t; } };
@@ -80,6 +90,17 @@ export class HighwireHud {
       '<div class="rc"><span>CHARGES</span><div class="ic"></div></div><div class="rhd"><span></span><div class="bar"><i></i></div></div>';
     Object.assign(this.els, { rap, rapL: rap.querySelector('.rp span'), rapH: rap.querySelector('.ht'), rapW: rap.querySelector('.rw'), rapIc: rap.querySelector('.ic'), rapHold: rap.querySelector('.rhd'),
       rapHoldL: rap.querySelector('.rhd span'), rapHoldI: rap.querySelector('.rhd .bar i') });
+    // the vault drill's timer (floor 59), top centre
+    const drill = mk('hw-drill');
+    drill.innerHTML = '<span>VAULT DRILL</span><b></b>';
+    Object.assign(this.els, { drill, drillT: drill.querySelector('b') });
+    // Hawk's cooldown ring, bottom left
+    const hawk = mk('hw-hawk');
+    hawk.innerHTML = `<svg viewBox="0 0 48 48"><circle class="bg" cx="24" cy="24" r="20"/><circle class="fg" cx="24" cy="24" r="20" stroke-dasharray="${RING.toFixed(2)}"/></svg><div><b>HAWK</b><span></span></div>`;
+    Object.assign(this.els, { hawk, hawkRing: hawk.querySelector('.fg'), hawkS: hawk.querySelector('span') });
+    // live frags
+    this.frags = [];
+    this.fragRoot = mk('hw-frags');
     // a fall: black, YOU FELL
     const fell = mk('hw-fell');
     fell.innerHTML = '<b>YOU FELL</b><span></span>';
@@ -154,6 +175,53 @@ export class HighwireHud {
     this.updateOutside(hud, p, info, on && OUTSIDE.has(p.state), realDt);
     this.updateAim(hud, p, info, on && p.state === 'hwRoof');
     this.updateFell(p, info);
+    this.updateDrill(on);
+    this.updateHawk(on && HAWK_PHASES.has(G.phase) && HAWK_STATES.has(p.state));
+    this.updateFrags(on && (p.state === 'hwInside' || p.state === 'hwRoof'));
+  }
+
+  // ---------------------------------------------------------------- floor 59's drill, Hawk, frags
+  updateDrill(on) {
+    const E = this.els, D = G.phases && G.phases.drill;
+    const left = on && D && G.phase === 'VAULT' ? D.left : null;
+    show(E.drill, left !== null);
+    if (left === null) return;
+    const rec = G.mission.highwire.drill;
+    setText(E.drillT, formatTime(Math.ceil(Math.max(0, left))));
+    E.drill.classList.toggle('low', !rec.done && left < 60);
+    E.drill.classList.toggle('done', !!rec.done && !!rec.stopped);
+  }
+  updateHawk(on) {
+    const E = this.els, H = G.phases && G.phases.hawk;
+    show(E.hawk, on && !!H);
+    if (!on || !H) return;
+    const k = H.ready, busy = !!H.pending;
+    const off = (RING * (1 - k)).toFixed(1);
+    if (E.hawkRing._o !== off) { E.hawkRing._o = off; E.hawkRing.style.strokeDashoffset = off; }
+    E.hawk.classList.toggle('ready', k >= 1 && !busy);
+    setText(E.hawkS, busy ? 'ON IT' : k >= 1 ? 'READY' : Math.ceil((1 - k) * HW.hawk.COOLDOWN) + ' S');
+  }
+  updateFrags(on) {
+    let n = 0;
+    const list = on && G.phases && G.phases.grenades ? G.phases.grenades.live() : [];
+    if (list.length) {
+      const cam = G.rig.camera, W = window.innerWidth, H = window.innerHeight, m = 40;
+      for (const f of list) {
+        _p.copy(f.pos).project(cam);
+        let x = _p.x, y = _p.y;
+        // behind the camera: mirrored, and pushed to the edge
+        if (_p.z > 1) { x = -x; y = -y; const k = 1 / Math.max(Math.abs(x), Math.abs(y), 1e-3); x *= k; y *= k; }
+        const sx = clamp((x * 0.5 + 0.5) * W, m, W - m), sy = clamp((-y * 0.5 + 0.5) * H, m, H - m);
+        let e = this.frags[n];
+        if (!e) { e = this.frags[n] = el('div', 'fg'); e.innerHTML = GRENADE_SVG; this.fragRoot.appendChild(e); }
+        n++;
+        e.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)';
+        e.lastChild.textContent = Math.round(f.pos.distanceTo(cam.position)) + ' M';
+        e.style.display = '';
+      }
+    }
+    for (let i = n; i < this.frags.length; i++) this.frags[i].style.display = 'none';
+    show(this.fragRoot, n > 0);
   }
 
   // ---------------------------------------------------------------- the fast-rope and the open
@@ -405,6 +473,7 @@ export class HighwireHud {
   dispose() {
     if (this.els) for (const n of Object.values(this.els)) if (n.parentNode && n.classList && n.classList.contains('hx')) n.remove();
     if (this.markRoot) this.markRoot.remove();
-    this.els = null; this.marks = []; this.markRoot = null;
+    if (this.fragRoot) this.fragRoot.remove();
+    this.els = null; this.marks = []; this.markRoot = null; this.frags = []; this.fragRoot = null;
   }
 }

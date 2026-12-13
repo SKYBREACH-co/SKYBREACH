@@ -50,7 +50,7 @@ function chainDispose(c) {
 }
 
 // ---------------------------------------------------------------- evening wear
-function bowTie(colour = '#0B0B0D') {
+export function bowTie(colour = '#0B0B0D') {
   return [
     RB(0.05, 0.034, 0.012, 0.008, [-0.028, 0.245, -0.098], [0, 0, 0.25], colour),
     RB(0.05, 0.034, 0.012, 0.008, [0.028, 0.245, -0.098], [0, 0, -0.25], colour),
@@ -58,7 +58,7 @@ function bowTie(colour = '#0B0B0D') {
   ];
 }
 /** A long gown's skirt: a lathe from the waist to the floor ('stand') or pooled round the knees ('pool'). */
-function skirtGeometry(mode) {
+export function skirtGeometry(mode) {
   const pts = mode === 'pool'
     ? [[0.15, 0.08], [0.19, -0.04], [0.25, -0.18], [0.36, -0.3], [0.5, -0.4], [0.58, -0.44], [0.6, -0.455]]
     : [[0.15, 0.08], [0.18, -0.02], [0.21, -0.16], [0.24, -0.34], [0.29, -0.56], [0.35, -0.78], [0.4, -0.9], [0.41, -0.915]];

@@ -37,6 +37,7 @@ export class Combat {
     this.cur = null; this.primary = null; this.sidearm = null;
     this.flashbangs = 0; this.medkits = 0;
     this.kick = { p: 0, pv: 0, y: 0, yv: 0 };
+    this.aimSway = { p: 0, y: 0 };   // extra aim drift (radians) a mission adds on top of the recoil (Mission 2's suppression)
     this.action = null;           // { type, t, dur, ... } while busy
     this.cook = null;             // flashbang being cooked
     this.nades = [];              // live flashbangs
@@ -167,7 +168,7 @@ export class Combat {
     const k = this.kick, K = W.RECOIL_K, C = W.RECOIL_DAMP;
     k.pv += (-K * k.p - C * k.pv) * dt; k.p += k.pv * dt;
     k.yv += (-K * k.y - C * k.yv) * dt; k.y += k.yv * dt;
-    G.rig.kickPitch = k.p; G.rig.kickYaw = k.y;
+    G.rig.kickPitch = k.p + this.aimSway.p; G.rig.kickYaw = k.y + this.aimSway.y;
   }
 
   // ---------------------------------------------------------------- shooting

@@ -263,6 +263,56 @@ low fog, the vault room north of the core with its round door and the drill rig 
 pedestal behind the door, and the security office in the south with six monitors (the four cameras, then stair B and the
 roof, which show static for now). Both stair doors are welded shut and rigged.
 
+**The fight inside.** The Sky Lounge, the executive floor and floor 59 are fought with Mission 1's rules: the same
+detection, cover, bursts, morale, surrender and hostage shields, points (+200 a hostile, +50 headshot, +100 knife or
+takedown, +500 zip-tied, −500 a civilian hit) and civilian-hit limit, on each floor's own walkable grid.
+
+- **Kestrel mercenaries** carry the AR-9 (30 rounds at 700 rpm, 18 damage) and a weapon light. Their plates take chest
+  and belly rounds at 0.6×, and their helmets stop a P9 headshot from beyond 10 m (sparks, no blood). On Operator and
+  Tier One each carries one frag. He throws it at anyone who has held the same spot behind cover for 4 s within 15 m.
+  When two mercs fight the same player, the second goes round to the other level after 3 s out of sight, by the
+  mezzanine stairs or across the glass bridge. In the Sky Lounge, G4 and G5 grab a kneeling guest as a shield as soon
+  as they fight the squad. G10 waits in the kitchen until 20 s after the window breach.
+- **The Heavy** (250 health) wears armour that takes torso rounds at 0.4×. His visor stops the first head hit from
+  anything but the MR-12; the second kills. He walks in at 0.7 m/s with the K-60 (100 rounds at 900 rpm, 22 damage).
+  He fires 3 to 5 s bursts at you, or at where you were last seen to keep your head down, and never takes cover. Morale
+  means nothing to him until he is below 30%.
+- **Frags.** 1.5 s fuse, 6 m radius, 120 damage at the centre falling off linearly. A red grenade icon (with its
+  distance, held to the screen's edge when it is out of view) marks every live frag. Guests within 4 m of where one
+  lands scramble 3 m away and kneel again.
+- **Explosions** (frags, tripwires, charges) on Full: inside 40% of the radius, 2 to 4 limbs come off, with gibs, a
+  black scorch mark and a ring of blood spray. Everything caught is thrown outward (500 N·s at the centre). Reduced has
+  blood and scorch but no severing; Off has scorch and dust only. A merc killed within 2 m of a blown window has an even
+  chance of going out through it.
+- **Suppression.** Every K-60 round passing within 2 m of you adds 25 to a meter that drains at 40 a second. Above 50
+  the edges of the view blur, the colour drains and your aim sways 1.5× as much.
+- **In the power cut** a merc sees 25 m inside his light's 30° cone and only 10 m outside it, detects you at 0.6×, and
+  hits you at 0.6× while you wear night vision. Muzzle flashes give positions away. Up to six weapon lights are real
+  lights at once (the nearest casts shadows on High and Ultra). In the plant room the noise halves everyone's hearing.
+
+**The gala's hostages.** 96 guests and waiting staff kneel in rows in front of the stage, hands on heads. The squad's
+rounds that hit them are civilian hits, and 100 damage kills one. Shots and hits nearby make them cower. Shout **GET
+DOWN** (H) and everyone within 10 m lies flat for 2.5 s, out of the line of fire and below a blast. A guest let go by a
+shield walks back to their place. Once the Sky Lounge is
+secure, the guests get up a column at a time and walk out through the east service door to the kitchen. Wraith 1's crew
+chief comes down from the balcony and waves them through from beside the door.
+
+**Tripwires.** Stair A is rigged: one wire across the flight between floors 61 and 62, one across the floor 62 stair
+door. Each is a thin wire 0.3 m above the step. It only glints in a hostile's weapon light, through night vision, or
+within 3 m. Hold F for 2 s at a wire to defuse it (+200). Walk through one and it blows (5 m, 150 damage at the centre)
+and the tower goes to Alarm.
+
+**The vault drill.** The drill's timer starts at the floor 59 breach (top centre): 6:00, or 3:00 if the Alarm was raised
+before it. It turns red under 1:00. The Tech can jam it once from up to 20 m (hold F for 4 s: +1:00). With no hostile
+left standing on floor 59, hold F for 3 s at the drill to stop it (+1,500) and secure the data core (+500); the timer
+turns green. If it reaches zero, the vault opens and Rook's team takes the core. The drill tech
+is unarmed: he puts his hands up as soon as you come within 8 m with a clear line, shout, or hurt him.
+
+**Hawk.** From the window breach on, the comms wheel's "Follow me" (hold Z, press the comma key, release) becomes
+"Overwatch, take the shot". 2 s later Hawk kills the hostile tagged last (M) if Wraith 2 has a clear line to him through the tower's outer
+glass and no civilian is within 1 m of it. His round leaves its hole in the curtain wall. A ring at the bottom left
+fills over his 25 s cooldown.
+
 ### Controls (hardware keyboard)
 
 The left hand stays on WASD and the right hand on I J K L for the camera. No mouse or trackpad is used during play.

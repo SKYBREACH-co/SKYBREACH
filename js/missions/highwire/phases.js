@@ -21,6 +21,11 @@ import { RoofSystem } from './systems/roof.js';
 import { RappelSystem } from './systems/rappel.js';
 import { RouteSystem } from './systems/route.js';
 import { LiftShaftSystem } from './systems/liftshaft.js';
+import { FightSystem } from './systems/fight.js';
+import { GrenadeSystem } from './systems/grenades.js';
+import { TrapSystem } from './systems/traps.js';
+import { DrillSystem } from './systems/drill.js';
+import { HawkCall } from './systems/overwatch.js';
 import { spawnAll } from './spawns.js';
 
 const PM = PhaseMachine.prototype;
@@ -41,6 +46,7 @@ export function freshHighwire() {
       charges: {},
       wires: { T1: 'armed', T2: 'armed' },
       card: false, core: 'vault',
+      loungeBreachAt: null, vaultBreachAt: null,
       hostagesAlive: HW.lounge.HOSTAGES.rows * HW.lounge.HOSTAGES.cols, marsh: 'hostage', rook: 'free'
     }
   };
@@ -59,6 +65,11 @@ export class HighwirePhases {
     this.rappel = new RappelSystem(mission);
     this.route = new RouteSystem(mission);
     this.liftshaft = new LiftShaftSystem(mission);
+    this.fight = new FightSystem(mission);
+    this.grenades = new GrenadeSystem(mission);
+    this.traps = new TrapSystem(mission);
+    this.drill = new DrillSystem(mission);
+    this.hawk = new HawkCall(this.overwatch);
     this.snaps = {};
     this.restarters.orbit = () => this.restartOrbit();
     this.restarters.roof = () => this.restartRoof();
@@ -229,6 +240,7 @@ export class HighwirePhases {
   beginSkylounge(by) {
     if (G.phase !== 'RAPPEL') return;
     this.go('SKYLOUNGE', { by });
+    this.w.fleet.hawkHover();
     G.audio.musicMode('hwCombat');
     G.audio.cue('breach');
     if (G.hud) G.hud.banner('SKY LOUNGE', 'Clear the hostiles on both levels · ninety-six hostages in the hall', '#FF4A3A');
@@ -273,13 +285,14 @@ export class HighwirePhases {
   beginVault(by) {
     if (G.phase !== 'SHAFT') return;
     this.go('VAULT', { by });
+    this.drill.start();
     G.audio.musicMode('hwVault');
     G.audio.cue('breach');
     if (G.hud) G.hud.banner('VAULT FLOOR', 'Floor 59 · clear the vault crew and stop the drill', '#FF4A3A');
   }
   /** The things a player can hold F for indoors: the breaker, Rook's card, the lift doors, clipping on to the beam. */
   get interactions() {
-    if (!this._inter) this._inter = [this.w.power.breaker, ...this.route.interactions];
+    if (!this._inter) this._inter = [this.w.power.breaker, ...this.route.interactions, ...this.traps.interactions, ...this.drill.interactions];
     return this._inter;
   }
   /** The working floors back as they were before the mission: the mains on, the card in its drawer, the shaft shut. */
@@ -318,7 +331,8 @@ export class HighwirePhases {
     for (const h of G.hijackers) if (h.brain && h.brain.onAlarm && h !== by) h.brain.onAlarm();
     G.bus.emit('alert', { level: 'alarm', why });
     G.bus.emit('alarm', { why, by: by ? by.id : null });
-    const say = { spotted: 'ALARM — A SENTRY SPOTTED WRAITH 1', squad: 'ALARM — A SENTRY SPOTTED THE SQUAD', heard: 'ALARM — A SENTRY HEARD THE SHOTS' };
+    const say = { spotted: 'ALARM — A SENTRY SPOTTED WRAITH 1', squad: 'ALARM — A SENTRY SPOTTED THE SQUAD', heard: 'ALARM — A SENTRY HEARD THE SHOTS',
+      wire: 'ALARM — A TRIPWIRE WENT OFF', seen: 'ALARM — A HOSTILE RADIOED IN', body: 'ALARM — A BODY WAS FOUND', shot: 'ALARM — SHOTS HEARD', flashbang: 'ALARM — A FLASHBANG WAS HEARD' };
     if (G.hud) G.hud.toast(say[why] || 'ALARM — THE TOWER IS ALERTED', '#FF4A3A', 3);
     G.audio.sfx('warn', { gain: 0.5 });
     G.audio.setMusic(0.85);
@@ -365,6 +379,7 @@ export class HighwirePhases {
     this.roof.reset();
     this.rappel.reset();
     this.resetFloors();
+    if (G.passengers) G.passengers.reset();
     this.snaps = {};
     if (G.combat) { G.combat.reset(); G.combat.setup(p); }
     if (G.fx) G.fx.clear();
@@ -382,6 +397,7 @@ export class HighwirePhases {
     const snap = this.snaps.roof, p = this.ensureLocal();
     if (!snap) { this.restartOrbit(); return; }
     this.restoreSnap(snap);
+    G.mission.highwire.loungeBreachAt = null; G.mission.highwire.vaultBreachAt = null;
     const w = this.w, f = w.fleet;
     this.spawnAll(G.difficulty, mulberry32(G.seed ^ 0x4857), { only: snap.alive });
     if (snap.alarm) for (const h of G.hijackers) if (h.brain && h.brain.onAlarm) h.brain.onAlarm();
@@ -426,6 +442,9 @@ export class HighwirePhases {
     this.rappel.reset();
     this.rappel.restoreReleased(snap.ropes || []);
     this.rappel.state = 'landed';
+    f.hawkHover(true);
+    // the breach has just gone: the kitchen's man counts his 20 s from now
+    G.mission.highwire.loungeBreachAt = G.time; G.mission.highwire.vaultBreachAt = null;
     if (G.combat) { G.combat.reset(); G.combat.setup(p); }
     G.phase = 'RAPPEL';
     this.go('SKYLOUNGE');
@@ -452,6 +471,10 @@ export class HighwirePhases {
     this.roof.reset(); this.roof.secured = true;
     this.rappel.reset(); this.rappel.restoreReleased(snap.ropes || []); this.rappel.state = 'landed';
     this.liftshaft.state = 'done';
+    f.hawkHover(true);
+    G.mission.highwire.loungeBreachAt = G.time - 999; G.mission.highwire.vaultBreachAt = G.time;
+    // the drill's timer as it stood at the checkpoint, running again
+    this.drill.restore(snap.drill || G.mission.highwire.drill, snap.drillRunning !== false);
     if (G.combat) { G.combat.reset(); G.combat.setup(p); }
     G.phase = 'SHAFT';
     this.go('VAULT');
@@ -479,7 +502,10 @@ export class HighwirePhases {
       alive: new Set(G.hijackers.filter((h) => h.hostile).map((h) => h.id)),
       glass: this.glass ? this.glass.snapshot() : null,
       charges: JSON.parse(JSON.stringify(m.highwire.charges)), ropes: this.rappel.releasedRopes(), tags: [...m.tags.entries()],
-      power: m.highwire.power, card: m.highwire.card, l2Open: this.route.open, blown: this.liftshaft.fired, shaftRopes: this.liftshaft.releasedRopes()
+      power: m.highwire.power, card: m.highwire.card, l2Open: this.route.open, blown: this.liftshaft.fired, shaftRopes: this.liftshaft.releasedRopes(),
+      wires: Object.assign({}, m.highwire.wires), core: m.highwire.core, zonesAlarmed: [...m.zonesAlarmed], zonesCleared: [...m.zonesCleared],
+      drill: Object.assign({}, m.highwire.drill), drillRunning: this.drill.running,
+      guests: G.passengers ? G.passengers.snapshot() : null, civ: [...this.fight.civ]
     };
   }
   restoreSnap(snap) {
@@ -490,6 +516,9 @@ export class HighwirePhases {
     m.alarm = snap.alarm; m.alert = snap.alert; m.everAlarm = snap.everAlarm; m.highwire.alarm = snap.alarm;
     m.done = new Set(snap.done); m.highwire.wraith1Hull = snap.hull; m.civilianHits = snap.civilianHits;
     m.highwire.charges = JSON.parse(JSON.stringify(snap.charges || {}));
+    m.highwire.wires = Object.assign({ T1: 'armed', T2: 'armed' }, snap.wires || {});
+    m.highwire.core = snap.core || 'vault';
+    m.zonesAlarmed = new Set(snap.zonesAlarmed || []); m.zonesCleared = new Set(snap.zonesCleared || []);
     m.tags = new Map(snap.tags || []);
     m.outPlayers.clear();
     // the working floors: the mains, the card, the shaft's doors and ropes
@@ -501,6 +530,17 @@ export class HighwirePhases {
     if (snap.blown) { w.shaft.layBlown('f59'); this.route.l2(!snap.l2Open, false); this.liftshaft.fired = true; }
     this.liftshaft.restoreReleased(snap.shaftRopes || []);
     for (const q of G.players.values()) q.hwPlant = false;
+    // the wires as they were, the drill and its timer back to before the floor 59 breach, no frags in the air
+    this.traps.restore();
+    this.drill.reset();
+    m.highwire.drill = { remaining: HW.vault.DRILL, jammed: false, done: false };
+    this.grenades.clear();
+    this.hawk.reset();
+    this.fight.reset();
+    G.bus.emit('checkpoint:restart', {});
+    // the gala as it was: the dead gone, the hurt hurt, the kitchen full once the lounge was secure
+    if (G.passengers) G.passengers.restore(snap.guests);
+    for (const k of snap.civ || []) this.fight.civ.add(k);
     this.failed = null;
     if (G.hud) G.hud.hideFail();
     if (G.fx) G.fx.clear();
@@ -532,6 +572,8 @@ export class HighwirePhases {
     }
     if (ph === 'EXEC' || ph === 'SHAFT' || ph === 'VAULT') {
       this.devJump('SKYLOUNGE');
+      // the Sky Lounge taken (and floor 62 too, for the shaft and the vault): its hostiles gone, its guests out
+      this.devClear(ph === 'EXEC' ? ['f60', 'f61'] : ['f60', 'f61', 'f62']);
       this.beginExec();
       p.setState('hwInside', { pos: new THREE.Vector3(-9.2, HW.levels.f62.floor, -3), yaw: Math.PI / 2 });
       if (ph === 'EXEC') return;
@@ -581,13 +623,23 @@ export class HighwirePhases {
       const pane = this.rappel.paneFor(a);
       if (pane) { G.mission.highwire.charges[pane.id] = { by: p.id, armed: true, fired: true }; this.glass.blow(pane, { push: pane.normal.clone().negate(), by: p.id }); }
       this.rappel.release(a);
+      if (pane) { this.rappel.alertLounge([pane]); G.bus.emit('breach:blow', { panes: [pane.id] }); }
       this.go('SKYLOUNGE');
+      this.w.fleet.hawkHover(true);
       this.objectiveDone('rappel');
       p.setState('hwInside', { pos: this.balconySpot(p), yaw: HW.checkpoints.balcony.yaw });
       this.rappel.state = 'breach';
       this.rappel.onLanded(p);
       G.audio.musicMode('hwCombat');
     }
+  }
+  /** Test shortcuts: the hostiles on these floors gone (as if the squad had cleared them), and the guests out. */
+  devClear(floors) {
+    const sp = this.w.space, ys = floors.map((id) => sp.level(id).y);
+    const on = (h) => ys.some((y) => Math.abs((h.floorY ?? h.pos.y) - y) < 1);
+    for (const h of G.hijackers) if (on(h)) h.dispose();
+    G.hijackers = G.hijackers.filter((h) => !on(h));
+    if (floors.includes('f60') && G.passengers && G.passengers.evacuateAll) G.passengers.evacuateAll();
   }
   quitToTitle() {
     G.paused = false;
@@ -658,7 +710,17 @@ export class HighwirePhases {
     this.rappel.step(dt);
     this.route.step(dt);
     this.liftshaft.step(dt);
+    this.fight.step(dt);
+    this.grenades.step(dt);
+    this.traps.step(dt);
+    this.drill.step(dt);
+    this.hawk.step(dt);
   }
-  frame(realDt) { this.overwatch.frame(realDt); this.insertion.frame(); this.rappel.frame(); this.liftshaft.frame(); }
-  dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); this.insertion.dispose(); this.roof.dispose(); this.rappel.dispose(); this.liftshaft.dispose(); this._inter = null; }
+  frame(realDt) {
+    this.overwatch.frame(realDt); this.insertion.frame(); this.rappel.frame(); this.liftshaft.frame();
+    this.traps.frame(realDt, G.rig.camera.position);
+    this.drill.frame();
+  }
+  dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); this.insertion.dispose(); this.roof.dispose(); this.rappel.dispose(); this.liftshaft.dispose(); this.fight.dispose();
+    this.grenades.dispose(); this.traps.dispose(); this.drill.dispose(); this._inter = null; }
 }

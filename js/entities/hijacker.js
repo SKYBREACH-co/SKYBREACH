@@ -115,11 +115,11 @@ export class Hijacker {
     if (wasAlive && (g.headDestroyed || g.severed)) h.lethal = true;
     if (!wasAlive) { this.corpseHit(h); return false; }
     if (h.lethal) { this.die(h, g); return true; }
-    // survivable: flinch, lose morale, maybe drop to the floor on a leg hit
+    // survivable: flinch (a mission's heavier men flinch less: this.flinch), lose morale, maybe drop on a leg hit
     const fwd = this.forward(_d);
-    const front = fwd.dot(h.dir) < 0 ? 1 : -1;
-    this.a.hit(front, (Math.random() - 0.5), clamp(h.damage / 30, 0.4, 1.2));
-    this.a.play(front > 0 ? 'hitReactFront' : 'hitReactBack', { fade: 0.05 });
+    const front = fwd.dot(h.dir) < 0 ? 1 : -1, fk = this.flinch ?? 1;
+    this.a.hit(front, (Math.random() - 0.5), clamp(h.damage / 30, 0.4, 1.2) * fk);
+    if (fk >= 0.5) this.a.play(front > 0 ? 'hitReactFront' : 'hitReactBack', { fade: 0.05 });
     if (this.brain && this.brain.onHurt && !this.puppet) this.brain.onHurt(h);
     G.bus.emit('hijacker:hurt', { id: this.id, part: h.part, damage: h.damage, by: h.by });
     return false;
@@ -132,7 +132,7 @@ export class Hijacker {
     const by = h.by;
     G.bus.emit('hijacker:down', { id: this.id, kind: this.kind, by, part: h.part, weapon: h.weapon, headshot: h.part === 'head', head: !!g.headDestroyed, knife: h.weapon === 'knife', pos: this.pos.clone() });
     if (this.brain && this.brain.onDeath && !this.puppet) this.brain.onDeath(h);
-    if (h.part === 'head' || g.headDestroyed || h.weapon === 'knife' && h.damage >= 100) { this.startRagdoll(h); return; }
+    if (h.part === 'head' || g.headDestroyed || h.blast || h.weapon === 'knife' && h.damage >= 100) { this.startRagdoll(h); return; }
     if (LEGS.has(h.part) && !g.severed && this.state !== 'held') {
       // still alive enough to shoot from the floor for 6 s unless finished
       this.alive = true; this.health = 1;
@@ -163,7 +163,8 @@ export class Hijacker {
     this.dropWeapon(h ? h.dir : null);
     this.c.root.updateMatrixWorld(true);
     const dir = h && h.dir ? _d.copy(h.dir) : _d.set(0, 0, 0);
-    this.ragdoll = Ragdoll.fromPose(this.c, { dir, damage: h ? h.damage : 30, part: h ? h.part : 'chest', floorY: this.floorY, collide: cabinCollide });
+    // a blast throws the whole body (h.velocity, its impulse over the body's mass) instead of the round's push
+    this.ragdoll = Ragdoll.fromPose(this.c, { dir: h && h.velocity ? null : dir, velocity: h && h.velocity, damage: h ? h.damage : 30, part: h ? h.part : 'chest', floorY: this.floorY, collide: cabinCollide });
     this.ragdoll.onFreeze = () => this.onRagdollFrozen();
     this.corpseAt = G.time;
     G.audio.sfx('bodyFall', { pos: G.world.airliner.toWorld(this.pos, new THREE.Vector3()), gain: 0.8, delay: 0.5 });

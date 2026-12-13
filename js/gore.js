@@ -81,6 +81,10 @@ export class Gore {
     const mode = this.setting, out = { headDestroyed: false, severed: null };
     const v = h.victim, c = v && v.c;
     const fx = this.fx;
+    // armour that stops the round (a mission's helmets and visors): sparks off the steel, no blood
+    if (h.blunt) { fx.impact(h.point, h.normal, 'metal', h.dir); return out; }
+    // a blast's damage: its gore is the blast's own (blast() below), for every body it caught at once
+    if (h.blast) return out;
     if (mode === 'off') { fx.impact(h.point, h.normal, 'body', h.dir); return out; }
     const civ = !v || !HOSTILE.has(v.kind);
     const big = h.weapon === 'mk7' || h.weapon === 'p9' || h.weapon === 'smg' || h.weapon === 'pistol';
@@ -387,6 +391,95 @@ export class Gore {
 
   /** The floor under a point (the cabin's one deck, or the space's own answer in a building with several). */
   floorAt(p) { return this.cab.floorAt ? this.cab.floorAt(p.x, p.y, p.z) : CB.FLOOR_Y; }
+
+  // ---------------------------------------------------------------- explosions (Mission 2's BlastInfo)
+  /**
+   * A BlastInfo { point, radius, damage, source, close } and the bodies it caught: [{ v, d, dir }] (d the distance,
+   * dir outward; close the fraction of the radius that tears bodies apart). Full: a black scorch, smoke and dust, a
+   * ring of blood spray from each body; within close x radius each hostile loses 2 to 4 limbs, with gibs. Reduced:
+   * the scorch and the blood, no severing. Off: the scorch and the dust.
+   */
+  blast(b, bodies = []) {
+    const mode = this.setting, fx = this.fx, P = b.point, R = b.radius;
+    const fy = this.floorAt(_a.set(P.x, P.y + 0.3, P.z));
+    // the scorch and the dust (every setting)
+    if (P.y - fy < 1.2) this.splats.add(_a.set(P.x, fy, P.z), _n.set(0, 1, 0), R * rnd(0.3, 0.36), 3, _c.set('#0c0a08'), 0.95, Math.random() * 6.28);
+    for (let i = 0; i < 22; i++) {
+      _d.set(rnd(-1, 1), rnd(0.1, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(0.6, 3.2));
+      fx.smoke.emit(P.x, P.y + 0.1, P.z, _d.x, _d.y, _d.z, rnd(2.5, 4.5), 0.35, rnd(1.4, 2.6), '#3c3a36', '#77736C', 0.55, -0.05, 1.4);
+    }
+    for (let i = 0; i < 26; i++) {
+      _d.set(rnd(-1, 1), rnd(0, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(4, 12));
+      fx.glow.emit(P.x, P.y + 0.1, P.z, _d.x, _d.y, _d.z, rnd(0.15, 0.45), 0.03, 0.012, '#FFE6B0', '#FF5A10', 1, 9.81, 0.5);
+    }
+    fx.dust(_a.set(P.x, fy + 0.05, P.z), _n.set(0, 1, 0), '#6E6A62', 10);
+    if (mode === 'off') return;
+    const close = R * b.close;
+    for (const hit of bodies) {
+      const v = hit.v, c = v && v.c;
+      if (!c) continue;
+      const civ = !HOSTILE.has(v.kind);
+      c.root.updateMatrixWorld(true);
+      const chest = this.al.toLocal(c.joints.chest.getWorldPosition(_w), new THREE.Vector3());
+      // the ring of spray (and a pool's worth of splats round the body)
+      const n = hit.d < close ? 36 : 14;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + rnd(-0.15, 0.15);
+        _d.set(Math.cos(a), rnd(0.05, 0.6), Math.sin(a)).addScaledVector(hit.dir, 0.8).normalize().multiplyScalar(rnd(2.5, 6.5));
+        fx.blood.emit(chest.x, chest.y, chest.z, _d.x, _d.y, _d.z, rnd(0.5, 1.0), rnd(0.015, 0.035), 0.012, RED0, RED1, 1, 9.81, 0.3, Math.random() < 0.4 ? 1 : 0);
+      }
+      this.mist(chest, hit.dir, hit.d < close ? 40 : 16, 2, 7);
+      const bfy = this.floorAt(chest);
+      for (let i = 0; i < (hit.d < close ? 4 : 2); i++) this.splats.add(_a.set(chest.x + rnd(-0.9, 0.9), bfy, chest.z + rnd(-0.9, 0.9)).addScaledVector(hit.dir, rnd(0.3, 1.4)).setY(bfy), _n.set(0, 1, 0), rnd(0.3, 0.7), 3, _c.set('#5A0606'), 0.92);
+      if (mode !== 'full' || hit.d >= close || civ) continue;
+      // 2 to 4 limbs, the nearer joint of each, flung outward; then chunks
+      c.gore = c.gore || { wounds: [], limb: {} };
+      const limbs = Object.keys(LIMBS).filter((k) => !c.severed.has(k) && !c.severed.has(LIMBS[k][0]));
+      for (let k = 2 + Math.floor(Math.random() * 3); k > 0 && limbs.length; k--) {
+        const seg = limbs.splice(Math.floor(Math.random() * limbs.length), 1)[0];
+        if (c.severed.has(seg)) continue;
+        const j = c.joints[seg];
+        j.updateMatrixWorld(true);
+        const pt = this.al.toLocal(_w.set(0, -BONE_LEN[seg] * 0.25, 0).applyMatrix4(j.matrixWorld), new THREE.Vector3());
+        this.sever(v, { seg, point: pt, dir: _d.copy(hit.dir).setY(hit.dir.y + 0.35).normalize().clone() });
+        // a limb gone takes the one below it with it: never cut the same chain twice
+        for (const x of [...limbs]) if (c.severed.has(x) || c.severed.has(LIMBS[x][0])) limbs.splice(limbs.indexOf(x), 1);
+      }
+      for (let i = 0; i < 5; i++) {
+        const mesh = new THREE.Mesh(this.chunkGeos[i % 3], i % 2 ? this.chunkMats.flesh : this.chunkMats.bone);
+        mesh.castShadow = true;
+        const vel = coneDir(hit.dir, 60, new THREE.Vector3()).multiplyScalar(rnd(3, 8)); vel.y += rnd(1, 3);
+        this.addGib(mesh, _a.copy(chest).add(_d.set(rnd(-0.1, 0.1), rnd(-0.1, 0.1), rnd(-0.1, 0.1))), null, vel, 0.035);
+      }
+      fx.sfx('gibSplat', chest, { gain: 1 });
+    }
+    // a blast within 2 m of the camera spatters the lens
+    if (G.rig && bodies.some((x) => x.d < close)) {
+      this.al.toLocal(G.rig.camera.position, _w2);
+      if (_w2.distanceTo(P) < GO.LENS_RANGE + 1) this.splashLens(0.8);
+    }
+  }
+  /**
+   * Many small cuts from flying glass on the side of a body facing a pane (a frame charge going off beside them):
+   * n wound decals on Full, a third as many on Reduced, none on Off. toward: the unit direction to the glass.
+   */
+  glassCuts(v, toward, n) {
+    const mode = this.setting, c = v && v.c;
+    if (!c || mode === 'off') return;
+    if (mode === 'reduced') n = Math.ceil(n / 3);
+    c.root.updateMatrixWorld(true);
+    c.updateHitboxes();
+    const boxes = c.hitboxes.filter((hb) => !c.severed.has(hb.seg));
+    for (let i = 0; i < n && boxes.length; i++) {
+      const hb = boxes[Math.floor(Math.random() * boxes.length)];
+      _w.lerpVectors(hb.wa, hb.wb, Math.random());
+      const nw = _d.copy(toward).addScaledVector(_n.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)), 0.6).normalize();
+      _w.addScaledVector(nw, hb.r * 0.9);
+      const point = this.al.toLocal(_w, new THREE.Vector3()), normal = this.al.dirToLocal(nw, new THREE.Vector3()).normalize();
+      this.wound(c, { seg: hb.seg, point, normal }, false);
+      if (i % 2 === 0) for (let k = 0; k < 3; k++) { coneDir(normal, 40, _a).multiplyScalar(rnd(0.6, 2)); this.fx.blood.emit(point.x, point.y, point.z, _a.x, _a.y, _a.z, rnd(0.3, 0.6), rnd(0.008, 0.016), 0.008, RED0, RED1, 1, 9.81, 0.4); }
+    }
+  }
 
   // ---------------------------------------------------------------- close kills, knife, takedowns
   /** Blood arc along a knife's path (AF points). */

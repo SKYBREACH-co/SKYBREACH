@@ -22,10 +22,11 @@ export class RoofSystem {
   constructor(mission) {
     this.mission = mission;
     this.reset();
-    // the squad's noise reaches the sentries (shots, flashbangs, shouts, the knife)
+    // the squad's noise reaches the sentries (shots, flashbangs, shouts, the knife); the hostiles inside hear it
+    // through Mission 1's perception (systems/fight.js)
     hwOn('noise', (e) => {
       if (!e || !e.pos || !e.radius || !G.players.has(e.by)) return;
-      for (const h of G.hijackers) if (h.brain && h.brain.hear && h.alive) h.brain.hear(e);
+      for (const h of G.hijackers) if (h.brain && h.brain.kind === 'sentry' && h.alive) h.brain.hear(e);
     });
   }
   reset() {

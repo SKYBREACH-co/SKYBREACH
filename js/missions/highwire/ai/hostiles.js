@@ -15,6 +15,9 @@ import { BAG } from '../models/kit.js';
 import { CONFIG, DIFFICULTY } from '../../../config.js';
 import { clamp, dampAngle, wrapAngle } from '../../../utils.js';
 import { impactSurface } from '../physics/ballistics.js';
+import { Hijacker } from '../../../entities/hijacker.js';
+import { HijackerBrain, AIShared } from '../../../ai/brain.js';
+import { ops, noises, canSee, seeRate } from '../../../ai/perception.js';
 
 const SN = HW.sniper, HE = HW.heli, D2R = HW.DEG;
 const SE = HW.sentry;
@@ -436,5 +439,578 @@ export class SentryBrain {
     const hit = Math.random() < HE.HIT_CHANCE * clamp(1 - d / HE.HIT_RANGE, 0, 1);
     G.bus.emit('npc:shot', { id: h.id, target: 'wraith1', pos: muzzle, dir, hit });
     if (G.phases && G.phases.onHeliFire) G.phases.onHeliFire(h, muzzle, dir, hit, heli);
+  }
+}
+
+// ================================================================ inside the tower: mercenaries, the Heavy, the drill tech
+const HO = HW.hostiles, PW = HO.POWER, GR = HO.GRENADE, HV = HO.heavy;
+const COS_LIGHT = Math.cos(PW.cone / 2 * D2R);
+const _e = new THREE.Vector3(), _f = new THREE.Vector3(), _g = new THREE.Vector3();
+/** Rounds that armour can stop (not blades, blasts or falls). */
+const BULLETS = new Set(['mk7', 'p9', 'mr12', 'smg', 'pistol', 'ar9', 'k60', 'rookPistol']);
+/** The fights the floors make: the Sky Lounge's hall and mezzanine are one. */
+export function fightZone(id) { return id === 'f60' || id === 'f61' ? 'lounge' : id; }
+/** The fight zone of a point in the tower (TF), or null outside. */
+export function zoneOf(p) { const L = G.world.tower && G.world.tower.space.levelAt(p.x, p.y + 0.3, p.z); return L ? fightZone(L.id) : null; }
+function opOf(id) { for (const o of ops) if (o.id === id) return o; return null; }
+
+/** Who took the gala's first hostages: G4, then G5 (each once), before anyone else may. */
+const FIRST = { taken: new Set() };
+export function resetHostages() {
+  FIRST.taken.clear();
+  AIShared.hostage = null; AIShared.voiceAt = -99;
+  const sp = G.world.tower && G.world.tower.space;
+  if (sp) for (const L of sp.order) for (const c of L.cover || []) c.taken = null;
+}
+
+/**
+ * A mercenary's body (Mission 1's Hijacker) with Mission 2's armour: a merc's plate takes chest and belly rounds
+ * x0.6 and his helmet stops a P9 headshot from beyond 10 m (a chest hit, sparks, no blood); the Heavy's armour takes
+ * torso rounds x0.4 and his visor stops the first head hit from anything but the MR-12 (the second goes through and
+ * kills); he flinches at 0.3x. The drill tech wears none.
+ */
+export class Merc extends Hijacker {
+  constructor(opts) {
+    super(opts);
+    this.role = opts.role || 'merc';
+    const H = HO[this.role] || HO.merc;
+    this.flinch = H.flinch ?? 1;
+    this.visor = this.role === 'heavy' ? H.visorHits - 1 : 0;
+    this.level = opts.level || null;
+  }
+  takeHit(h) {
+    if (this.alive && BULLETS.has(h.weapon)) this.armour(h);
+    return super.takeHit(h);
+  }
+  armour(h) {
+    const W = CONFIG.weapons, H = HO[this.role] || HO.merc;
+    const torso = h.part === 'chest' || h.part === 'belly';
+    if (this.role === 'merc') {
+      if (torso) h.damage *= H.plate;
+      else if (h.part === 'head' && h.weapon === 'p9' && h.distance > HO.HELMET_RANGE) {
+        h.damage = h.damage / W.p9.head * W.PART_MULT.chest * H.plate;
+        h.part = 'chest'; h.blunt = true;
+        G.audio.sfx('metal', { pos: h.point.clone(), gain: 0.7, rate: 1.4 });
+      }
+    } else if (this.role === 'heavy') {
+      if (torso) h.damage *= H.torso;
+      else if (h.part === 'head') {
+        if (h.weapon !== 'mr12' && this.visor > 0) {
+          this.visor--;
+          h.damage = 0; h.blunt = true;
+          G.audio.sfx('hwGlassCrack', { pos: h.point.clone(), gain: 0.9, rate: 0.8 });
+        } else h.damage = Math.max(h.damage, this.health + 1);
+      }
+    }
+  }
+}
+
+/**
+ * A Kestrel mercenary: Mission 1's hijacker brain (patrols and posts, the detection meter, cover, peeks and bursts,
+ * morale and surrender, the hostage shield) on his own floor's grid, pathfinder and cover points, plus:
+ *  - the AR-9 (30 rounds at 700 rpm, 18 damage) and his weapon light, switched on in the power cut;
+ *  - the power cut's sight: 25 m inside the light's 30-degree cone and 10 m outside it, detection x0.6, and x0.6 on
+ *    his hit chance against an operator wearing NVGs (half again at a rider on a rope);
+ *  - hearing only his own fight (the Sky Lounge's two levels are one), every radius halved in the plant room;
+ *  - one frag on Operator and Tier One, thrown at a player who has held the same spot behind cover for 4 s within 15 m;
+ *  - the second man on a target going round by the mezzanine stairs (or across the glass bridge) to the other level;
+ *  - G4 and G5 taking the first hostages from the kneeling guests (G4 first);
+ *  - G10 waiting in the kitchen until 20 s after the window breach.
+ */
+export class MercBrain extends HijackerBrain {
+  /** o: Mission 1's brain options plus { level, frags, wait (seconds after the lounge breach) } */
+  constructor(h, o = {}) {
+    super(h, o);
+    this.level = o.level;
+    this.zone = fightZone(o.level.id);
+    this.frags = o.frags || 0;
+    this.light = fitWeaponLight(h);
+    if (this.light) this.light.set(false);
+    this.camp = { id: null, x: 0, z: 0, t: 0 };
+    this.link = null;                 // { link, end, s, dir, to } while going round by the stairs
+    this.wait = o.wait || 0;
+    if (this.wait) this.mode = 'kitchen';
+    this.throwAt = 0; this.throwTo = null;
+  }
+  get pf() { return this.level.pf; }
+  get grid() { return this.level.grid; }
+  get coverPoints() { return this.level.cover; }
+  get dark() { return G.world.cabin.mode === 'dark'; }
+
+  // ---------------------------------------------------------------- his rifle
+  gunId() { return this.h.weaponId; }
+  gunSound(wid) { return wid === 'k60' ? 'hwK60' : 'hwAR9'; }
+  chanceMult(o) {
+    let k = 1;
+    if (this.dark && o.nvg) k *= PW.nvgAccuracy;
+    const b = o.p && o.p.hwBody;
+    if (b && b.onRope) k *= HO.ROPE_HIT;
+    return k;
+  }
+  missImpact(env, md) {
+    const sp = G.world.cabin, wid = this.gunId();
+    if (env.pane && env.surface === 'glass') sp.throughGlass(env, md, { weapon: wid, damage: CONFIG.weapons[wid].damage }, { id: this.h.id });
+    else G.fx.impact(env.point.clone(), env.normal.clone(), impactSurface(env.surface), md.clone(), { gain: 0.5 });
+  }
+
+  // ---------------------------------------------------------------- sight and hearing
+  /** Where his weapon light points (TF unit vector): along the rifle, or his facing without one. */
+  lightDir(out) {
+    const g = this.light && this.light.group;
+    if (g) { const m = g.matrixWorld.elements; out.set(-m[8], -m[9], -m[10]); const l = out.length(); if (l > 1e-4) return out.multiplyScalar(1 / l); }
+    const y = this.h.yaw + this.lookOff;
+    return out.set(-Math.sin(y), 0, -Math.cos(y));
+  }
+  see(o, c, wide) {
+    const yaw = this.h.yaw + this.lookOff;
+    if (!this.dark) { c.lit = null; return canSee(this.eye, yaw, o, c, wide); }
+    _e.subVectors(o.chest, this.eye);
+    const d = _e.length() || 1;
+    c.lit = this.lightDir(_f).dot(_e) / d > COS_LIGHT;
+    return canSee(this.eye, yaw, o, c, wide, c.lit ? PW.lit : PW.dark);
+  }
+  rate(o, c) {
+    if (c.lit === null || c.lit === undefined) return seeRate(c.d, o, c.low);
+    return seeRate(c.d, o, c.low, c.lit ? PW.lit : PW.dark, c.lit) * PW.detect;
+  }
+  /** Is a point in his fight (the same floor, or either level of the Sky Lounge)? */
+  inZone(p) { return zoneOf(p) === this.zone; }
+  hear() {
+    const h = this.h, pf = this.pf, AIc = CONFIG.ai;
+    const k = this.level.id === 'f63' ? HO.PLANT_HEAR : 1;
+    const far = (x, z, R, lv) => lv && pf.distance(h.pos.x, h.pos.z, x, z, R * AIc.HEAR_PATH_MULT) > R * AIc.HEAR_PATH_MULT;
+    for (const n of noises) {
+      if (n.t <= this.lastNoiseT || n.by === h.id) continue;
+      if (!this.inZone(n.pos)) continue;
+      const R = n.radius * k, d = Math.hypot(n.pos.x - h.pos.x, n.pos.z - h.pos.z);
+      if (d > R) continue;
+      if (d > 1.5 && far(n.pos.x, n.pos.z, R, this.sameLevel(n.pos))) continue;
+      this.onNoise(n);
+    }
+    this.lastNoiseT = G.time;
+    if (this.mode === 'combat' || this.mode === 'shield') return;
+    for (const o of ops) {
+      if (!o.noise || !this.inZone(o.pos)) continue;
+      const R = o.noise * k, d = Math.hypot(o.pos.x - h.pos.x, o.pos.z - h.pos.z);
+      if (d > R) continue;
+      if (d > 1.2 && far(o.pos.x, o.pos.z, R, this.sameLevel(o.pos))) continue;
+      this.onNoise({ pos: o.pos, radius: R, kind: 'step', by: o.id });
+    }
+  }
+  sameLevel(p) { return G.world.cabin.levelAt(p.x, p.y + 0.3, p.z) === this.level; }
+
+  // ---------------------------------------------------------------- events
+  /** The floor was breached (the window charges, the lift doors): ALERT, looking at where it came from. */
+  onBreach(panes) {
+    let c = null;
+    if (panes && panes.length) {
+      c = new THREE.Vector3();
+      for (const p of panes) c.add(p.centre);
+      c.multiplyScalar(1 / panes.length);
+    } else if (this.level.id === 'f59') c = new THREE.Vector3(...HW.vault.BREACH);
+    if (this.mode === 'kitchen') return;
+    this.onAlarm(c);
+  }
+  onAlarm(pos) { if (this.mode !== 'kitchen') super.onAlarm(pos); }
+  onFlash(pos) { if (this.mode !== 'kitchen') super.onFlash(pos); }
+  onShout(d) { if (this.mode !== 'kitchen') super.onShout(d); }
+  onAllyDown(d) { if (this.mode !== 'kitchen' && this.inZone(d.pos.clone().setY((d.pos.y ?? 0) + 0.5))) super.onAllyDown(d); }
+  engage(o, why) {
+    if (this.mode === 'kitchen') return;
+    const was = this.mode, ra = this.reactAt;
+    super.engage(o, why);
+    if (was !== 'combat' && was !== 'shield' && was !== 'rush') { this.reactAt = Math.max(this.reactAt, ra); this.nextShot = Math.max(this.nextShot, this.reactAt); }
+  }
+  onDeath(h) {
+    super.onDeath(h);
+    if (this.light) this.light.set(false);
+    if (this.link) this.link = null;
+  }
+
+  // ---------------------------------------------------------------- per step
+  step(dt) {
+    const h = this.h;
+    if (this.light) this.light.set(this.dark && h.hostile && this.mode !== 'kitchen');
+    if (this.mode === 'kitchen') { this.stepKitchen(); return; }
+    if (this.throwTo && G.time >= this.throwAt) this.release();
+    super.step(dt);
+  }
+  /** G10 waits among the kitchen's steel until 20 s after the window breach, then comes out looking for the squad. */
+  stepKitchen() {
+    const h = this.h, at = G.mission.highwire && G.mission.highwire.loungeBreachAt;
+    h.speed = 0; h.aware = false;
+    if (at === undefined || at === null || G.time - at < this.wait) return;
+    this.mode = 'idle';
+    h.aware = true;
+    const near = this.nearestOp(60);
+    if (near) { this.engage(near, 'ambush'); this.reactAt = G.time + this.diff.reaction; }
+    else this.goSearch(new THREE.Vector3(0, HW.levels.f60.floor, 10));
+  }
+  nearestOp(maxD) {
+    let best = null, bd = maxD;
+    for (const o of ops) { if (o.down || !this.inZone(o.pos)) continue; const d = Math.hypot(o.pos.x - this.h.pos.x, o.pos.z - this.h.pos.z); if (d < bd) { bd = d; best = o; } }
+    return best;
+  }
+  think(tdt) {
+    if (this.link && this.link.on) { this.h.headAF(this.eye); return; }
+    super.think(tdt);
+  }
+  thinkCombat(tdt, best) {
+    if (this.link) { this.thinkLink(); return; }
+    super.thinkCombat(tdt, best);
+    if (this.mode !== 'combat' || this.h.state !== 'active') return;
+    this.thinkFrag(tdt);
+    this.thinkFlank();
+  }
+
+  // ---------------------------------------------------------------- frags
+  /** A player holding one spot behind cover within 15 m for more than 4 s gets a frag (one per merc). */
+  thinkFrag(tdt) {
+    if (this.frags <= 0 || this.throwTo || this.hostage) return;
+    const o = opOf(this.targetId);
+    if (!o || o.down) { this.camp.t = 0; return; }
+    const C = this.camp;
+    if (C.id !== o.id || Math.hypot(o.pos.x - C.x, o.pos.z - C.z) > GR.camp) { C.id = o.id; C.x = o.pos.x; C.z = o.pos.z; C.t = 0; return; }
+    const c = this.seen.get(o.id);
+    const behind = !this.tVisible || (o.crouch && c && c.low);
+    if (!behind) return;
+    C.t += tdt;
+    if (C.t < GR.cover) return;
+    const h = this.h, d = Math.hypot(o.pos.x - h.pos.x, o.pos.z - h.pos.z);
+    if (d > GR.range || d < 3 || Math.abs(o.pos.y - h.floorY) > 1.5) return;
+    // never into his own: nobody of his within the blast of where it will land
+    for (const x of G.hijackers) if (x !== h && x.hostile && x.pos.distanceTo(o.pos) < GR.radius) return;
+    // a clear lob: over whatever they are hiding behind (a line from his hand to a point 1.8 m above them)
+    h.headAF(_g);
+    if (!G.world.cabin.los(_g, _e.copy(o.pos).setY(o.pos.y + 1.8))) return;
+    // where it is aimed: their spot, missed by up to 2.2 m x (1 - accuracy)
+    const miss = GR.aim * (1 - this.diff.accuracy) * Math.sqrt(Math.random()), a = Math.random() * Math.PI * 2;
+    this.throwTo = new THREE.Vector3(o.pos.x + Math.cos(a) * miss, o.pos.y, o.pos.z + Math.sin(a) * miss);
+    this.throwAt = G.time + GR.release;
+    this.frags--;
+    C.t = 0;
+    h.a.play('throw', { fade: 0.08 });
+    G.audio.sfx('flashPin', { pos: h.pos.clone().setY(h.pos.y + 1.3), gain: 0.7 });
+    AIShared.say('hj_flash', h, true);
+  }
+  /** The frag leaves his hand (the throw's release). */
+  release() {
+    const h = this.h, to = this.throwTo;
+    this.throwTo = null;
+    if (!h.hostile || !G.phases || !G.phases.grenades) return;
+    const hand = h.c.joints.handR;
+    hand.updateMatrixWorld(true);
+    const from = hand.getWorldPosition(new THREE.Vector3());
+    G.phases.grenades.throwFrag(from, to, h.id);
+  }
+
+  // ---------------------------------------------------------------- the other level of the Sky Lounge
+  /** The second man on a target that went out of his sight on the other level goes round by the nearer stairs. */
+  thinkFlank() {
+    if (!this.flank || this.zone !== 'lounge' || this.hostage) return;
+    if (G.time - this.lastSeenT < HO.FLANK_AFTER) return;
+    const sp = G.world.cabin, T = this.lastSeen;
+    const LT = sp.levelAt(T.x, T.y + 0.3, T.z);
+    if (!LT || LT === this.level || fightZone(LT.id) !== this.zone) return;
+    let best = null, bs = Infinity;
+    for (const l of this.level.links) {
+      if (l.blocked || l.kind !== 'stairs' || (l.from !== LT.id && l.to !== LT.id)) continue;
+      const mine = Math.abs(l.pts[0].y - this.level.y) < 0.6 ? 0 : l.pts.length - 1;
+      const a = l.pts[mine], b = l.pts[l.pts.length - 1 - mine];
+      const s = this.pf.distance(this.h.pos.x, this.h.pos.z, a.x, a.z, 60) + l.len + Math.hypot(b.x - T.x, b.z - T.z);
+      if (s < bs) { bs = s; best = { link: l, end: mine }; }
+    }
+    if (!best) return;
+    const a = best.link.pts[best.end];
+    if (this.cover) { if (this.cover.ref) this.cover.ref.taken = null; this.cover = null; }
+    this.atCover = false; this.crouchWanted = false;
+    this.link = { link: best.link, end: best.end, on: false, s: 0, to: LT };
+    this.faceYaw = null;
+    if (!this.moveTo(a.x, a.z, CONFIG.ai.ALERT_SPEED, () => this.startLink())) this.link = null;
+    else if (Math.random() < 0.5) AIShared.say('hj_cover', this.h);
+  }
+  /** On the way to the stairs: carry on unless the target shows himself again. */
+  thinkLink() {
+    const L = this.link;
+    if (!L.on && this.tVisible) { this.link = null; this.coverT = 0; this.path = null; }
+  }
+  startLink() {
+    const L = this.link;
+    if (!L) return;
+    L.on = true;
+    L.s = L.end === 0 ? 0 : L.link.len;
+    L.dir = L.end === 0 ? 1 : -1;
+    this.path = null;
+  }
+  /** Walking the stairs: along the link's line with its height, then off on to the other level. */
+  stepLink(dt) {
+    const L = this.link, h = this.h, sp = CONFIG.ai.ALERT_SPEED * 0.8;
+    L.s += L.dir * sp * dt;
+    const done = L.dir > 0 ? L.s >= L.link.len : L.s <= 0;
+    L.link.at(clamp(L.s, 0, L.link.len), _e);
+    const dx = _e.x - h.pos.x, dz = _e.z - h.pos.z;
+    if (Math.abs(dx) + Math.abs(dz) > 1e-4) this.moveYaw = Math.atan2(-dx, -dz);
+    h.pos.copy(_e); h.floorY = _e.y;
+    h.yaw = dampAngle(h.yaw, this.moveYaw, 8, dt);
+    h.speed = sp; h.crouch = false;
+    if (!done) return;
+    this.level = L.to;
+    h.level = L.to; h.grid = L.to.grid;
+    h.pos.y = h.floorY = L.to.floorHeight(h.pos.x, h.pos.z);
+    this.link = null;
+    this.coverT = 0; this.path = null;
+    this.lastSeenT = Math.max(this.lastSeenT, G.time - 4.5);   // hunt from here
+  }
+
+  // ---------------------------------------------------------------- movement on his floor
+  move(dt) {
+    if (this.link && this.link.on) { this.stepLink(dt); return; }
+    super.move(dt);
+    const h = this.h, y = this.level.floorHeight(h.pos.x, h.pos.z);
+    h.pos.y = y; h.floorY = y;
+  }
+
+  // ---------------------------------------------------------------- the gala's hostages
+  /**
+   * G4 then G5 drag a kneeling guest up as a shield as soon as they fight a player they can see within 15 m (a guest
+   * within 3.2 m of them); everyone else follows Mission 1's rule (below half health, a player within 6 m, a guest
+   * within 1.5 m) once G4 and G5 have had their turn.
+   */
+  tryHostage() {
+    const h = this.h, F = this.def.hostage || 0, AIc = CONFIG.ai;
+    if (this.zone !== 'lounge' || !G.passengers || AIShared.hostage || h.state !== 'active') return false;
+    if (F) {
+      if (FIRST.taken.has(F)) return super.tryHostage();
+      if (F === 2 && !this.firstDone(1)) return false;
+      const o = opOf(this.targetId);
+      if (!o || !this.tVisible || o.down || Math.hypot(o.pos.x - h.pos.x, o.pos.z - h.pos.z) > HO.HOSTAGE_FIRST.sight) return false;
+      const pax = G.passengers.nearestFree(h.pos, HO.HOSTAGE_FIRST.reach);
+      if (!pax) return false;
+      FIRST.taken.add(F);
+      return this.grab(pax);
+    }
+    if (!this.firstDone(1) || !this.firstDone(2)) return false;
+    if (h.health >= h.maxHealth * AIc.HOSTAGE_HEALTH) return false;
+    return super.tryHostage();
+  }
+  /** G4 (1) or G5 (2) has had his turn: taken one, or out of the fight, or not on this difficulty. */
+  firstDone(F) {
+    if (FIRST.taken.has(F)) return true;
+    const x = G.hijackers.find((q) => q.brain && q.brain.def && q.brain.def.hostage === F);
+    return !x || !x.hostile;
+  }
+  grab(pax) {
+    const h = this.h;
+    const hs = G.passengers.grab(pax, h);
+    if (!hs) return false;
+    this.hostage = hs; AIShared.hostage = this;
+    this.mode = 'shield'; this.path = null; h.speed = 0;
+    if (this.cover) { if (this.cover.ref) this.cover.ref.taken = null; this.cover = null; }
+    this.crouchWanted = false;
+    this.grabT = 1.0;
+    h.a.stop('upper', 0.1);
+    h.a.play('hostageGrab', { fade: 0.1 });
+    AIShared.say('hj_hostage', h, true);
+    G.bus.emit('hijacker:hostage', { id: h.id, pax: pax.index });
+    return true;
+  }
+}
+
+/**
+ * The Heavy: the K-60 (100 rounds at 900 rpm, 22 damage) fired in sustained 3 to 5 s bursts at his target, or at
+ * where they were last seen to keep their head down; he walks in at 0.7 m/s and never takes cover, and morale means
+ * nothing to him until he is below 30% health. Every round passing within 2 m of a player fills their suppression
+ * meter (+25).
+ */
+export class HeavyBrain extends MercBrain {
+  constructor(h, o = {}) {
+    super(h, Object.assign({}, o, { frags: 0 }));
+    this.burstEnd = 0;
+    h.a.setLocoClips('idle', 'lmgWalk', 'lmgWalk');
+  }
+  moveTo(x, z, speed, onArrive = null, stopShort = 0) { return super.moveTo(x, z, Math.min(speed, HV.speed), onArrive, stopShort); }
+  pickCover() { if (this.cover && this.cover.ref) this.cover.ref.taken = null; this.cover = null; this.atCover = false; }
+  firm() { return this.h.health > this.h.maxHealth * HV.moraleBelow; }
+  addMorale(dv) { if (this.firm()) return; super.addMorale(dv); }
+  checkSurrender() { if (this.firm()) { this.h.morale = 100; return false; } return super.checkSurrender(); }
+  tryHostage() { return false; }
+  thinkFlank() {}
+  thinkCombat(tdt, best) {
+    const h = this.h;
+    let o = opOf(this.targetId);
+    if ((!o || o.down || !this.tVisible) && best && best.id !== this.targetId && G.time - this.lastSeenT > 1.5) { this.targetId = best.id; o = best; this.tVisible = true; }
+    if (o && this.tVisible) { this.lastSeen.copy(o.pos); this.lastSeenT = G.time; }
+    const T = this.lastSeen, lost = G.time - this.lastSeenT, d = Math.hypot(T.x - h.pos.x, T.z - h.pos.z);
+    this.crouchWanted = false; this.atCover = false; this.peeking = true;
+    if (lost > 25) { this.mode = 'search'; this.alarmPoint = T.clone(); this.searched = false; this.coverT = 0; return; }
+    // walk in on them, firing; stop at close range while they are in sight
+    if (this.tVisible && d < HV.close) this.path = null;
+    else if (d > 1.5 && (!this.path || Math.hypot(this.path.goalX - T.x, this.path.goalZ - T.z) > 1.5)) this.moveTo(T.x, T.z, HV.speed, null, 1.2);
+    this.faceYaw = Math.atan2(-(T.x - h.pos.x), -(T.z - h.pos.z));
+  }
+  /** Sustained bursts: 3 to 5 s of fire, then a pause; at the last place he saw them for 4 s after losing sight. */
+  fire() {
+    const h = this.h;
+    const fighting = this.mode === 'combat' || h.state === 'wounded';
+    if (!fighting || !h.weapon || !h.weapon.parent || this.reloading) return;
+    if (G.time < this.reactAt || h.a.isPlaying('flashedStagger') || h.flashed > 1) return;
+    const o = opOf(this.targetId);
+    const vis = o && this.tVisible && !o.down, recent = G.time - this.lastSeenT < HV.blindFor;
+    if (!vis && !recent) { this.burstEnd = 0; return; }
+    const T = vis ? o.pos : this.lastSeen;
+    const yawTo = Math.atan2(-(T.x - h.pos.x), -(T.z - h.pos.z));
+    if (Math.abs(wrapAngle(yawTo - h.yaw)) > 0.45) return;
+    if (G.time >= this.burstEnd) {
+      if (G.time < this.nextShot) return;
+      this.burstEnd = G.time + rand(HV.burst[0], HV.burst[1]);
+    }
+    if (G.time < this.nextShot) return;
+    const def = CONFIG.weapons.k60;
+    if (vis) this.shoot(o, 'k60');
+    else this.blindFire(_g.set(T.x, (T.y || h.pos.y) + 1.2, T.z));
+    this.mag--;
+    this.nextShot = G.time + 60 / def.rpm;
+    if (this.mag <= 0) {
+      this.reloading = true; this.reloadUntil = G.time + def.reload; this.burstEnd = 0;
+      h.a.play('reloadTactical', { fade: 0.1 });
+      this.nextShot = this.reloadUntil + 0.3;
+      return;
+    }
+    if (G.time >= this.burstEnd) this.nextShot = G.time + rand(HV.gap[0], HV.gap[1]);
+  }
+  chanceMult(o) { return super.chanceMult(o) * HV.accuracy; }
+  shoot(o, wid) {
+    const m = this.muzzleAF(_m).clone();
+    super.shoot(o, wid);
+    suppressAlong(m, o.chest);
+  }
+  /** A round at the place he last saw them: it strikes whatever is there; nobody is aimed at, but heads go down. */
+  blindFire(at) {
+    const h = this.h, muzzle = this.muzzleAF(_m).clone();
+    _v.set(rand(-1, 1), rand(-0.5, 1), rand(-1, 1)).multiplyScalar(0.8);
+    const md = _d.copy(at).add(_v).sub(muzzle).normalize().clone();
+    G.audio.sfx('hwK60', { pos: muzzle, gain: 0.95, rate: rand(0.95, 1.05) });
+    G.fx.muzzle(muzzle, md, 1.1, false);
+    h.a.kick(0.5);
+    G.bus.emit('noise', { pos: muzzle.clone(), radius: CONFIG.ai.HEAR.loud, kind: 'hjshot', by: h.id });
+    G.bus.emit('npc:shot', { id: h.id, target: null, pos: muzzle.clone() });
+    const env = G.world.cabin.raycast(muzzle, md, 60, _hit);
+    if (env) this.missImpact(env, md);
+    suppressAlong(muzzle, env ? env.point : _w.copy(muzzle).addScaledVector(md, 60));
+  }
+}
+
+/** A Heavy round from a to b: the local player's suppression meter fills if it passed within 2 m of their head. */
+function suppressAlong(a, b) {
+  const p = G.local, f = G.phases && G.phases.fight;
+  if (!p || !p.cc || !f || G.combat && G.combat.downed) return;
+  _e.set(p.cc.pos.x, p.cc.pos.y + (p.cc.eye ? p.cc.eye() : 1.6), p.cc.pos.z);
+  _f.subVectors(b, a);
+  const L2 = _f.lengthSq() || 1;
+  const t = clamp(_g.subVectors(_e, a).dot(_f) / L2, 0, 1);
+  if (_g.copy(a).addScaledVector(_f, t).distanceTo(_e) <= HO.SUPPRESS.near) f.suppress(HO.SUPPRESS.add);
+}
+
+/**
+ * The drill tech at the vault door: unarmed, he puts his hands up and kneels (drillTechSurrender) as soon as one of
+ * the squad comes within 8 m with a clear line, or shouts at him, or hurts him; then he waits to be zip-tied.
+ */
+export class TechBrain {
+  constructor(h, o = {}) {
+    this.h = h; this.slot = o.slot; this.def = o.def || {}; this.level = o.level;
+    this.kind = 'tech'; this.mode = 'work'; this.hostage = null;
+    this.diff = DIFFICULTY[G.difficulty] || DIFFICULTY.operator;
+    this.reactAt = 0;
+    this.scanT = 0;
+    this.eye = new THREE.Vector3();
+    if (h.weapon) { h.a.setWeapon(null); h.weapon.removeFromParent(); h.weapon = null; }
+    h.a.setLowReady(false);
+    h.a.play('lookAround', { loop: true });
+  }
+  step(dt) {
+    const h = this.h;
+    h.speed = 0;
+    if (!h.hostile) return;
+    h.yaw = dampAngle(h.yaw, this.def.face ?? h.yaw, 3, dt);
+    this.scanT -= dt;
+    if (this.scanT > 0) return;
+    this.scanT = 0.25;
+    h.headAF(this.eye);
+    for (const o of ops) {
+      if (o.down || this.eye.distanceTo(o.eye) > HO.SURRENDER_TECH) continue;
+      if (G.world.cabin.los(this.eye, o.eye)) { this.giveUp(); return; }
+    }
+  }
+  giveUp() {
+    const h = this.h;
+    if (!h.hostile) return;
+    h.surrender(false);
+    h.a.setBase('drillTechSurrender', { fade: 0.3 });
+    AIShared.say('hj_surrender', h, true);
+  }
+  onHurt() { this.giveUp(); }
+  onShout(d) { if (Math.hypot(d.pos.x - this.h.pos.x, d.pos.z - this.h.pos.z) <= CONFIG.ai.MORALE.dropItDist * 1.5) this.giveUp(); }
+  onDeath() {}
+  onAlarm() {}
+  onBreach() {}
+  onFlash() {}
+  onAllyDown() {}
+}
+
+// ---------------------------------------------------------------- the weapon lights in the power cut
+/**
+ * Up to six real SpotLights for the hostiles' weapon lights in the power cut, on the six nearest lit rifles to the
+ * camera (each one's beam is the shared additive cone; the rest keep only their cone). Only the nearest casts a
+ * shadow, on High and Ultra. The lights are added once at the cut (so the shaders compile once) and kept at zero
+ * intensity when not needed.
+ */
+export class WeaponLights {
+  constructor(root, quality) {
+    this.root = root;
+    this.on = false;
+    this.pool = [];
+    const shadow = quality === 'high' || quality === 'ultra';
+    for (let i = 0; i < PW.lights; i++) {
+      const l = new THREE.SpotLight('#FFF2D6', 0, PW.lit + 3, PW.cone / 2 * D2R, 0.45, 1.6);
+      l.name = 'weaponLight' + i;
+      l.visible = false;
+      if (i === 0 && shadow) { l.castShadow = true; l.shadow.mapSize.set(512, 512); l.shadow.camera.near = 0.2; l.shadow.camera.far = PW.lit + 3; l.shadow.bias = -0.0006; }
+      root.add(l, l.target);
+      this.pool.push(l);
+    }
+    this.list = [];
+  }
+  /** The power cut on or off. */
+  setOn(on) {
+    if (this.on === on) return;
+    this.on = on;
+    for (const l of this.pool) { l.visible = on; l.intensity = 0; }
+  }
+  frame(cam) {
+    if (!this.on) return;
+    const L = this.list;
+    L.length = 0;
+    for (const h of G.hijackers) {
+      const b = h.brain, lt = b && b.light;
+      if (!lt || !lt.group.visible || !h.c.root.parent || !h.c.root.parent.visible) continue;
+      L.push(h);
+    }
+    for (const h of L) h._lightD = h.pos.distanceToSquared(cam);
+    L.sort((a, b) => a._lightD - b._lightD);
+    for (let i = 0; i < this.pool.length; i++) {
+      const l = this.pool[i], h = L[i];
+      if (!h) { l.intensity = 0; continue; }
+      const g = h.brain.light.group;
+      g.updateMatrixWorld(true);
+      g.getWorldPosition(l.position);
+      const m = g.matrixWorld.elements;
+      l.target.position.set(l.position.x - m[8] * 10, l.position.y - m[9] * 10, l.position.z - m[10] * 10);
+      l.target.updateMatrixWorld();
+      l.intensity = 38;
+    }
+  }
+  dispose() {
+    for (const l of this.pool) { if (l.shadow && l.shadow.map) l.shadow.map.dispose(); l.removeFromParent(); l.target.removeFromParent(); l.dispose(); }
+    this.pool.length = 0;
   }
 }

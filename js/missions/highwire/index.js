@@ -21,6 +21,7 @@ import { resetHeliTextures } from './models/helicopter.js';
 import { buildAirStation } from './models/airstation.js';
 import { buildSkyLounge, buildPlant, buildExec, buildShaft, buildVault } from './models/interiors.js';
 import { hwOn } from './hwbus.js';
+import { lazyMatrices } from '../../render.js';
 import { GlassSystem } from './systems/glass.js';
 import { PowerSystem } from './systems/power.js';
 import { CctvSystem } from './systems/cctv.js';
@@ -120,6 +121,10 @@ async function buildTowerWorld(root, quality, renderer, progress = () => {}, opt
     // would change the scene's light count, and with it every shader, each time a floor was shown or hidden (its
     // level already fades to nothing while the camera is on another floor)
     root.attach(lounge.hemi);
+    // hidden floors, the shaft, the air station and Rook's helicopter skip the per-frame matrix pass (their
+    // characters keep their own joints up to date; the CCTV refreshes the floor it shows)
+    for (const id in floors) lazyMatrices(floors[id]);
+    lazyMatrices(shaft.group); lazyMatrices(station.group); lazyMatrices(fleet.corsair.m.group);
   }
   return w;
 }

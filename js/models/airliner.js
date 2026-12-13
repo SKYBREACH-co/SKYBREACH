@@ -1,6 +1,7 @@
 // Aurora Atlantic AX-900: fictional widebody twin-jet, built in the Airliner Frame (nose at -Z, origin at the centre).
 import * as THREE from 'three';
 import { G } from '../state.js';
+import { lazyMatrices } from '../render.js';
 import { CONFIG } from '../config.js';
 import { loftSections, latheZ, airfoil, airfoilSection, merge, box, xform } from './geom.js';
 import { makeLivery, makePanelNormal, makePaintWear, makeLogo, makeHatchDecal, makeSpinner, makeGlow } from '../textures.js';
@@ -44,7 +45,7 @@ function zSamples() {
 
 export function buildAirliner(qualityName = 'medium') {
   const q = G.qualityCfg || { livery: 2048 };
-  const group = new THREE.Group(); group.name = 'airliner';
+  const group = lazyMatrices(new THREE.Group()); group.name = 'airliner';   // hidden while Mission 2 is played
   const body = new THREE.Group(); body.name = 'airlinerBody';
   group.add(body);
   const interior = new THREE.Group(); interior.name = 'airlinerInterior';

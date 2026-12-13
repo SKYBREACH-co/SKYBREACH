@@ -19,7 +19,10 @@ const SCENE_PASS = { on: false };
 // prewarm's six views: yaw and pitch (a cube round the camera)
 const WARM_VIEWS = [[0, 0], [Math.PI / 2, 0], [Math.PI, 0], [-Math.PI / 2, 0], [0, Math.PI / 2], [0, -Math.PI / 2]];
 const _vpWarm = new THREE.Vector4(), _scWarm = new THREE.Vector4();
+const LAZY = new WeakSet();
 export function lazyMatrices(obj) {
+  if (LAZY.has(obj)) return obj;
+  LAZY.add(obj);
   const base = obj.updateMatrixWorld;
   let stale = false;
   obj.updateMatrixWorld = function (force) {

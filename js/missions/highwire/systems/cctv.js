@@ -159,7 +159,7 @@ export class CctvSystem {
     const lh = w.lounge.hemi, lhI = lh.intensity;
     if (level !== 'f60') lh.intensity = 0;
     const showFloor = !w.floors[level].visible;
-    if (showFloor) w.floors[level].visible = true;
+    if (showFloor) { w.floors[level].visible = true; w.floors[level].updateMatrixWorld(); }
     w.power.rigFor(level, c.cam.position);
     // a screen showing this camera can't sample the target being drawn: it goes black for the pass
     for (const s of this.screens) if (s.cam === c) { s.m.uniforms.map.value = this.black; s.m.uniforms.uLive.value = 0; }

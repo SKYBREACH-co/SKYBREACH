@@ -9,6 +9,7 @@ import { mulberry32, Simplex, clamp, lerp, DEG } from '../utils.js';
 import { makeCloudPuff, makeMoon, makeSeaNormal, makeGlow } from '../textures.js';
 import { buildCloudDeck } from './clouds.js';
 import { SkyEnv } from './skyenv.js';
+import { lazyMatrices } from '../render.js';
 
 const E = CONFIG.env;
 const AIR = CONFIG.physics.AIR_SPEED;
@@ -26,7 +27,7 @@ const NOISE_GLSL = `
 
 export function buildEnvironment(qualityName, weather) {
   const q = QUALITY[qualityName] || QUALITY.medium;
-  const group = new THREE.Group();
+  const group = lazyMatrices(new THREE.Group());     // hidden while Mission 2 is played
   group.name = 'environment';
   const rng = mulberry32(20261206);
   const storm = weather === 'storm';

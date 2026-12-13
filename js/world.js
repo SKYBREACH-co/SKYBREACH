@@ -297,7 +297,7 @@ export async function buildWorld(progress) {
   G.world.cine.ensureProps();
   render.warmLighting = () => {
     // compiled as drawn: into the composer's (linear, untone-mapped) target, not for the screen, or none would match
-    const warm = () => { render.compileTarget(render.scene, render.camera); render.compileTarget(render.vmScene, render.vmCamera); };
+    const warm = () => { render.warmScene(render.scene, render.camera); render.warmScene(render.vmScene, render.vmCamera); };
     if (cabin.active) { warm(); return; }   // mid-mission: only the set in use
     const lit = !!transport.state.bayLit;
     cabin.setActive(true); warm();
@@ -308,6 +308,8 @@ export async function buildWorld(progress) {
   render.warmLighting();
   // the cabin's reflections for every lighting mode, so the alarm never stops the game to build one
   for (const mode of Object.keys(CONFIG.cabin.MODES)) CabinLight.envFor(render.r, mode);
+  // and the first-person weapon's, for every mode either mission lights it in
+  G.combat.vm.warmEnvs();
   // a new mission builds its people (and their materials): compile them for every lighting set before play starts
   G.bus.withScope('nightjar', () => {
     G.bus.on('mission:reset', () => render.warmLighting());

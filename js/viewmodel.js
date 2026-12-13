@@ -512,8 +512,9 @@ export class ViewModel {
    * once per lighting mode. Without it the metallic finishes have nothing to reflect and read as flat black. */
   buildEnv(mode) {
     this.envMode = mode;
-    if (this.envRTs[mode]) { this.scene.environment = this.envRTs[mode].texture; return; }
-    const L = VM_LIGHT[mode] || VM_LIGHT.silent;
+    const key = VM_LIGHT[mode] ? mode : 'silent';      // a mode without its own light (Mission 2's 'lit') shares silent's
+    if (this.envRTs[key]) { this.scene.environment = this.envRTs[key].texture; return; }
+    const L = VM_LIGHT[key];
     if (!this.envScene) {
       const sc = new THREE.Scene();
       const geo = new THREE.SphereGeometry(5, 24, 12);
@@ -534,8 +535,14 @@ export class ViewModel {
     stripMat.color.set(L.strip).multiplyScalar(L.stripI);
     if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.render.r);
     const rt = this.pmrem.fromScene(sc, 0.03, 0.1, 20);
-    this.envRTs[mode] = rt;
+    this.envRTs[key] = rt;
     this.scene.environment = rt.texture;
+  }
+  /** Every lighting mode's reflections, built while loading: each is a prefilter pass, a stall of its own in play. */
+  warmEnvs() {
+    const cur = this.envMode;
+    for (const m of Object.keys(VM_LIGHT)) this.buildEnv(m);
+    this.buildEnv(cur === null ? 'silent' : cur);
   }
 
   clear() {

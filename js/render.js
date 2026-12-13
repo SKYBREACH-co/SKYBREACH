@@ -16,6 +16,9 @@ const R = CONFIG.render;
 // Hidden subtrees that opt in (lazyMatrices) skip the once-a-frame world-matrix pass while hidden, and catch up in full
 // the first frame they are drawn again. Explicit updateMatrixWorld calls from game code are never skipped.
 const SCENE_PASS = { on: false };
+// prewarm's six views: yaw and pitch (a cube round the camera)
+const WARM_VIEWS = [[0, 0], [Math.PI / 2, 0], [Math.PI, 0], [-Math.PI / 2, 0], [0, Math.PI / 2], [0, -Math.PI / 2]];
+const _vpWarm = new THREE.Vector4(), _scWarm = new THREE.Vector4();
 export function lazyMatrices(obj) {
   const base = obj.updateMatrixWorld;
   let stale = false;
@@ -161,6 +164,9 @@ export class Renderer {
   init(canvas) {
     this.canvas = canvas;
     const r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, alpha: false });
+    // three's shader error check asks the driver for each program's logs on its first use, which waits for that
+    // program's compile to finish: a stall wherever a shader is first drawn. Kept for testing (?dev) only.
+    r.debug.checkShaderErrors = new URLSearchParams(location.search).has('dev');
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = R.EXPOSURE_NIGHT;
@@ -276,6 +282,57 @@ export class Renderer {
     this.r.setRenderTarget(this.composer.renderTarget1);
     this.r.compile(scene, camera);
     this.r.setRenderTarget(prev);
+  }
+
+  /**
+   * Draw a scene once with its present lights, through a 1-pixel viewport into the composer's target, looking six ways
+   * from the camera (everything in reach, on screen or not, every body shown, the shadow maps redrawn). compileTarget
+   * builds the shader programs, but Metal and Vulkan drivers build each material's pipeline only at its first draw, a
+   * stall of its own: this pays for those while loading instead of in play.
+   */
+  prewarm(scene, camera) {
+    const r = this.r, rt = this.composer.renderTarget1;
+    const cam = this.warmCam || (this.warmCam = new THREE.PerspectiveCamera(90, 1, 0.1, 100));
+    cam.near = camera.near; cam.far = camera.far; cam.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    cam.position.setFromMatrixPosition(camera.matrixWorld);
+    updateSoldiers(null);                  // every skin shown (the next frame culls them again)
+    scene.updateMatrixWorld();
+    const prev = r.getRenderTarget();
+    _vpWarm.copy(rt.viewport); _scWarm.copy(rt.scissor);
+    const scT = rt.scissorTest;
+    rt.viewport.set(0, 0, 1, 1); rt.scissor.set(0, 0, 1, 1); rt.scissorTest = true;
+    r.setRenderTarget(rt);
+    r.shadowMap.needsUpdate = true;
+    for (const [yaw, pitch] of WARM_VIEWS) {
+      cam.rotation.set(pitch, yaw, 0, 'YXZ');
+      cam.updateMatrixWorld();
+      r.render(scene, cam);
+    }
+    rt.viewport.copy(_vpWarm); rt.scissor.copy(_scWarm); rt.scissorTest = scT;
+    r.setRenderTarget(prev);
+  }
+  /** Compile and then draw once (prewarm): nothing in the scene, lit as it is now, builds a shader or pipeline in play. */
+  warmScene(scene, camera) { this.compileTarget(scene, camera); this.prewarm(scene, camera); }
+  /**
+   * warmScene with every hidden object under root shown for the moment, except the subtrees in skip, so what a mission
+   * shows later (a floor, a helicopter's crew, a body) is warmed too. Lights keep their state: a light under a hidden
+   * group stays out, so the scene is warmed for the light set it has now.
+   */
+  warmHidden(scene, camera, root, skip = null) {
+    const lit = new Set();
+    scene.traverseVisible((o) => { if (o.isLight) lit.add(o); });
+    const shown = [], dark = [];
+    const walk = (o) => {
+      if (skip && skip.has(o)) return;
+      if (!o.visible && !o.isLight) { o.visible = true; shown.push(o); }
+      for (const c of o.children) walk(c);
+    };
+    walk(root);
+    scene.traverseVisible((o) => { if (o.isLight && !lit.has(o)) { o.visible = false; dark.push(o); } });
+    this.warmScene(scene, camera);
+    for (const o of shown) o.visible = false;
+    for (const o of dark) o.visible = true;
   }
 
   setLetterbox(on) { this.letterbox = on; this.applyLetterbox(); }

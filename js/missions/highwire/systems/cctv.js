@@ -149,10 +149,15 @@ export class CctvSystem {
     const hide = this.hidden;
     hide.length = 0;
     const off = (o) => { if (o && o.visible && !keep.has(o)) { o.visible = false; hide.push(o); } };
-    off(w.city.group); off(w.exterior.group); off(w.storm.group); off(w.station.group);
+    // the pass keeps the main view's lights (the storm's, the helicopters'): a different set of lights would need
+    // shaders of its own and re-select every material's on each pass; the helicopters outside are culled by view
+    off(w.city.group); off(w.exterior.group); off(w.station.group);
+    for (const o of w.storm.group.children) if (!o.isLight && o !== w.storm.key.target) off(o);
     if (w.roof && w.roof.group) off(w.roof.group);
-    for (const h of w.fleet.all) off(h.m.group);
     for (const id in w.floors) off(w.floors[id]);
+    // the Sky Lounge's ambient light (hung from the tower) lights only its own floor's feed
+    const lh = w.lounge.hemi, lhI = lh.intensity;
+    if (level !== 'f60') lh.intensity = 0;
     const showFloor = !w.floors[level].visible;
     if (showFloor) w.floors[level].visible = true;
     w.power.rigFor(level, c.cam.position);
@@ -169,6 +174,7 @@ export class CctvSystem {
     if (showFloor) w.floors[level].visible = false;
     for (const o of hide) o.visible = true;
     hide.length = 0;
+    lh.intensity = lhI;
     w.power.rigFor(w.power.zone, camPos);
   }
 

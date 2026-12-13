@@ -288,7 +288,7 @@ export class HighwireCine {
   cleanup() {
     for (const a of this.actors) a.dispose();
     this.actors.length = 0;
-    for (const p of this.props) { if (p.dispose) p.dispose(); else disposeObj(p); }
+    for (const p of this.props) { if (p.isLight) p.removeFromParent(); if (p.dispose) p.dispose(); else disposeObj(p); }
     this.props.length = 0;
     for (const un of this.unsubs) un();
     this.unsubs.length = 0;

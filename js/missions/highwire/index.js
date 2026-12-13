@@ -20,6 +20,7 @@ import { Fleet } from './systems/fleet.js';
 import { resetHeliTextures } from './models/helicopter.js';
 import { buildAirStation } from './models/airstation.js';
 import { buildSkyLounge, buildPlant, buildExec, buildShaft, buildVault } from './models/interiors.js';
+import { hwOn } from './hwbus.js';
 import { GlassSystem } from './systems/glass.js';
 import { PowerSystem } from './systems/power.js';
 import { CctvSystem } from './systems/cctv.js';
@@ -115,6 +116,10 @@ async function buildTowerWorld(root, quality, renderer, progress = () => {}, opt
     w.cctv = new CctvSystem(w, renderer, quality);
     // the hostiles' weapon lights in the power cut (the six nearest the camera are real lights)
     w.lights = new WeaponLights(root, quality);
+    // the hall's ambient light hangs from the tower, not from its floor: a light that came and went with the floor
+    // would change the scene's light count, and with it every shader, each time a floor was shown or hidden (its
+    // level already fades to nothing while the camera is on another floor)
+    root.attach(lounge.hemi);
   }
   return w;
 }
@@ -181,11 +186,26 @@ const highwire = {
     G.passengers = new GuestSystem(w);
     await yieldFrame();
     onProgress(0.9, 'Warming up shaders…');
-    G.render.compileTarget(sc, G.render.camera);
+    this.warmShaders(G);
+    // the hostiles and their kit are spawned with each mission: warm their shaders for both light sets as they arrive
+    hwOn('mission:setup', () => this.warmShaders(G));
     this.titleCamera(G);
     if (G.local) { G.local.setSpace(root); G.local.setState('menu'); }
     for (const st of FIGHT_STATES) FP_STATES.add(st);
     onProgress(1, 'Ready');
+  },
+
+  /**
+   * Compile and draw once (render.warmHidden) what the mission draws in play for both of its light sets, before the
+   * power cut and after it (the hostiles' weapon lights), with everything hidden shown for the moment: neither a new
+   * floor, a new face nor the cut then builds shaders or pipelines in play.
+   */
+  warmShaders(G) {
+    const w = this.w, sc = G.world.scene, cam = G.render.camera, rd = G.render;
+    // everything under the tower's root (the air station is the lobby's, under its own lights: the briefing warms it)
+    const skip = new Set(w.station ? [w.station.group] : []);
+    rd.warmHidden(sc, cam, w.root, skip);
+    if (w.lights && !w.lights.on) { w.lights.setOn(true); rd.warmHidden(sc, cam, w.root, skip); w.lights.setOn(false); }
   },
 
   /** The title camera: a slow circle round the tower's crown in the rain. */

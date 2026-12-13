@@ -447,7 +447,7 @@ export function buildSkyLounge(space, groups) {
 
   let power = 1, setPowerDone = false;
   return {
-    group, chandeliers, lights, tables, doors, emissive,
+    group, chandeliers, lights, tables, doors, emissive, hemi,
     stage: { x: 0, y: ST.y, z: 10.4 },
     /**
      * 1 = lit, 0 = dark (the power cut: 10% red emergency light comes from the tower's own rig). here: how much the

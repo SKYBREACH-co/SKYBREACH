@@ -54,6 +54,12 @@ function entry(clip, opts = {}) {
     hold: opts.hold ?? clip.hold, onEnd: opts.onEnd || null, ended: false, weight: opts.weight ?? 1, loco: false };
 }
 
+/**
+ * Distance detail: characters further than sqrt(far2) metres from the camera (cam, world space; set once a frame by
+ * the world) pose at half rate. 0 turns it off.
+ */
+export const ANIM_LOD = { cam: new THREE.Vector3(), far2: 0 };
+
 export class Animator {
   constructor(character, opts = {}) {
     this.c = character;
@@ -150,8 +156,13 @@ export class Animator {
     if (!this.enabled || dt <= 0) return;
     const c = this.c;
     if (c.lod >= 2) return;
+    if (ANIM_LOD.far2 > 0) {
+      const e = c.root.matrixWorld.elements, dx = e[12] - ANIM_LOD.cam.x, dy = e[13] - ANIM_LOD.cam.y, dz = e[14] - ANIM_LOD.cam.z;
+      c.lod = dx * dx + dy * dy + dz * dz > ANIM_LOD.far2 ? 1 : 0;
+    } else if (c.lod === 1) c.lod = 0;
     // reduced update rate for mid-distance characters
     if (c.lod === 1) { this.accum += dt; if ((this.skip = (this.skip + 1) % 2) !== 0) return; dt = this.accum; this.accum = 0; }
+    else if (this.accum) { dt += this.accum; this.accum = 0; }
     this.time += dt;
     const P = this.pose;
 

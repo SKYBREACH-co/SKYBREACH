@@ -28,6 +28,7 @@ import { Gore } from './gore.js';
 import { Combat } from './combat.js';
 import { Hijacker } from './entities/hijacker.js';
 import { Ragdoll } from './anim/ragdoll.js';
+import { ANIM_LOD } from './anim/animator.js';
 import { PassengerSystem } from './entities/passengers.js';
 import { HijackerBrain, AIShared } from './ai/brain.js';
 import { initPerception, refreshOps } from './ai/perception.js';
@@ -228,6 +229,9 @@ export async function buildWorld(progress) {
     frame(realDt) {
       G.rig.frame(realDt);
       render.render(realDt);
+      // next step's animation detail: half-rate posing beyond 14 m (24 m on High and Ultra)
+      ANIM_LOD.cam.setFromMatrixPosition(render.camera.matrixWorld);
+      ANIM_LOD.far2 = ((G.qualityCfg && G.qualityCfg.rigLod) >= 2 ? 24 : 14) ** 2;
       Audio.update(realDt, G.rig.camera);
       if (!G.replay) G.hud.update(realDt);
     }

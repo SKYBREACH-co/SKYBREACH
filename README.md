@@ -269,14 +269,16 @@ takedown, +500 zip-tied, −500 a civilian hit) and civilian-hit limit, on each 
 
 - **Kestrel mercenaries** carry the AR-9 (30 rounds at 700 rpm, 18 damage) and a weapon light. Their plates take chest
   and belly rounds at 0.6×, and their helmets stop a P9 headshot from beyond 10 m (sparks, no blood). On Operator and
-  Tier One each carries one frag. He throws it at anyone who has held the same spot behind cover for 4 s within 15 m.
+  Tier One each carries one frag. He throws it at anyone who has held the same spot behind cover for 4 s within 15 m, on his own floor or below
+  him (from the mezzanine down into the hall).
   When two mercs fight the same player, the second goes round to the other level after 3 s out of sight, by the
   mezzanine stairs or across the glass bridge. In the Sky Lounge, G4 and G5 grab a kneeling guest as a shield as soon
   as they fight the squad. G10 waits in the kitchen until 20 s after the window breach.
 - **The Heavy** (250 health) wears armour that takes torso rounds at 0.4×. His visor stops the first head hit from
   anything but the MR-12; the second kills. He walks in at 0.7 m/s with the K-60 (100 rounds at 900 rpm, 22 damage).
-  He fires 3 to 5 s bursts at you, or at where you were last seen to keep your head down, and never takes cover. Morale
-  means nothing to him until he is below 30%.
+  He fires 3 to 5 s bursts at you, or at where you were last seen to keep your head down, and never takes cover:
+  once the fight starts he walks in on it from his post until he has someone in sight. Morale means nothing to him
+  until he is below 30%.
 - **Frags.** 1.5 s fuse, 6 m radius, 120 damage at the centre falling off linearly. A red grenade icon (with its
   distance, held to the screen's edge when it is out of view) marks every live frag. Guests within 4 m of where one
   lands scramble 3 m away and kneel again.

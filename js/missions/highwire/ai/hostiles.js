@@ -676,8 +676,9 @@ export class MercBrain extends HijackerBrain {
     if (!behind) return;
     C.t += tdt;
     if (C.t < GR.cover) return;
-    const h = this.h, d = Math.hypot(o.pos.x - h.pos.x, o.pos.z - h.pos.z);
-    if (d > GR.range || d < 3 || Math.abs(o.pos.y - h.floorY) > 1.5) return;
+    // on his own floor, or down from the mezzanine into the hall (never lobbed up onto a balcony)
+    const h = this.h, d = Math.hypot(o.pos.x - h.pos.x, o.pos.z - h.pos.z), dy = o.pos.y - h.floorY;
+    if (d > GR.range || d < 3 || dy > 1.5 || dy < -5) return;
     // never into his own: nobody of his within the blast of where it will land
     for (const x of G.hijackers) if (x !== h && x.hostile && x.pos.distanceTo(o.pos) < GR.radius) return;
     // a clear lob: over whatever they are hiding behind (a line from his hand to a point 1.8 m above them)
@@ -835,6 +836,21 @@ export class HeavyBrain extends MercBrain {
   checkSurrender() { if (this.firm()) { this.h.morale = 100; return false; } return super.checkSurrender(); }
   tryHostage() { return false; }
   thinkFlank() {}
+  /**
+   * Alerted with nobody in sight: no cover to hold, so he walks in on the place the trouble came from (under the
+   * mezzanine, the same spot on his own floor) at his own pace, stopping within close range, until he sees someone.
+   */
+  thinkSearch(tdt) {
+    const h = this.h, ap = this.alarmPoint;
+    if (!ap) return;
+    const d = Math.hypot(ap.x - h.pos.x, ap.z - h.pos.z);
+    this.faceYaw = Math.atan2(-(ap.x - h.pos.x), -(ap.z - h.pos.z));
+    if (d <= HV.close) { this.path = null; return; }
+    if (this.path && Math.hypot(this.path.goalX - ap.x, this.path.goalZ - ap.z) <= 1.5) return;
+    if ((this.coverT -= tdt) > 0) return;
+    // a point he cannot reach (the pathfinder has none): try again in a moment rather than every step
+    if (!this.moveTo(ap.x, ap.z, HV.speed, null, HV.close)) this.coverT = 1;
+  }
   thinkCombat(tdt, best) {
     const h = this.h;
     let o = opOf(this.targetId);

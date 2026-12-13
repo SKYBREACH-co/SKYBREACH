@@ -149,9 +149,9 @@ export function buildEnvironment(qualityName, weather) {
   group.add(moonLight.target);
   const hemi = new THREE.HemisphereLight(0x2A3858, 0x05070A, HEMI_NIGHT);
   group.add(hemi);
-  const flashLight = new THREE.DirectionalLight(0xC8D4FF, 0);
-  flashLight.position.set(200, 900, -300);
-  group.add(flashLight);
+  // lightning has no light of its own (each scene light costs every lit pixel): the flash brightens and cools the moonlight
+  const FLASH_COL = new THREE.Color(0xC8D4FF), moonCol = new THREE.Color(MOON_COL);
+  let moonBase = 0.9;
 
   const puff = makeCloudPuff(128, 3);
   const m4 = new THREE.Matrix4(), pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
@@ -484,7 +484,7 @@ export function buildEnvironment(qualityName, weather) {
       wispMat.uniforms.uCol.value.set(st ? '#3A4258' : '#6E7FA4');
       wispMat.uniforms.uAlpha.value = st ? 0.32 : 0.16;
       seaMat.uniforms.uStorm.value = st ? 1 : 0;
-      moonLight.intensity = st ? 0.35 : 0.9;
+      moonLight.intensity = moonBase = st ? 0.35 : 0.9;
       moon.visible = !st;
       rain.visible = st && !state.interior;
       state.lightningTimer = st ? 3 + rng() * 6 : Infinity;
@@ -492,6 +492,9 @@ export function buildEnvironment(qualityName, weather) {
     },
     setInterior(on) {
       state.interior = on;
+      // inside, the cabin's light fields carry the moonlight through the windows: the moon's light and its shadow map
+      // would only cost every cabin pixel
+      moonLight.visible = !on;
       deck.setDirect(on);
       wisps.visible = !on;
       rain.visible = state.storm && !on;
@@ -515,8 +518,9 @@ export function buildEnvironment(qualityName, weather) {
       cityMat.uniforms.uDim.value = 1 - dawnBlend * 0.85;
       moon.material.opacity = 1 - dawnBlend * 0.7;
       const sunK = clamp((t - 0.45) / 0.55, 0, 1);
-      moonLight.color.set(MOON_COL).lerp(new THREE.Color(0xFFC890), sunK);
-      moonLight.intensity = lerp(state.storm ? 0.35 : 0.9, 2.6, sunK);
+      moonCol.set(MOON_COL).lerp(new THREE.Color(0xFFC890), sunK);
+      moonLight.color.copy(moonCol);
+      moonLight.intensity = moonBase = lerp(state.storm ? 0.35 : 0.9, 2.6, sunK);
       hemi.color.set(0x2A3858).lerp(new THREE.Color(0x9AB0D8), sunK);
       hemi.groundColor.set(0x05070A).lerp(new THREE.Color(0x3A2A20), sunK);
       hemi.intensity = lerp(HEMI_NIGHT, 1.0, sunK);
@@ -587,7 +591,10 @@ export function buildEnvironment(qualityName, weather) {
       wispMat.uniforms.uFlash.value = f * 0.6;
       seaMat.uniforms.uFlash.value = f;
       rainMat.uniforms.uFlash.value = f;
-      flashLight.intensity = f * 6;
+      if (!state.interior) {
+        moonLight.intensity = moonBase + f * 6;
+        if (f > 0 || state.flashTint) { moonLight.color.copy(moonCol).lerp(FLASH_COL, Math.min(1, f * 4)); state.flashTint = f > 0; }
+      }
 
       // shadow camera follows the local player in a 40 m box
       const ld = env.lightDir;

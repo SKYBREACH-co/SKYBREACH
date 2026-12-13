@@ -17,6 +17,7 @@ import { codeGlyph } from '../input.js';
 import { registerStates } from '../entities/player.js';
 import { Net, onlineConfigured as netConfigured, MAX_PLAYERS } from '../net.js';
 import { Replay } from '../replay.js';
+import { autoQuality } from '../render.js';
 
 const RATING_ORDER = ['D', 'C', 'B', 'A', 'S'];
 const PCT = (v) => Math.round(v * 100) + '%';
@@ -61,7 +62,7 @@ const SETTINGS = [
   { k: 'invertY', t: 'Invert look up and down', toggle: true },
   { bindings: true },
   ['VIDEO'],
-  { k: 'quality', t: 'Quality', o: [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], apply: (v) => applyQuality(v), d: 'Auto picks Medium on iPad and High elsewhere.' },
+  { k: 'quality', t: 'Quality', o: [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], apply: (v) => applyQuality(v), d: 'Auto picks by your graphics chip; the resolution then adjusts itself to hold the frame rate.' },
   { k: 'fov', t: 'Field of view', min: 60, max: 100, step: 5, fmt: (v) => v + '°' },
   { k: 'speedStreaks', t: 'Speed streaks', toggle: true },
   { k: 'shake', t: 'Camera shake', min: 0, max: 1, step: 0.1, fmt: PCT },
@@ -78,7 +79,7 @@ const SETTINGS = [
   { k: 'leftHanded', t: 'Left-handed touch layout', toggle: true, apply: () => G.touch.refresh() }
 ];
 function applyQuality(v) {
-  const q = !v || v === 'auto' ? (G.isIPad ? 'medium' : 'high') : v;
+  const q = !v || v === 'auto' ? autoQuality(G.render.r) : v;
   G.render.setQuality(q);
 }
 /** Settings that act outside the code that reads them every frame: run once at boot and after changes. */

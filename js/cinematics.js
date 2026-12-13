@@ -243,6 +243,8 @@ export class Cinematics {
     return new Promise((resolve) => {
       this.resolveGreen = resolve;
       this.begin(short);
+      // the cast was just dressed: compile its shaders for the cockpit shot's lighting now, not mid-scene
+      if (G.render.warmLighting) G.render.warmLighting();
       this.run(short ? () => this.rampSequence(C.SHORT_LEAD) : () => this.fullBriefing());
     });
   }
@@ -955,18 +957,30 @@ export class Cinematics {
     const [a, b] = tr.jumpLights;
     if (mode === this.lightMode) return;
     this.lightMode = mode;
+    // while the jump lights sit in the cockpit, two of the cabin's lattice lights stand down: the same number of lights
+    // as in play, so the cabin's shaders (compiled at load) still match
+    if (mode === 'cockpit' && !this.stoodDown) {
+      this.stoodDown = G.world.cabin.points.filter((l) => l.visible).slice(0, 2);
+      for (const l of this.stoodDown) l.visible = false;
+    } else if (mode !== 'cockpit' && this.stoodDown) {
+      for (const l of this.stoodDown) l.visible = true;
+      this.stoodDown = null;
+    }
     if (mode === 'cockpit') {
       const ck = this.props.cockpit.group, FY = CONFIG.cabin.FLOOR_Y;
       ck.add(a); ck.add(b);
+      a.visible = b.visible = true;
       // display glow on the captain, and a red rim on Voss from the cabin behind him
       a.position.set(-0.55, FY + 1.0, -30.05); a.color.set('#5FC8E8'); a.intensity = 0.7; a.distance = 1.4;
       b.position.set(0.3, FY + 1.9, -27.9); b.color.set('#FF5A28'); b.intensity = 4; b.distance = 3.2;
     } else if (mode === 'bay') {
       tr.bay.add(a); tr.bay.add(b);
+      a.visible = b.visible = !!tr.state.bayLit;
       a.position.set(0, 1.05, -2.3); a.color.set('#56D8FF'); a.intensity = 2.2; a.distance = 3.5;
       b.position.set(-1.2, 3.2, 1.4); b.color.set('#9DB4FF'); b.intensity = 3.0; b.distance = 5.5;
     } else {
       tr.bay.add(a); tr.bay.add(b);
+      a.visible = b.visible = !!tr.state.bayLit;
       T.JUMP_LIGHTS.forEach(([x, y, z], i) => { const l = i ? b : a; l.position.set(x, y, z - 0.3); l.distance = 7; });
       tr.setJumpLight(tr.state.jump);
     }

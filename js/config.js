@@ -6,7 +6,7 @@ const D2R = Math.PI / 180;
 export const CONFIG = {
   VERSION: '1.0.0',
   DT: 1 / 60,
-  MAX_STEPS: 5,
+  MAX_STEPS: 4,          // a slow frame catches up at most this many steps (more would only make the next frame slower)
   DEG: D2R,
 
   physics: {
@@ -416,12 +416,12 @@ export const CONFIG = {
     BLOOM: { strength: 0.6, radius: 0.4, threshold: 0.85 },
     EXPOSURE_DAY: 1.0,
     EXPOSURE_NIGHT: 1.2,
-    DYN_RES_CHECK: 2,
-    DYN_RES_LOW_FPS: 50,
+    DYN_RES_CHECK: 1,
+    DYN_RES_LOW_FPS: 52,
     DYN_RES_HIGH_FPS: 58,
-    DYN_RES_HIGH_TIME: 6,
-    DYN_RES_STEP: 0.1,
-    DYN_RES_MIN: 0.7
+    DYN_RES_HIGH_TIME: 4,
+    DYN_RES_STEP: 0.08,
+    DYN_RES_MIN: 0.6
   },
 
   env: {
@@ -460,10 +460,12 @@ export const CONFIG = {
 };
 
 export const QUALITY = {
-  low: { name: 'Low', pixelRatio: 1.0, shadows: 0, bloom: false, cloudSteps: 7, cloudShadow: false, cloudDetail: false, cloudScale: 0.5, cityLights: 5000, livery: 2048, fx: 0, rigLod: 1, seaWaves: false },
-  medium: { name: 'Medium', pixelRatio: 1.5, shadows: 1024, bloom: true, cloudSteps: 12, cloudShadow: true, cloudDetail: true, cloudScale: 0.5, cityLights: 10000, livery: 2048, fx: 0, rigLod: 1, seaWaves: true },
-  high: { name: 'High', pixelRatio: 2.0, shadows: 2048, bloom: true, cloudSteps: 18, cloudShadow: true, cloudDetail: true, cloudScale: 0.75, cityLights: 20000, livery: 4096, fx: 1, rigLod: 2, seaWaves: true },
-  ultra: { name: 'Ultra', pixelRatio: 2.0, shadows: 4096, bloom: true, cloudSteps: 26, cloudShadow: true, cloudDetail: true, cloudScale: 1, cityLights: 20000, livery: 4096, fx: 2, rigLod: 2, seaWaves: true }
+  // maxPixels: the drawing-buffer budget (the pixel ratio is lowered to fit it on large windows); cloudPix: the most pixels
+  // the cloud march may use; cabinLights: point lights in the cabin's lattice (each is shaded on every lit pixel)
+  low: { name: 'Low', pixelRatio: 1.0, maxPixels: 1.0e6, shadows: 0, bloom: false, cloudSteps: 7, cloudShadow: false, cloudDetail: false, cloudScale: 0.5, cloudPix: 1.6e5, cityLights: 5000, livery: 2048, fx: 0, rigLod: 1, seaWaves: false, cabinLights: 2 },
+  medium: { name: 'Medium', pixelRatio: 1.5, maxPixels: 1.9e6, shadows: 1024, bloom: true, cloudSteps: 11, cloudShadow: true, cloudDetail: true, cloudScale: 0.5, cloudPix: 2.8e5, cityLights: 10000, livery: 2048, fx: 0, rigLod: 1, seaWaves: true, cabinLights: 4 },
+  high: { name: 'High', pixelRatio: 2.0, maxPixels: 3.0e6, shadows: 2048, bloom: true, cloudSteps: 16, cloudShadow: true, cloudDetail: true, cloudScale: 0.6, cloudPix: 5.0e5, cityLights: 20000, livery: 4096, fx: 1, rigLod: 2, seaWaves: true, cabinLights: 6 },
+  ultra: { name: 'Ultra', pixelRatio: 2.0, maxPixels: 5.2e6, shadows: 4096, bloom: true, cloudSteps: 26, cloudShadow: true, cloudDetail: true, cloudScale: 1, cloudPix: 1.2e6, cityLights: 20000, livery: 4096, fx: 2, rigLod: 2, seaWaves: true, cabinLights: 6 }
 };
 
 export const DIFFICULTY = {

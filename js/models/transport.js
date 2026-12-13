@@ -5,6 +5,7 @@ import { CONFIG } from '../config.js';
 import { loftSections, latheZ, airfoil, airfoilSection, merge, box, cyl, xform, roundedBox } from './geom.js';
 import { makeGlow, makeDustBeam, makeLabel } from '../textures.js';
 import { buildHold } from './hold.js';
+import { lazyMatrices } from '../render.js';
 import { clamp, lerp, easeInOut, DEG, mulberry32 } from '../utils.js';
 
 const T = CONFIG.transport;
@@ -26,7 +27,7 @@ function roundRectSection(cx, cy, hw, hh, r, z, n = 40) {
 }
 
 export function buildTransport() {
-  const group = new THREE.Group(); group.name = 'transport';
+  const group = lazyMatrices(new THREE.Group()); group.name = 'transport';
   const rng = mulberry32(190);
   const mats = {
     paint: new THREE.MeshStandardMaterial({ color: '#3A3F44', roughness: 0.8, metalness: 0.1, side: THREE.DoubleSide }),
@@ -373,6 +374,12 @@ export function buildTransport() {
       hold.setTint(on ? '#FFE0C8' : '#FF2A18');
       this.setInteriorLights(state.lightK ?? 1);
     },
+    setBayLit(on) {
+      if (state.bayLit === on) return;
+      state.bayLit = on;
+      for (const l of redLights) l.visible = on;
+      for (const l of jump.lights) if (l.parent === bay) l.visible = on; // a cutscene may have borrowed them
+    },
     worldPos(local, out) { return out.copy(local).applyMatrix4(group.matrixWorld); },
     toLocal(world, out) { return out.copy(world).applyMatrix4(_inv.copy(group.matrixWorld).invert()); },
     update(dt) {
@@ -381,7 +388,7 @@ export function buildTransport() {
       if (state.drifting) state.drift += T.DRIFT_SPEED * dt;
       group.position.set(T.POS[0], T.POS[1] + Math.sin(state.t * T.BOB_FREQ * Math.PI * 2) * T.BOB, T.POS[2] - state.drift);
       group.rotation.set(Math.sin(state.t * 0.31) * 0.004, 0, Math.sin(state.t * 0.23) * 0.01);
-      group.updateMatrixWorld(true);
+      group.updateWorldMatrix(true, false);
       // keep the rain out of the bay until the ramp opens, then let it blow in over the last few metres
       const env = G.world.env;
       if (env && env.setRainShelter) {
@@ -390,6 +397,10 @@ export function buildTransport() {
         _smax.set(p.x + B.x + 0.1, p.y + B.h + 0.2, p.z + T.EXIT_Z + 0.5);
         env.setRainShelter(_smin, _smax, state.ramp > 0.05 ? p.z + B.zMax - state.ramp * 5 : p.z + T.EXIT_Z + 1);
       }
+      // the bay's lights only while the camera is close enough to see what they light (every visible scene light is
+      // shaded on every lit pixel); world.js compiles both sets of shaders at load, so the switch never stalls
+      const cam = G.rig && G.rig.camera.position;
+      this.setBayLit(!cam || cam.distanceToSquared(group.position) < BAY_LIT_R2);
       holo.rotation.y += dt * 0.35;
       for (const f of fans) f.rotation.z += dt * 30;
       for (const m of straps) {
@@ -409,4 +420,5 @@ export function buildTransport() {
   return transport;
 }
 const _inv = new THREE.Matrix4();
+const BAY_LIT_R2 = 60 * 60;
 const _smin = new THREE.Vector3(), _smax = new THREE.Vector3();

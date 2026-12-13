@@ -1,11 +1,12 @@
 // World assembly: builds every system in order with loading progress, then hands over to the menus.
 import * as THREE from 'three';
 import { G } from './state.js';
-import { CONFIG } from './config.js';
+import { CONFIG, QUALITY } from './config.js';
 import { addSystem, toggleFps } from './main.js';
 import { yieldFrame } from './utils.js';
 import { initInput } from './input.js';
-import { Renderer } from './render.js';
+import { Renderer, autoQuality } from './render.js';
+import { CabinLight } from './models/cabinlight.js';
 import { CameraRig } from './camera.js';
 import { TouchControls } from './ui/touch.js';
 import { buildEnvironment } from './models/environment.js';
@@ -54,7 +55,7 @@ export async function buildWorld(progress) {
   const render = new Renderer().init($('game'));
   G.render = render;
   let q = G.settings.quality;
-  if (!q || q === 'auto') q = G.isIPad ? 'medium' : 'high';
+  if (!q || q === 'auto') q = autoQuality(render.r);
   render.setQuality(q);
   G.world.scene = render.scene;
   G.world.vmScene = render.vmScene;
@@ -107,7 +108,7 @@ export async function buildWorld(progress) {
   G.comms = new CommsWheel($('app'));
   wireComms();
   applyAllSettings();
-  G.bus.on('quality:change', (name) => env.setQuality(name));
+  G.bus.on('quality:change', (name) => { env.setQuality(name); cabin.setQuality(QUALITY[name] || G.qualityCfg); });
   G.phases = new PhaseMachine();
   G.combat = new Combat(render);
   installInteriorRestarters();
@@ -243,12 +244,27 @@ export async function buildWorld(progress) {
       G.menus.open('title');
     });
   }
-  // Compile the interior lighting setup now, so the first step into the cabin doesn't stall on shader builds.
+  // Each lighting set (the cabin, the transport's lit bay, the open sky) needs its own shader variants: compile all three
+  // now, so stepping into the cabin or leaving the bay never stalls on shader builds. The briefing's props (the cockpit
+  // cast) are built first so their shaders are among them.
   progress(0.9, 'Warming up shaders…');
-  cabin.setActive(true);
-  render.r.compile(render.scene, render.camera);
-  cabin.setActive(false);
-  render.r.compile(render.scene, render.camera);
+  G.world.cine.ensureProps();
+  render.warmLighting = () => {
+    // compiled as drawn: into the composer's (linear, untone-mapped) target, not for the screen, or none would match
+    const warm = () => { render.compileTarget(render.scene, render.camera); render.compileTarget(render.vmScene, render.vmCamera); };
+    if (cabin.active) { warm(); return; }   // mid-mission: only the set in use
+    const lit = !!transport.state.bayLit;
+    cabin.setActive(true); warm();
+    cabin.setActive(false);
+    transport.setBayLit(!lit); warm();
+    transport.setBayLit(lit); warm();
+  };
+  render.warmLighting();
+  // the cabin's reflections for every lighting mode, so the alarm never stops the game to build one
+  for (const mode of Object.keys(CONFIG.cabin.MODES)) CabinLight.envFor(render.r, mode);
+  // a new mission builds its people (and their materials): compile them for every lighting set before play starts
+  G.bus.on('mission:reset', () => render.warmLighting());
+  G.bus.on('mission:setup', () => render.warmLighting());
   progress(0.95, 'Finishing…');
   await yieldFrame();
 }

@@ -12,6 +12,7 @@ import { clamp, lerp, smoothstep, mulberry32, DEG } from '../utils.js';
 import { fuselage } from './airliner.js';
 import { buildCockpit, COCKPIT } from './cockpit.js';
 import { CabinLight } from './cabinlight.js';
+import { lazyMatrices } from '../render.js';
 
 const CB = CONFIG.cabin, A = CONFIG.airliner;
 const FY = CB.FLOOR_Y, R = A.INNER_RADIUS, TRIM = A.RADIUS - A.INNER_RADIUS;
@@ -333,7 +334,7 @@ const flightDoorTex = () => canvasTex(256, 512, (g, w, h) => {
 // ---------------------------------------------------------------- build
 export function buildCabin(airliner) {
   const q = G.qualityCfg || {};
-  const group = new THREE.Group(); group.name = 'cabin';
+  const group = lazyMatrices(new THREE.Group()); group.name = 'cabin';
   const always = new THREE.Group(); always.name = 'cabinAlways'; group.add(always);
 
   // ---- materials (one per row of the materials table)
@@ -397,6 +398,7 @@ export function buildCabin(airliner) {
   for (const z of ZONES) {
     const zg = new THREE.Group(); zg.name = 'zone_' + z.id;
     group.add(zg);
+    lazyMatrices(zg);
     zones[z.id] = { def: z, group: zg, buckets: new Map(), visible: true, index: ZONES.indexOf(z) };
   }
   const zoneOfZ = (z) => { for (const d of ZONES) if (d.id !== 'crewRest' && z >= d.z[0] && z < d.z[1]) return d.id; return z < -27.5 ? 'cockpit' : 'aftGalley'; };
@@ -933,6 +935,7 @@ export function buildCabin(airliner) {
   const modeVals = { intensity: CB.MODES.silent.intensity, ambient: CB.MODES.silent.ambient, path: CB.MODES.silent.path, spot: CB.MODES.silent.spot };
   const _v = new THREE.Vector3(), _d = new THREE.Vector3();
   const hemiSave = { on: false }, envSave = {};
+  const moonField = new THREE.Color();
 
   const cabin = {
     group, zones, grid, crewGrid, seats, curtains, curtainCells, lavs, masks, cockpit, cockpitDoor, stairDoor, points, spot, materials: M, windows,
@@ -956,7 +959,7 @@ export function buildCabin(airliner) {
         if (on) { if (envSave.v === undefined) envSave.v = scene.environment; scene.environment = CabinLight.envFor(G.render && G.render.r, st.mode); }
         else if (envSave.v !== undefined) { scene.environment = envSave.v; envSave.v = undefined; }
       }
-      if (on) { const ft = fieldTargets(st.mode); for (const k in FIELD_U) CabinLight.uniforms[FIELD_U[k]].value.copy(ft[k]); }
+      if (on) { const ft = fieldTargets(st.mode); for (const k in FIELD_U) CabinLight.uniforms[FIELD_U[k]].value.copy(ft[k]); moonField.copy(ft.moon); }
       const env = G.world.env;
       if (env) {
         if (on) {
@@ -969,7 +972,14 @@ export function buildCabin(airliner) {
         env.setInterior(on);
       }
       if (airliner.setInteriorView) airliner.setInteriorView(on);
+      // the transport (and its bay lights) is kilometres away while the cabin is drawn
+      if (G.world.transport) G.world.transport.group.visible = !on;
       if (on) this.applyAmbient(1);
+    },
+    /** Lattice lights by quality: every visible scene light is shaded on every lit pixel. */
+    setQuality(qq) {
+      const n = qq.cabinLights || 6, lo = (6 - n) >> 1;
+      points.forEach((L, i) => { L.visible = i >= lo && i < lo + n; });
     },
     /** Only draw one zone (a cutscene in the cockpit), or null for the normal distance rule. */
     focusOnly(zoneId) { st.only = zoneId; },
@@ -1044,9 +1054,18 @@ export function buildCabin(airliner) {
       lightCol.copy(ledNow).lerp(_c1.set(md.light), 0.85);
       // the light fields follow the mode (and the alarm's flicker); the moon's side comes from the moonlight's direction
       const LU = CabinLight.uniforms, ft = fieldTargets(st.mode);
-      for (const k in FIELD_U) LU[FIELD_U[k]].value.lerp(_c2.copy(ft[k]).multiplyScalar(k === 'cove' || k === 'centre' || k === 'main' ? flick : 1), kk);
+      for (const k in FIELD_U) {
+        if (k === 'moon') continue;
+        LU[FIELD_U[k]].value.lerp(_c2.copy(ft[k]).multiplyScalar(k === 'cove' || k === 'centre' || k === 'main' ? flick : 1), kk);
+      }
+      // the moon field also carries lightning and the wing-tip strobes through the windows (no scene lights for them)
+      moonField.lerp(ft.moon, kk);
+      const env0 = G.world.env, flash = (env0 ? env0.flashLevel : 0) * 3 + (airliner.strobeOn ? 0.5 : 0);
+      LU.uMoon.value.copy(moonField);
+      if (flash > 0) LU.uMoon.value.add(_c2.setRGB(0.78, 0.84, 1).multiplyScalar(flash));
       LU.uTime.value = t;
-      group.updateMatrixWorld();
+      // the cabin's own frame only (and its parents): the renderer updates everything inside it once a frame
+      group.updateWorldMatrix(true, false);
       LU.uCabInv.value.copy(group.matrixWorld).invert();
       const env = G.world.env;
       if (env && env.moonLight) {
@@ -1122,6 +1141,7 @@ export function buildCabin(airliner) {
     }
   };
   cabin.reset();
+  cabin.setQuality(q);
   group.visible = false;
   return cabin;
 }

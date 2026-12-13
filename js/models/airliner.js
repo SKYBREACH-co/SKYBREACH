@@ -465,6 +465,17 @@ export function buildAirliner(qualityName = 'medium') {
   // ---------------- Sway and update
   const state = { t: 0, pitch: 0, roll: 0, turbPitch: 0, turbRoll: 0, turbHeave: 0, fanAngle: 0, rpm: A.FAN_RPM, strobeT: 0, beaconT: 0,
     diveExtra: 0, extraRoll: 0, hatchOpen: 0, cough: 0, interiorView: false };
+  // the frame's inverse and rotation, recomputed only when the group's world matrix has changed (a step, or the replay
+  // posing it), instead of on every toLocal call
+  const _seen = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+  const _sc = new THREE.Vector3(), _ps = new THREE.Vector3();
+  function syncFrame() {
+    if (_seen.equals(group.matrixWorld)) return;
+    _seen.copy(group.matrixWorld);
+    _inv.copy(_seen).invert();
+    _seen.decompose(_ps, _qW, _sc);
+    _qInv.copy(_qW).invert();
+  }
   const airliner = {
     group, body, interior, mats, colliders, claws, engines, hatchPivot, opening, nav, strobes, beacons, strobeLight, livery, state,
     fuselage, fuselageSurface,
@@ -472,7 +483,13 @@ export function buildAirliner(qualityName = 'medium') {
     setHatch(t) { state.hatchOpen = t; hatchPivot.rotation.x = -t * 115 * DEG; opening.visible = t > 0.05; },
     setHaze(on) { for (const h of hazes) h.visible = on; },
     // Seen from the cabin: the beacon and logo lights would shine through the skin, so they go dark and the strobe dims.
-    setInteriorView(on) { state.interiorView = on; logoLight.intensity = on ? 0 : 18; },
+    // from inside, the exterior lights would only add shading cost to every cabin pixel: the strobe's flash reaches the
+    // cabin through the light fields instead (cabin.update reads strobeOn)
+    setInteriorView(on) {
+      state.interiorView = on;
+      logoLight.intensity = on ? 0 : 18;
+      logoLight.visible = beaconLight.visible = strobeLight.visible = !on;
+    },
     // Seconds of a red mist plume out of an engine (ingestion); handled by gore, but the engine coughs here.
     cough(i) { state.cough = 1.5; state.coughEngine = i; },
     update(dt) {
@@ -482,7 +499,10 @@ export function buildAirliner(qualityName = 'medium') {
       state.roll = (A.ROLL_A_DEG * Math.sin(A.ROLL_A_FREQ * t) + A.ROLL_B_DEG * Math.sin(A.ROLL_B_FREQ * t)) * DEG + state.turbRoll + state.extraRoll;
       group.rotation.set(state.pitch, 0, state.roll, 'ZXY');
       group.position.y = state.turbHeave;
-      group.updateMatrixWorld(true);
+      // only the frame itself is needed between steps (toWorld/toLocal); the renderer updates the descendants once a frame
+      group.updateMatrix();
+      if (group.parent) group.matrixWorld.multiplyMatrices(group.parent.matrixWorld, group.matrix); else group.matrixWorld.copy(group.matrix);
+      syncFrame();
       // fans: stroboscopic slow visual spin plus a blur disc at cruise RPM
       const rpmK = clamp(state.rpm / A.FAN_RPM, 0, 1.2);
       state.fanAngle += dt * (2.2 + rpmK * 4.5) * (state.cough > 0 ? 0.6 : 1);
@@ -511,14 +531,15 @@ export function buildAirliner(qualityName = 'medium') {
       airliner.strobeOn = on;
     },
     // Transform helpers (AF world <-> airliner local)
-    toLocal(v, out) { return out.copy(v).applyMatrix4(_inv.copy(group.matrixWorld).invert()); },
+    // the inverse and the rotations are cached per step (update) instead of recomputed on every call
+    toLocal(v, out) { syncFrame(); return out.copy(v).applyMatrix4(_inv); },
     toWorld(v, out) { return out.copy(v).applyMatrix4(group.matrixWorld); },
-    dirToWorld(v, out) { group.getWorldQuaternion(_q); return out.copy(v).applyQuaternion(_q); }, // keeps the length (forces, not just normals)
-    dirToLocal(v, out) { group.getWorldQuaternion(_q).invert(); return out.copy(v).applyQuaternion(_q); }
+    dirToWorld(v, out) { syncFrame(); return out.copy(v).applyQuaternion(_qW); }, // keeps the length (forces, not just normals)
+    dirToLocal(v, out) { syncFrame(); return out.copy(v).applyQuaternion(_qInv); }
   };
   airliner.update(0);
   return airliner;
 }
 const _tmp = new THREE.Vector3();
 const _inv = new THREE.Matrix4();
-const _q = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), _qW = new THREE.Quaternion(), _qInv = new THREE.Quaternion();

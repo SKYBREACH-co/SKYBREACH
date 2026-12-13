@@ -54,6 +54,19 @@ export function setProgress(frac, label) {
   $('load-fill').style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%';
   if (label) $('load-label').textContent = label;
 }
+/** The loading screen again (a mission being built after boot), or away. */
+export function showLoading(on, label) {
+  const l = $('loading');
+  if (on) {
+    l.classList.remove('hidden');
+    void l.offsetWidth;
+    l.classList.remove('done');
+    setProgress(0, label || 'Loading…');
+  } else {
+    l.classList.add('done');
+    setTimeout(() => { if (l.classList.contains('done')) l.classList.add('hidden'); }, 600);
+  }
+}
 
 // ---------- Systems registry ----------
 // Each system may have step(dt) (fixed simulation), frame(realDt, alpha) (per render frame).
@@ -125,6 +138,7 @@ function loop(now) {
 // ---------- Boot ----------
 export async function boot() {
   G.bus = new EventBus();
+  G.bus.active = () => G.missionId;   // mission-scoped listeners only hear their own mission
   if (new URLSearchParams(location.search).has('dev')) window.G = G; // console access for testing
   G.save = Save.load();
   G.settings = G.save.settings;
@@ -136,6 +150,9 @@ export async function boot() {
 
   const world = await import('./world.js');
   await world.buildWorld(setProgress);
+  // Mission Select's pictures: each mission's hero scene, drawn once
+  const missions = await import('./missions/index.js');
+  await missions.renderHeroes((label) => setProgress(0.97, label));
 
   setProgress(1, 'Ready');
   await yieldFrame();

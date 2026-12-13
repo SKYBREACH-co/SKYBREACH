@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { G } from '../state.js';
 import { CONFIG, ROLES, ZONES, DIFFICULTY } from '../config.js';
 import { el, clamp, formatTime } from '../utils.js';
+import { FP_STATES } from '../entities/player.js';
 
 const GR = CONFIG.grapple, A = CONFIG.airliner;
 // HUD colours go through the CSS variables, so colour-blind mode (body.cb) swaps red and green for orange and blue
@@ -409,11 +410,16 @@ export class HUD {
       setHTML(this.ovrPips, pips);
     }
 
-    // interior combat, then the mission layer
-    this.updateCombat(p, info, st, realDt);
-    this.updateMission(p, info, st);
-    this.updateInterior(p, info, st, realDt);
-    this.updateBoard(p, st);
+    // first-person combat (every mission's fighting states), then the mission layer: a mission with its own HUD
+    // layer (objectives, timers, scope, ropes) draws it; Mission 1's is the original one
+    this.updateCombat(p, info, FP_STATES.has(st) ? 'interior' : st, realDt);
+    const mis = G.activeMission;
+    if (mis && mis.hud && mis.hud.update) mis.hud.update(this, p, info, st, realDt);
+    else {
+      this.updateMission(p, info, st);
+      this.updateInterior(p, info, st, realDt);
+      this.updateBoard(p, st);
+    }
 
     // out
     const isOut = st === 'out' || st === 'kia';

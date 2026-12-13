@@ -119,3 +119,6 @@ export class TouchControls {
     } else if (e.pointerId === this.look.id) this.look.id = null;
   }
 }
+
+/** The layout table, for missions that add their own button sets while they are loaded. */
+export { LAYOUTS as TOUCH_LAYOUTS };

@@ -82,7 +82,9 @@ export class ParticleLayer {
     this.a0[i] = alpha; this.grav[i] = grav; this.drag[i] = drag; this.flags[i] = flag;
   }
 
+  /** floorY: a height, or (x, y, z) => the floor under that point (a building with several floors). */
   update(dt, floorY) {
+    const floorFn = typeof floorY === 'function' ? floorY : null;
     let n = this.count;
     const P = this.pos, V = this.vel;
     for (let i = 0; i < n; i++) {
@@ -93,9 +95,10 @@ export class ParticleLayer {
         const k = Math.max(0, 1 - this.drag[i] * dt);
         V[i3] *= k; V[i3 + 1] = V[i3 + 1] * k - this.grav[i] * dt; V[i3 + 2] *= k;
         P[i3] += V[i3] * dt; P[i3 + 1] += V[i3 + 1] * dt; P[i3 + 2] += V[i3 + 2] * dt;
-        if (floorY !== undefined && P[i3 + 1] < floorY && this.grav[i] > 0) {
-          if (this.kind === 'glow') { P[i3 + 1] = floorY; V[i3 + 1] *= -0.3; V[i3] *= 0.5; V[i3 + 2] *= 0.5; }
-          else { if (this.flags[i] && this.onFloor) this.onFloor(P[i3], floorY, P[i3 + 2]); dead = true; }
+        const fy = floorFn ? floorFn(P[i3], P[i3 + 1], P[i3 + 2]) : floorY;
+        if (fy !== undefined && P[i3 + 1] < fy && this.grav[i] > 0) {
+          if (this.kind === 'glow') { P[i3 + 1] = fy; V[i3 + 1] *= -0.3; V[i3] *= 0.5; V[i3 + 2] *= 0.5; }
+          else { if (this.flags[i] && this.onFloor) this.onFloor(P[i3], fy, P[i3 + 2]); dead = true; }
         }
       }
       if (dead) {

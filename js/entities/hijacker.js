@@ -19,6 +19,7 @@ const TORSO = new Set(['chest', 'belly']);
 /** Keep a ragdoll particle (AF position, radius) inside the cabin: hull trim, walls and monuments, seat and cart tops. */
 export function cabinCollide(pos, r) {
   const cab = G.world.cabin;
+  if (cab.collide) return cab.collide(pos, r);
   let moved = false;
   const s = cab.section(pos.z), dy = pos.y - s.cy, rr = Math.hypot(pos.x, dy), lim = s.r - r;
   if (rr > lim) { const k = lim / rr; pos.x *= k; pos.y = s.cy + dy * k; moved = true; }
@@ -54,19 +55,21 @@ export class Hijacker {
     this.id = opts.id || 'h' + (NEXT_ID++);
     this.slot = opts.slot || null;
     this.kind = opts.kind || 'hijacker';
-    this.c = buildCharacter(this.kind, { seed: opts.seed ?? Math.floor(Math.random() * 1e6) });
+    this.c = buildCharacter(opts.model || this.kind, Object.assign({ seed: opts.seed ?? Math.floor(Math.random() * 1e6) }, opts.modelOpts));
     this.c.root.name = this.id;
     this.a = new Animator(this.c, { seed: opts.seed ?? 3 });
     this.c.animator = this.a;
     this.a.combat = true;
     this.weaponId = opts.weapon || (this.kind === 'voss' ? 'pistol' : 'smg');
     this.weapon = buildWeapon(this.weaponId);
-    this.a.setWeapon(this.weapon, this.weaponId === 'pistol' ? 'pistol' : 'rifle');
+    this.a.setWeapon(this.weapon, /pistol/i.test(this.weaponId) ? 'pistol' : 'rifle');
     this.a.setLocoClips('idle', 'patrolWalk', 'run');
     // in the cabin's group: hidden with the cabin outside, drawn with it inside
-    (G.world.cabin ? G.world.cabin.group : G.world.airliner.group).add(this.c.root);
+    (opts.parent || (G.world.cabin ? G.world.cabin.group : G.world.airliner.group)).add(this.c.root);
     this.pos = (opts.pos || new THREE.Vector3(0, CB.FLOOR_Y, 0)).clone();
-    this.pos.y = CB.FLOOR_Y;
+    this.pos.y = opts.floorY ?? CB.FLOOR_Y;
+    this.floorY = this.pos.y;        // the deck he stands on (Mission 2's tower has several)
+    this.grid = opts.grid || null;   // that deck's collision grid (null: the cabin's)
     this.yaw = opts.yaw || 0;
     this.maxHealth = this.kind === 'voss' ? AI.VOSS_HEALTH : AI.HEALTH;
     this.health = this.maxHealth;
@@ -112,11 +115,11 @@ export class Hijacker {
     if (wasAlive && (g.headDestroyed || g.severed)) h.lethal = true;
     if (!wasAlive) { this.corpseHit(h); return false; }
     if (h.lethal) { this.die(h, g); return true; }
-    // survivable: flinch, lose morale, maybe drop to the floor on a leg hit
+    // survivable: flinch (a mission's heavier men flinch less: this.flinch), lose morale, maybe drop on a leg hit
     const fwd = this.forward(_d);
-    const front = fwd.dot(h.dir) < 0 ? 1 : -1;
-    this.a.hit(front, (Math.random() - 0.5), clamp(h.damage / 30, 0.4, 1.2));
-    this.a.play(front > 0 ? 'hitReactFront' : 'hitReactBack', { fade: 0.05 });
+    const front = fwd.dot(h.dir) < 0 ? 1 : -1, fk = this.flinch ?? 1;
+    this.a.hit(front, (Math.random() - 0.5), clamp(h.damage / 30, 0.4, 1.2) * fk);
+    if (fk >= 0.5) this.a.play(front > 0 ? 'hitReactFront' : 'hitReactBack', { fade: 0.05 });
     if (this.brain && this.brain.onHurt && !this.puppet) this.brain.onHurt(h);
     G.bus.emit('hijacker:hurt', { id: this.id, part: h.part, damage: h.damage, by: h.by });
     return false;
@@ -129,7 +132,7 @@ export class Hijacker {
     const by = h.by;
     G.bus.emit('hijacker:down', { id: this.id, kind: this.kind, by, part: h.part, weapon: h.weapon, headshot: h.part === 'head', head: !!g.headDestroyed, knife: h.weapon === 'knife', pos: this.pos.clone() });
     if (this.brain && this.brain.onDeath && !this.puppet) this.brain.onDeath(h);
-    if (h.part === 'head' || g.headDestroyed || h.weapon === 'knife' && h.damage >= 100) { this.startRagdoll(h); return; }
+    if (h.part === 'head' || g.headDestroyed || h.blast || h.weapon === 'knife' && h.damage >= 100) { this.startRagdoll(h); return; }
     if (LEGS.has(h.part) && !g.severed && this.state !== 'held') {
       // still alive enough to shoot from the floor for 6 s unless finished
       this.alive = true; this.health = 1;
@@ -160,7 +163,8 @@ export class Hijacker {
     this.dropWeapon(h ? h.dir : null);
     this.c.root.updateMatrixWorld(true);
     const dir = h && h.dir ? _d.copy(h.dir) : _d.set(0, 0, 0);
-    this.ragdoll = Ragdoll.fromPose(this.c, { dir, damage: h ? h.damage : 30, part: h ? h.part : 'chest', floorY: CB.FLOOR_Y, collide: cabinCollide });
+    // a blast throws the whole body (h.velocity, its impulse over the body's mass) instead of the round's push
+    this.ragdoll = Ragdoll.fromPose(this.c, { dir: h && h.velocity ? null : dir, velocity: h && h.velocity, damage: h ? h.damage : 30, part: h ? h.part : 'chest', floorY: this.floorY, collide: cabinCollide });
     this.ragdoll.onFreeze = () => this.onRagdollFrozen();
     this.corpseAt = G.time;
     G.audio.sfx('bodyFall', { pos: G.world.airliner.toWorld(this.pos, new THREE.Vector3()), gain: 0.8, delay: 0.5 });
@@ -177,7 +181,7 @@ export class Hijacker {
     if (G.gore) {
       this.c.joints.chest.updateMatrixWorld(true);
       const p = G.world.airliner.toLocal(this.c.joints.chest.getWorldPosition(_w), _v);
-      G.gore.pool(p.x, p.z);
+      G.gore.pool(p.x, p.z, this.floorY);
     }
   }
 
@@ -277,11 +281,11 @@ export class Hijacker {
       // drags himself back for the first 2 s, leaving a smear
       if (this.woundedT > AI.WOUNDED_TIME - 2 && this.crawlDir) {
         const nx = this.pos.x + this.crawlDir.x * 0.25 * dt, nz = this.pos.z + this.crawlDir.z * 0.25 * dt;
-        const g = G.world.cabin.grid;
+        const g = this.grid || G.world.cabin.grid;
         if (g.walkable(g.col(nx), g.row(nz))) {
           this.pos.x = nx; this.pos.z = nz; this.place();
           this.trailD = (this.trailD || 0) + 0.25 * dt;
-          if (this.trailD > 0.3 && G.gore) { this.trailD = 0; G.gore.trail(this.pos.x, this.pos.z, this.crawlDir.x, this.crawlDir.z); }
+          if (this.trailD > 0.3 && G.gore) { this.trailD = 0; G.gore.trail(this.pos.x, this.pos.z, this.crawlDir.x, this.crawlDir.z, this.floorY); }
         }
       }
       // a puppet waits for the host's word (with a backstop if it never comes)

@@ -178,7 +178,7 @@ export class Effects {
 
   // ---------------------------------------------------------------- per step
   update(dt) {
-    const floorY = CB.FLOOR_Y;
+    const floorY = this.cab.floorAt ? (this.floorFn || (this.floorFn = (x, y, z) => this.cab.floorAt(x, y, z))) : CB.FLOOR_Y;
     for (const L of this.layers) L.update(dt, floorY);
     this.holes.update(dt);
     // lights

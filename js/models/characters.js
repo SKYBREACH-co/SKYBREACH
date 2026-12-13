@@ -146,7 +146,21 @@ function hairParts(style, colour, out) {
 }
 
 // ---------------- Build
+/**
+ * Character kinds a mission adds: kind → { base, opts(opts, rng) → extra build options, dress(character, opts) }.
+ * The base kind builds the rig and body; dress adds the new kind's clothing and gear to its joints.
+ */
+export const EXTRA_KINDS = {};
+
 export function buildCharacter(kind = 'operator', opts = {}) {
+  const extra = EXTRA_KINDS[kind];
+  if (extra) {
+    const o = Object.assign({}, opts, extra.opts ? extra.opts(opts, mulberry32((opts.seed ?? 1) ^ 0x51ED)) : null);
+    const c = buildCharacter(extra.base, o);
+    c.kind = kind; c.root.name = kind;
+    if (extra.dress) extra.dress(c, o);
+    return c;
+  }
   const rng = mulberry32(opts.seed !== undefined ? opts.seed : Math.floor(Math.random() * 1e9));
   const spec = makeSpec(kind, opts, rng);
   const M = mats();

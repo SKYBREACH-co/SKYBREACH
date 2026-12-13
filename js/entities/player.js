@@ -25,6 +25,8 @@ export function cosmeticColour(kind, fallback) {
 /** State handlers register here: { name: { enter(p, data), step(p, dt), frame(p, dt), exit(p) } } */
 export const STATES = {};
 export function registerStates(obj) { Object.assign(STATES, obj); }
+/** States in which the first-person fight runs (Mission 1: 'interior'; other missions add theirs). */
+export const FP_STATES = new Set(['interior']);
 
 export class LocalPlayer {
   constructor(opts = {}) {

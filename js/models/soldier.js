@@ -247,7 +247,7 @@ export function attachSoldier(kind, joints, scaleRoot, jointOrder, opts = {}) {
   }
   update();
   const skin = {
-    root: holder, owner: scaleRoot,
+    root: holder, owner: scaleRoot, inst, pelvis: joints.pelvis,
     update,
     /** Dismemberment: the bone carrying that joint collapses into its pivot (the rig's stump and gib take over). */
     cut(joint) { const b = B[MAP[joint]]; if (!b) return; if (!b.userData.scale0) b.userData.scale0 = b.scale.clone(); b.scale.setScalar(1e-4); },
@@ -268,13 +268,33 @@ export function attachSoldier(kind, joints, scaleRoot, jointOrder, opts = {}) {
 }
 
 const LIVE = new Set();
-/** Once a frame before rendering: every skin on screen follows its rig (animator, ragdoll, cutscene or IK). */
-export function updateSoldiers() {
+const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(), _cam = new THREE.Vector3();
+/**
+ * Once a frame before rendering: every skin on screen follows its rig (animator, ragdoll, cutscene or IK). With a
+ * camera, skins out of its view are neither posed nor drawn: skinned meshes skip three's own culling (their bounds do
+ * not follow the bones), so without this every body in the level is skinned every frame. A 2.5 m sphere round each
+ * body keeps limbs and shadows at the frame's edge. Another view of the scene (Mission 2's CCTV) calls this with its own
+ * camera just before it draws; the main view's call then culls for the main camera again. cull false: every skin is
+ * posed and drawn.
+ */
+export function updateSoldiers(camera = null, cull = true) {
+  const culling = !!camera && cull;
+  if (culling) { camera.updateMatrixWorld(); _cam.setFromMatrixPosition(camera.matrixWorld); _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm); }
   for (const s of LIVE) {
     // only the ones in the scene and showing
     let o = s.root, shown = true;
     while (o) { if (!o.visible) { shown = false; break; } if (!o.parent) break; o = o.parent; }
     if (!shown || !o.isScene) continue;
+    if (culling) {
+      // round the pelvis, wherever the rig (or a ragdoll) has put it
+      s.owner.updateWorldMatrix(true, false);
+      _sph.center.copy(s.pelvis.position).applyMatrix4(s.owner.matrixWorld);
+      _sph.radius = 2.5;
+      // a body close behind the camera can still throw its shadow into view
+      const inView = _sph.center.distanceToSquared(_cam) < 36 || _fr.intersectsSphere(_sph);
+      s.inst.visible = inView;
+      if (!inView) continue;
+    } else s.inst.visible = true;
     s.update();
   }
 }

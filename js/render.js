@@ -337,7 +337,7 @@ export class Renderer {
     this.lens.time.value = G.realTime;
     this.nvg.time.value = G.realTime;
     this.r.info.reset();
-    updateSoldiers();
+    updateSoldiers(this.camera);           // skins out of view are neither posed nor drawn
     this.r.shadowMap.needsUpdate = (++this.frameNo % this.shadowEvery) === 0;
     SCENE_PASS.on = true;
     this.scene.updateMatrixWorld();

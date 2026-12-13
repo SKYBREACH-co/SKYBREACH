@@ -12,6 +12,7 @@
 //  - The screens run on battery (Gameplay: Power cut): the cut leaves them on.
 import * as THREE from 'three';
 import { G } from '../../../state.js';
+import { updateSoldiers } from '../../../models/soldier.js';
 import { HW } from '../config.js';
 import { BAG } from '../models/kit.js';
 
@@ -160,6 +161,7 @@ export class CctvSystem {
     const prev = r.getRenderTarget(), auto = r.autoClear;
     r.autoClear = true;
     r.setRenderTarget(c.rt);
+    updateSoldiers(c.cam);                  // the bodies this camera sees, posed and shown (the main view culls its own)
     r.render(sc, c.cam);
     r.setRenderTarget(prev);
     r.autoClear = auto;

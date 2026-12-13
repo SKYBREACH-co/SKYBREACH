@@ -197,8 +197,10 @@ export function buildTowerExterior(space) {
     const a = corners[f], b = corners[(f + 1) % 8], mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, n = Math.hypot(mx, mz);
     led.push(box(0.12, T.PARAPET_H - (L.f62.floor - 0.4), 0.05, [mx + mx / n * 0.3, (T.PARAPET_H + L.f62.floor - 0.4) / 2, mz + mz / n * 0.3], [0, Math.atan2(mx, mz), 0]));
   }
-  const crownCol = new THREE.Color(T.CROWN_COLOUR).multiplyScalar(2.4);
-  group.add(new THREE.Mesh(BAG.add(merge(led)), basic(crownCol, { toneMapped: false })));
+  const crownCol = new THREE.Color(T.CROWN_COLOUR).multiplyScalar(T.CROWN_GLOW);
+  const crownMat = basic(crownCol, { toneMapped: false });
+  group.add(new THREE.Mesh(BAG.add(merge(led)), crownMat));
+  const crownY = [L.f62.floor - 0.4, T.PARAPET_H];
   // the HALCYON sign on the north face at floor 63
   const signC = textCanvas(T.SIGN_TEXT, { w: 2048, h: 384, font: '700 300px "Futura", "Avenir Next", "Trebuchet MS", sans-serif', colour: '#ffffff', glow: 'rgba(200,255,250,0.9)' });
   const signTex = canvasTex(signC, { mip: true });
@@ -207,7 +209,19 @@ export function buildTowerExterior(space) {
   sign.position.set(0, L.f63.floor + T.FLOOR_H / 2, -T.HALF - 0.45);
   sign.rotation.y = Math.PI;
   group.add(sign);
-  return { group, panes, glassMesh, lower };
+  return {
+    group, panes, glassMesh, lower,
+    /**
+     * Per frame: the crown's LEDs dimmed as the camera comes close, so a band a few metres away (at the top of the rope,
+     * over the parapet) glows without its bloom washing out the whole view; at 14 m and beyond they are at full glow.
+     */
+    frame(camPos) {
+      const out = Math.max(0, Math.max(Math.abs(camPos.x), Math.abs(camPos.z)) - T.HALF);
+      const dy = camPos.y < crownY[0] ? crownY[0] - camPos.y : camPos.y > crownY[1] ? camPos.y - crownY[1] : 0;
+      const [lo, far] = T.CROWN_NEAR, k = Math.min(1, lo + (1 - lo) * Math.hypot(out, dy) / far);
+      crownMat.color.copy(crownCol).multiplyScalar(k);
+    }
+  };
 }
 
 // ---------------------------------------------------------------- the core, the same on every real floor

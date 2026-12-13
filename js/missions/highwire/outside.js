@@ -6,7 +6,8 @@
 //               with the rope; touchdown is graded Clean, Hard (10), Heavy (30 and a 1.5 s stagger) or downed;
 //  hwRoof     — on Halcyon Tower's roof: the tower walker with the rotor wash pushing and the wind at the parapet,
 //               3.5 m over the shoulder; Mission 1's fight in third person (the walker is p.cc, rounds fly along the
-//               crosshair's ray, aiming down the sights pulls the camera in over the right shoulder);
+//               crosshair's ray, aiming down the sights pulls the camera in over the right shoulder); F at a south
+//               parapet anchor clips on to its rappel rope (facade.js);
 //  hwNet      — off the helipad deck's rim into its safety net, and 2 s climbing back on;
 //  hwFall     — over the BMU gap: 1.5 s of the fall in first person, then black and YOU FELL;
 //  hwDowned   — down in the open: bleeding out (45 s, 20 s if downed again within a minute), heartbeat and blur.
@@ -35,21 +36,21 @@ const _still = { x: 0, y: 0 }, _edge = { push: 0, sound: 0 };
 const ACTION_CLIP = { magCheck: 'magCheck', knife: 'knifeSlash', throw: 'throw', nvg: 'nvgFlip', takedown: 'takedownAttacker', choke: 'chokeTakedown', zip: 'zipTie' };
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 /** Distance (m) from a roof point to the parapet: the tower's chamfered square footprint. */
-function edgeDist(x, z) {
+export function edgeDist(x, z) {
   const T = HW.tower, h = T.HALF;
   return Math.min(h - Math.abs(x), h - Math.abs(z), (2 * h - T.CHAMFER - Math.abs(x) - Math.abs(z)) / Math.SQRT2);
 }
 
 // ---------------------------------------------------------------- shared helpers
 /** What hostiles see of p: in the open or not, alive, where the chest is (TF), on a rope, still, running. */
-function body(p) {
+export function body(p) {
   if (!p.hwBody) p.hwBody = { id: p.id, player: p, exposed: false, alive: true, chest: new THREE.Vector3(), onRope: false, still: true, running: false };
   return p.hwBody;
 }
-function hide(p) { if (p.hwBody) { p.hwBody.exposed = false; p.hwBody.onRope = false; } }
+export function hide(p) { if (p.hwBody) { p.hwBody.exposed = false; p.hwBody.onRope = false; } }
 
 /** The rifle (or the Pointman's sidearm and shield) carried in third person, built once per player. */
-function carry(p) {
+export function carry(p) {
   if (!p.hwGuns) {
     const R = ROLES[p.role] || ROLES.breacher, shield = R.primary === 'shield';
     p.hwGuns = { primary: shield ? null : buildWeapon(R.primary), sidearm: buildWeapon(R.sidearm || 'p9'), shield: shield ? buildShield() : null };
@@ -64,7 +65,7 @@ function carry(p) {
  * only), the raised shield (given the way you face), the red flash, a shake, blood on a hit. Returns what was taken;
  * the state decides what 0 health means.
  */
-function hurtOutside(p, amount, info = {}, facing = null) {
+export function hurtOutside(p, amount, info = {}, facing = null) {
   let dmg = amount * (p.diff ? p.diff.damageTaken : 1);
   if (info.weapon && (info.part === 'chest' || info.part === 'belly')) dmg *= CONFIG.weapons.ARMOUR;
   // the Pointman's raised shield takes 70% off a frontal hit the shooter's roll has not already allowed for
@@ -87,7 +88,7 @@ function hurtOutside(p, amount, info = {}, facing = null) {
 }
 
 /** Third-person camera on the roof and the rope: pull in when a wall, the bulkhead or an HVAC unit is behind you. */
-function clearCamera(pivotFeet, want, dt) {
+export function clearCamera(pivotFeet, want, dt) {
   const r = G.rig;
   _e.set(r.pitch, r.yaw, 0, 'YXZ'); _q.setFromEuler(_e);
   _rd.set(r.side, 0, want).applyQuaternion(_q);
@@ -100,7 +101,7 @@ function clearCamera(pivotFeet, want, dt) {
 }
 
 /** Down in the open: stop being a target, start bleeding out. */
-function goDownOutside(p, pos, yaw) { p.setState('hwDowned', { pos, yaw }); }
+export function goDownOutside(p, pos, yaw) { p.setState('hwDowned', { pos, yaw }); }
 
 // ---------------------------------------------------------------- the states
 registerStates({
@@ -267,15 +268,14 @@ registerStates({
   hwRoof: {
     enter(p, data = {}) {
       const sp = tower().space;
-      if (!p.hwWalk || p.hwWalk.space !== sp) {
-        p.hwWalk = new TowerWalker(sp);
-        p.hwWalk.onStep = (run) => {
-          const L = p.hwWalk.level, metal = L && L.floorSurface === 'metal';
-          G.audio.sfx(metal ? 'footMetal' : 'footWet', { gain: run ? 0.8 : 0.5, rate: 0.9 + Math.random() * 0.2 });
-          if (Math.random() < 0.4) G.audio.sfx('gear', { gain: 0.35 });
-        };
-      }
+      if (!p.hwWalk || p.hwWalk.space !== sp) p.hwWalk = new TowerWalker(sp);
       const w = p.hwWalk;
+      w.speeds = RF;
+      w.onStep = (run) => {
+        const L = w.level, metal = L && L.floorSurface === 'metal';
+        G.audio.sfx(metal ? 'footMetal' : 'footWet', { gain: run ? 0.8 : 0.5, rate: 0.9 + Math.random() * 0.2 });
+        if (Math.random() < 0.4) G.audio.sfx('gear', { gain: 0.35 });
+      };
       const cp = HW.checkpoints.roof;
       w.place(data.pos || _v.fromArray(cp.pos), data.yaw ?? cp.yaw);
       w.crouch = false; w.crouchK = 0;
@@ -337,8 +337,16 @@ registerStates({
         return;
       }
       // the fight (Mission 1's combat: takedowns and zip-ties take F before anything else)
-      if (cb && !landing) cb.step(p, dt);
+      const took = cb && !landing ? cb.step(p, dt) : false;
       this.arms(p, aiming);
+      // a rappel anchor on the south parapet within reach: F clips on (RAPPEL once the whole squad is on the ropes)
+      if (!took && !held && G.phase === 'ROOF') {
+        const a = G.phases.rappel.anchorNear(w.pos, p.id);
+        if (a) {
+          p.prompt('action', 'Clip on to the rappel anchor');
+          if (G.input.pressed('action')) { p.setState('hwRappel', { anchor: a }); return; }
+        }
+      }
       // the camera: 3.5 m over the shoulder, pulled in close over the right shoulder while aiming down the sights
       const ads = cb ? cb.vm.ads : 0, C = RF.CAM, AC = RF.ADS_CAM, r = G.rig;
       r.up = lerp(C.up, RF.CROUCH_UP, w.crouchK) + (AC.up - C.up) * ads;

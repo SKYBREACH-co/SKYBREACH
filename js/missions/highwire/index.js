@@ -32,6 +32,8 @@ import { Ragdoll } from '../../anim/ragdoll.js';
 import { resetHostileKit } from './ai/hostiles.js';
 import './states.js';
 import './outside.js';
+import './facade.js';
+import './inside.js';
 import { TOUCH_LAYOUTS } from '../../ui/touch.js';
 import { FP_STATES } from '../../entities/player.js';
 
@@ -42,12 +44,15 @@ const HW_TOUCH = {
   rope: [['GRAB', 'action', 'big'], ['BRAKE', 'run']],
   // on the roof: Mission 1's fight on foot, plus running
   hwRoof: [['FIRE', 'fire', 'big'], ['ADS', 'ads'], ['RELOAD', 'reload'], ['CROUCH', 'crouch'], ['ACTION', 'action'], ['RUN', 'run'],
-    ['FLASH', 'flash'], ['KNIFE', 'knife'], ['NVG', 'nvg']]
+    ['FLASH', 'flash'], ['KNIFE', 'knife'], ['NVG', 'nvg']],
+  // on the facade: the stick lowers, climbs and walks sideways; BREACH is the context key once every charge is armed
+  rappel: [['BREACH', 'action', 'big'], ['BRAKE', 'run'], ['PUSH OFF', 'fire'], ['TAG', 'mark']]
 };
 /** What a player carries for Mission 2 (built on use) and drops when the mission is freed. */
-const PLAYER_FIELDS = ['hwWalker', 'hwWalk', 'hwBody', 'hwRope', 'hwLand', 'hwDown', 'hwDownAt', 'hwSeat', 'hwRole', 'hwCrouch', 'hwAim', 'hwNet', 'hwFall'];
+const PLAYER_FIELDS = ['hwWalker', 'hwWalk', 'hwBody', 'hwRope', 'hwLand', 'hwDown', 'hwDownAt', 'hwSeat', 'hwRole', 'hwCrouch', 'hwAim', 'hwNet', 'hwFall',
+  'hwRap', 'hwBreach', 'hwLevel'];
 /** Mission 2's states in which Mission 1's fight runs (its HUD: crosshair, ammo, health), joined to FP_STATES while active. */
-const FIGHT_STATES = ['hwRoof'];
+const FIGHT_STATES = ['hwRoof', 'hwInside'];
 
 const OCCUPANTS = ['phases', 'director', 'scoring', 'online', 'fx', 'gore', 'hijackers', 'passengers', 'crew', 'events', 'mission', 'drones'];
 const FLOOR_IDS = FLOORS.map((f) => f[0]);
@@ -234,6 +239,7 @@ const highwire = {
     if (!w) return;
     const cam = G.rig.camera;
     w.city.update(realDt, w.storm.t);
+    w.exterior.frame(cam.position);
     this.updateFloors(cam.position);
     w.storm.frame(realDt, cam);
     w.fleet.frame(realDt, cam);

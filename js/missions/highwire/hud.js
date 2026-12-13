@@ -7,7 +7,9 @@
 // fast-rope: slide speed (coloured by the touchdown grade it would earn), height to the deck and glove heat, right
 // middle, and the landing grade popup. In the open (rope, net, downed): Mission 1's health and bleed-out panels; on
 // the roof Mission 1's own fight HUD (crosshair, ammo, health), the crosshair kept up while aiming in third person.
-// A fall over the BMU gap: black and YOU FELL.
+// A fall over the BMU gap: black and YOU FELL. On the facade rappel, right middle: the height above the target window,
+// one charge icon per player (empty, placed, armed), the charge's hold bar; BREACH goes in the context slot. Tagged
+// hostiles keep their diamonds through the glass.
 import * as THREE from 'three';
 import { G } from '../../state.js';
 import { CONFIG, DIFFICULTY, ROLES } from '../../config.js';
@@ -18,7 +20,9 @@ import { hwOn } from './hwbus.js';
 const S = HW.sniper, FR = HW.fastrope;
 const GRADE_COLOUR = { clean: '#56D8FF', hard: '#FFC24A', heavy: '#FF8A3A', downed: '#FF4A3A' };
 // health in the open where Mission 1's fight is not running (on the roof its HUD shows health, crosshair and ammo)
-const OUTSIDE = new Set(['hwFastrope', 'hwNet', 'hwDowned']);
+const OUTSIDE = new Set(['hwFastrope', 'hwNet', 'hwDowned', 'hwRappel', 'hwBreach']);
+// tagged hostiles stay marked from the rope, through the breach and inside (sentries' spot warnings show in the orbit)
+const MARKED = new Set(['hwRappel', 'hwBreach', 'hwInside']);
 const _p = new THREE.Vector3();
 const MIL = 0.18 / Math.PI;    // one milliradian in degrees (0.0573)
 
@@ -66,6 +70,12 @@ export class HighwireHud {
     rope.innerHTML = '<div class="rp"><span>SLIDE</span><b class="sp"></b><em>M/S</em></div><div class="rp"><span>DECK</span><b class="ht"></b><em>M</em></div>' +
       '<div class="rh"><span>GLOVES</span><div class="bar"><i></i></div></div>';
     Object.assign(this.els, { rope, rSp: rope.querySelector('.sp'), rHt: rope.querySelector('.ht'), rHeat: rope.querySelector('.bar i'), rH: rope.querySelector('.rh') });
+    // the facade rappel: height above the target window, the squad's charges, the hold
+    const rap = mk('hw-rappel');
+    rap.innerHTML = '<div class="rp"><span>WINDOW</span><b class="ht"></b><em>M</em></div><div class="rw"></div>' +
+      '<div class="rc"><span>CHARGES</span><div class="ic"></div></div><div class="rhd"><span></span><div class="bar"><i></i></div></div>';
+    Object.assign(this.els, { rap, rapH: rap.querySelector('.ht'), rapW: rap.querySelector('.rw'), rapIc: rap.querySelector('.ic'), rapHold: rap.querySelector('.rhd'),
+      rapHoldL: rap.querySelector('.rhd span'), rapHoldI: rap.querySelector('.rhd .bar i') });
     // a fall: black, YOU FELL
     const fell = mk('hw-fell');
     fell.innerHTML = '<b>YOU FELL</b><span></span>';
@@ -124,8 +134,9 @@ export class HighwireHud {
     const sniping = on && p.state === 'hwSniping' && !!info.scope;
     this.updateScope(sniping && info.scope.on ? info.scope : null);
     this.updateRifle(sniping && !info.scope.on ? info.scope : null);
-    this.updateMarks(on && G.phase === 'OVERWATCH');
+    this.updateMarks(on && (G.phase === 'OVERWATCH' || MARKED.has(p.state)));
     this.updateRope(on && p.state === 'hwFastrope' ? info.rope : null);
+    this.updateRappel(on && p.state === 'hwRappel' ? info.rappel : null);
     this.updateOutside(hud, p, info, on && OUTSIDE.has(p.state), realDt);
     this.updateAim(hud, p, info, on && p.state === 'hwRoof');
     this.updateFell(p, info);
@@ -145,10 +156,32 @@ export class HighwireHud {
     E.rH.classList.toggle('hot', !!r.hot);
     E.rH.classList.toggle('smoke', !!r.smoking);
   }
+  /**
+   * The facade rappel: the height above the target window (the chest at the pane's middle; green within 0.4 m), a
+   * charge icon per player (an empty frame, placed with a blinking LED, armed with it solid), the hold bar.
+   */
+  updateRappel(r) {
+    const E = this.els;
+    show(E.rap, !!r);
+    if (!r) return;
+    setText(E.rapH, (r.height > 0 ? '+' : '') + r.height.toFixed(1));
+    E.rapH.classList.toggle('at', !!r.atWindow);
+    setText(E.rapW, r.atWindow ? 'AT THE WINDOW' : r.height > 0 ? 'ABOVE THE WINDOW' : 'BELOW THE WINDOW');
+    let html = '';
+    for (const c of r.icons) html += `<i class="${c.state}" style="--c:${c.stripe || '#56D8FF'}"></i>`;
+    setHTML(E.rapIc, html);
+    E.rap.classList.toggle('ready', !!r.ready);
+    show(E.rapHold, r.hold !== null && r.hold !== undefined);
+    if (r.hold !== null && r.hold !== undefined) {
+      setText(E.rapHoldL, r.holdLabel);
+      const w = (r.hold * 100).toFixed(1) + '%';
+      if (E.rapHoldI._w !== w) { E.rapHoldI._w = w; E.rapHoldI.style.width = w; }
+    }
+  }
   /** Health in the open (Mission 1's interior panel), the bleed-out panel, and the heartbeat under 40. */
   updateOutside(hud, p, info, on, realDt) {
     if (!on) return;
-    const down = p.state === 'hwDowned' && !!info.downed;
+    const down = (p.state === 'hwDowned' || p.state === 'hwRappel') && !!info.downed;
     show(hud.ihealth, !down);
     if (!down) {
       hud.ihFill.style.width = clamp(p.health, 0, 100) + '%';
@@ -288,14 +321,16 @@ export class HighwireHud {
     setText(E.rS, '/ ' + sc.spares * sc.magSize);
     setText(E.rE, sc.reload ? 'RELOADING' : 'MR-12');
   }
-  /** Diamonds over tagged sentries; an arc over any sentry whose spot meter is filling (amber, then red). */
+  /** Diamonds over tagged hostiles (sentries, and anyone tagged through the glass); an arc over any sentry whose spot meter is filling. */
   updateMarks(on) {
     let n = 0;
     if (on) {
       const cam = G.rig.camera, W = window.innerWidth, H = window.innerHeight, tags = G.mission.tags;
       for (const h of G.hijackers) {
-        if (!h.hostile || h.role !== 'sentry') continue;
-        const meter = h.brain ? h.brain.meter : 0, tagged = tags.has(h.id), alarm = h.brain && h.brain.mode === 'alarm';
+        if (!h.hostile) continue;
+        const sentry = h.role === 'sentry', tagged = tags.has(h.id);
+        if (!sentry && !tagged) continue;
+        const meter = sentry && h.brain ? h.brain.meter || 0 : 0, alarm = sentry && h.brain && h.brain.mode === 'alarm';
         if (!tagged && meter < 0.08 && !alarm) continue;
         h.headAF(_p); _p.y += 0.45;
         _p.project(cam);

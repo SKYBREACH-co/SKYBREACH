@@ -660,6 +660,26 @@ body.menu-open #hud { opacity: 0; transition: opacity 0.15s; }
 .hw-rope .rh.hot .bar i { background: var(--red); }
 .hw-rope .rh.smoke span { color: var(--red); animation: livepulse 0.6s steps(2) infinite; }
 /* Mission 2: a fall over the BMU gap — black, then YOU FELL (Gore additions: Falls) */
+/* Mission 2: the facade rappel, right middle (height above the target window, the squad's charges, the hold) */
+.hw-rappel { right: calc(28px * var(--s) + var(--sar)); top: 50%; transform: translateY(-50%); width: calc(170px * var(--s)); font-family: var(--mono); color: var(--text); text-shadow: 0 1px 3px #000; }
+.hw-rappel .rp { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; }
+.hw-rappel .rp span { margin-right: auto; font-size: calc(11px * var(--s)); letter-spacing: 0.18em; color: var(--dim); }
+.hw-rappel .rp b { font-size: calc(26px * var(--s)); font-weight: 600; }
+.hw-rappel .rp b.at { color: var(--green); }
+.hw-rappel .rp em { font-style: normal; font-size: calc(11px * var(--s)); color: var(--dim); width: calc(16px * var(--s)); }
+.hw-rappel .rw { text-align: right; font-size: calc(10px * var(--s)); letter-spacing: 0.16em; color: var(--dim); margin-bottom: calc(10px * var(--s)); }
+.hw-rappel .rc span, .hw-rappel .rhd span { display: block; font-size: calc(11px * var(--s)); letter-spacing: 0.18em; color: var(--dim); margin-bottom: 5px; }
+.hw-rappel .ic { display: flex; gap: calc(7px * var(--s)); justify-content: flex-end; }
+.hw-rappel .ic i { position: relative; width: calc(22px * var(--s)); height: calc(22px * var(--s)); box-sizing: border-box; border: 2px solid rgba(255,255,255,0.35); }
+.hw-rappel .ic i::after { content: ''; position: absolute; right: 2px; bottom: 2px; width: 5px; height: 5px; border-radius: 50%; background: transparent; }
+.hw-rappel .ic i.placed { border-color: var(--c); }
+.hw-rappel .ic i.placed::after { background: #FF3A30; animation: livepulse 0.8s steps(2) infinite; }
+.hw-rappel .ic i.armed { border-color: var(--c); background: rgba(255,58,48,0.18); }
+.hw-rappel .ic i.armed::after { background: #FF3A30; box-shadow: 0 0 6px #FF3A30; }
+.hw-rappel.ready .rc span { color: var(--red); }
+.hw-rappel .rhd { margin-top: calc(12px * var(--s)); }
+.hw-rappel .rhd .bar { height: 6px; background: rgba(255,255,255,0.14); }
+.hw-rappel .rhd .bar i { display: block; height: 100%; width: 0; background: var(--cyan); }
 .hw-fell { inset: 0; background: #000; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; transition: opacity 0.12s; }
 .hw-fell b { font-family: var(--sans); font-size: calc(48px * var(--s)); letter-spacing: 0.16em; color: var(--amber); font-weight: 600; }
 .hw-fell span { font-family: var(--mono); font-size: calc(13px * var(--s)); color: var(--dim); letter-spacing: 0.18em; }

@@ -144,6 +144,43 @@ reloading turn your body to the crosshair. The rotor wash pushes you outwards an
   flashbangs within 30 m.
 - **Securing the roof.** The roof is secure once every sentry is down. A sentry shot at the BMU gap can go over it.
 
+**Rappel (face-first down the south face to the Sky Lounge):**
+
+| Key | Action |
+| --- | --- |
+| F | At one of the four anchors on the south parapet: clip on. On the glass: hold to stick and arm your frame charge, tap to peek through the glass. With every charge armed: **BREACH** |
+| W | Lower (1.5 m/s) |
+| S | Climb (0.3 m/s on the powered ascender) |
+| A / D | Walk sideways along the glass, up to 1.5 m either side of your anchor (the rope pulls you back) |
+| Left Shift | Brake to a stop |
+| Space | Push off: 4 m/s straight out from the glass |
+| M | While peeking: tag the hostile in the middle of your view |
+| I J K L | Look round (the camera hangs 3 m out from the glass) |
+
+Walk up to an anchor on the south parapet and press F: you clip on, go over the parapet head first and walk face-down
+the glass (Australian style). Solo, the phase starts as soon as you are on the rope; online, once the whole squad is on
+the four ropes. The number on the right is your height above your window, about 11.5 m below the roof; it turns green at
+the window. A push-off swings you out on the rope as a free pendulum, about 4 m out at the top of the swing, and back
+onto the glass with a thud.
+
+- **The frame charge.** At your window, hold F: the charge sticks to the pane at 40% of the hold (its red LED blinks)
+  and arms at 80% (the LED goes solid). It takes 2 s; the Breacher takes 1.2 s. Let go before the charge sticks and you
+  start again; let go after and holding F again finishes the arming. The charge icons on the right show each player's
+  charge: empty, placed or armed.
+- **Peeking.** A quick tap of F puts your eye to the glass in first person. You can look up to 70° either side of
+  straight in, and M tags the hostile nearest the middle of your view if you can see them through the glass. Tagged
+  hostiles stay marked with a diamond on the rope, through the breach and inside.
+- **Under fire.** Anyone who can see you through the glass can shoot at you, at half their usual accuracy while you are
+  on the rope. Shot down to nothing, you hang limp on the descender and bleed out as on the roof.
+- **The Sync Breach.** When every charge is armed, Mercer says so and F becomes **BREACH** for anyone. Everyone pushes
+  off together: 1.8 m out and 0.4 m down at 0.5 s, when the charges blow the panes out, then back in through the
+  openings. Time drops to 0.3× from the blast until your boots touch the balcony at 1.6 s (about 3.7 s of real time),
+  with the descender letting out 1.5 m more rope on the way. Crossing the glass line lets the rope go, and you land in a
+  forward roll as time eases back to full speed over 0.3 s, then stand up in first person.
+- **The Sky Lounge reacts.** Every hostile there goes on alert 0.8 s late; any within 6 m of a blown pane is flashed for
+  1.5 s. The blast is not an Alarm. The breach scores +500 and sets the balcony checkpoint: restarts put the squad back
+  on the balcony behind the blown panes, with the ropes still hanging in them.
+
 **Glass.** Halcyon Tower's glass breaks under rounds, bodies and frame charges:
 
 - **The curtain wall** (every pane on floors 61 to 63, and the south face of floor 60) is laminated. Each round leaves a
@@ -348,7 +385,8 @@ These URL parameters are for development:
 - `?dev` exposes test helpers on `G.dev`.
 - `?debug=anim|audio|fly` opens the animation viewer, the sound board or a free camera.
 - `?mission=highwire&solo` starts Mission 2 at the air station lobby (skipping the cold open), and
-  `&phase=COLD_OPEN|LOBBY|BRIEFING|OVERWATCH|FASTROPE|ROOF` jumps to that point.
+  `&phase=COLD_OPEN|LOBBY|BRIEFING|OVERWATCH|FASTROPE|ROOF|RAPPEL|SKYLOUNGE` jumps to that point (RAPPEL: on your
+  rope with the roof taken; SKYLOUNGE: on the balcony just after the window breach).
 
 ## Notes on Mission 2's layout
 
@@ -361,3 +399,5 @@ These URL parameters are for development:
 - **Drapes.** The specification has curtains flapping at blown-out panes but lists no curtains in the rooms. Floor-length
   drapes hang beside the Sky Lounge's breakable windows (the mezzanine's and the south side of the hall), one at each
   pane's left-hand fin, so there is something for the wind to move.
+- **The rappel push-off.** The specification's controls say a push-off swings you out about 2.5 m, but its pendulum
+  formula (4 m/s out against ω = √(9.81 / L)) peaks at about 4.2 m on the 11.5 m rope. The game follows the formula.

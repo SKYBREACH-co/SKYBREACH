@@ -1,9 +1,10 @@
 // Mission 2's phase machine: the shared contract the player, menus and HUD call (go, startSolo, quitToTitle,
 // checkpoint, restartCheckpoint, onPlayerState, onPlayerOut, slowMo, fade, after, addScore, fail, step) over
 // Operation Highwire's own phases: COLD_OPEN, LOBBY, BRIEFING, OVERWATCH (the sentries, the tower's alert and Wraith
-// 1's hull), FASTROPE (the run in, the hover and the ropes) and ROOF; each later phase joins with its milestone. A
-// checkpoint keeps what a restart needs (the score, the survivors, the alert). Slow motion, fades and timers are
-// Mission 1's, borrowed unchanged.
+// 1's hull), FASTROPE (the run in, the hover and the ropes), ROOF, RAPPEL (the anchors, the charges and the window
+// Sync Breach) and SKYLOUNGE; each later phase joins with its milestone. A checkpoint keeps what a restart needs (the
+// score, the survivors, the alert, the glass). Slow motion, fades and timers are Mission 1's, borrowed unchanged, plus
+// an eased return from slow motion for the breach.
 import * as THREE from 'three';
 import { G } from '../../state.js';
 import { CONFIG, DIFFICULTY } from '../../config.js';
@@ -15,6 +16,7 @@ import { hwOffAll } from './hwbus.js';
 import { Overwatch } from './systems/overwatch.js';
 import { Insertion } from './systems/insertion.js';
 import { RoofSystem } from './systems/roof.js';
+import { RappelSystem } from './systems/rappel.js';
 import { spawnAll } from './spawns.js';
 
 const PM = PhaseMachine.prototype;
@@ -50,9 +52,11 @@ export class HighwirePhases {
     this.overwatch = new Overwatch(mission);
     this.insertion = new Insertion(mission);
     this.roof = new RoofSystem(mission);
+    this.rappel = new RappelSystem(mission);
     this.snaps = {};
     this.restarters.orbit = () => this.restartOrbit();
     this.restarters.roof = () => this.restartRoof();
+    this.restarters.balcony = () => this.restartBalcony();
     G.mission = freshHighwire();
     G.events = { step() {}, reset() {} };
     G.phase = 'MENU';
@@ -91,6 +95,7 @@ export class HighwirePhases {
     if (this.overwatch) this.overwatch.stop();
     if (this.insertion) this.insertion.reset();
     if (this.roof) this.roof.reset();
+    if (this.rappel) this.rappel.reset();
     if (this.glass) this.glass.reset();
     this.snaps = {};
     G.bus.emit('mission:reset');
@@ -201,6 +206,25 @@ export class HighwirePhases {
     G.audio.musicMode('hwStorm');
     if (G.hud) G.hud.banner('ROOF', 'Secure the roof: the helipad, the bulkhead, the HVAC and the BMU gantry', '#56D8FF');
   }
+  /** RAPPEL: the whole squad clipped on at the south anchors (systems/rappel.js). Charges on the glass, then BREACH. */
+  beginRappel() {
+    if (G.phase !== 'ROOF') return;
+    this.go('RAPPEL');
+    this.objectiveDone('roof');
+    G.audio.musicMode('hwRiser');
+    if (G.hud) G.hud.banner('RAPPEL', 'W lower · S climb · A / D sideways · Shift brake · Space push off · hold F at the window for the charge', '#56D8FF');
+  }
+  /**
+   * SKYLOUNGE: BREACH with every charge armed. The squad swings in through the blown panes in slow motion; the
+   * mezzanine checkpoint comes once everyone is up on the balcony.
+   */
+  beginSkylounge(by) {
+    if (G.phase !== 'RAPPEL') return;
+    this.go('SKYLOUNGE', { by });
+    G.audio.musicMode('hwCombat');
+    G.audio.cue('breach');
+    if (G.hud) G.hud.banner('SKY LOUNGE', 'Clear the hostiles on both levels · ninety-six hostages in the hall', '#FF4A3A');
+  }
   objectiveDone(id) {
     const m = G.mission;
     m.done = m.done || new Set();
@@ -272,6 +296,7 @@ export class HighwirePhases {
     this.failed = null;
     this.insertion.reset();
     this.roof.reset();
+    this.rappel.reset();
     this.snaps = {};
     if (G.combat) { G.combat.reset(); G.combat.setup(p); }
     if (G.fx) G.fx.clear();
@@ -301,6 +326,7 @@ export class HighwirePhases {
     this.insertion.reset();
     this.insertion.layCoiled();
     this.roof.reset();
+    this.rappel.reset();
     // full magazines again, as Mission 1's checkpoints give
     if (G.combat) { G.combat.reset(); G.combat.setup(p); }
     G.phase = 'FASTROPE';
@@ -310,6 +336,45 @@ export class HighwirePhases {
     p.setState('hwRoof', { pos: new THREE.Vector3(...cp.pos), yaw: cp.yaw });
     G.audio.musicMode('hwStorm');
   }
+  /**
+   * Back to the Sky Lounge mezzanine just after the window breach: the panes blown as they were, the score, the alert
+   * and the survivors as they were; each player on the balcony behind their own pane, in first person.
+   */
+  restartBalcony() {
+    const snap = this.snaps.balcony, p = this.ensureLocal();
+    if (!snap) { this.restartRoof(); return; }
+    this.endSlowMo();
+    this.restoreSnap(snap);
+    const w = this.w, f = w.fleet;
+    this.spawnAll(G.difficulty, mulberry32(G.seed ^ 0x4857), { only: snap.alive });
+    if (snap.alarm) for (const h of G.hijackers) if (h.brain && h.brain.onAlarm) h.brain.onAlarm();
+    w.station.group.visible = false;
+    w.storm.shelters[0] = null;
+    f.atOrbitEntry(); f.holdOrbit(true); f.setRiding(null);
+    this.insertion.reset();
+    this.insertion.layCoiled();
+    this.roof.reset();
+    this.roof.secured = true;
+    this.rappel.reset();
+    this.rappel.restoreReleased(snap.ropes || []);
+    this.rappel.state = 'landed';
+    if (G.combat) { G.combat.reset(); G.combat.setup(p); }
+    G.phase = 'RAPPEL';
+    this.go('SKYLOUNGE');
+    p.locked = false; p.health = CONFIG.player.HEALTH; p.hurtFlash = 0;
+    p.setState('hwInside', { pos: this.balconySpot(p), yaw: HW.checkpoints.balcony.yaw });
+    G.audio.musicMode('hwCombat');
+  }
+  /** Where a player stands up on the balcony behind the pane under their anchor (their slot's, in solo the middle two). */
+  balconySpot(p) {
+    const LV = HW.lounge, RP = HW.rappel, i = this.rappel.landingIndex(p);
+    return new THREE.Vector3(LV.BREACH_X[i], LV.LAND_Y, LV.LAND_Z - RP.ROLL_FWD);
+  }
+  /** Eased back from slow motion to full speed over seconds of real time (the window breach's landing roll). */
+  slowMoEase(seconds) {
+    if (!this.slow && G.timeScale === 1) return;
+    this.slow = { left: 1e6, ease: { from: G.timeScale, t: 0, T: Math.max(0.01, seconds) } };
+  }
   /** What a checkpoint keeps for its restart. */
   takeSnap() {
     const m = G.mission;
@@ -317,7 +382,8 @@ export class HighwirePhases {
       score: m.score, points: m.points.length, stats: JSON.parse(JSON.stringify(m.stats)), alarm: m.alarm, alert: m.alert, everAlarm: !!m.everAlarm,
       done: [...(m.done || [])], hull: m.highwire.wraith1Hull, civilianHits: m.civilianHits,
       alive: new Set(G.hijackers.filter((h) => h.hostile).map((h) => h.id)),
-      glass: this.glass ? this.glass.snapshot() : null
+      glass: this.glass ? this.glass.snapshot() : null,
+      charges: JSON.parse(JSON.stringify(m.highwire.charges)), ropes: this.rappel.releasedRopes(), tags: [...m.tags.entries()]
     };
   }
   restoreSnap(snap) {
@@ -327,6 +393,8 @@ export class HighwirePhases {
     m.stats = JSON.parse(JSON.stringify(snap.stats));
     m.alarm = snap.alarm; m.alert = snap.alert; m.everAlarm = snap.everAlarm; m.highwire.alarm = snap.alarm;
     m.done = new Set(snap.done); m.highwire.wraith1Hull = snap.hull; m.civilianHits = snap.civilianHits;
+    m.highwire.charges = JSON.parse(JSON.stringify(snap.charges || {}));
+    m.tags = new Map(snap.tags || []);
     m.outPlayers.clear();
     this.failed = null;
     if (G.hud) G.hud.hideFail();
@@ -339,7 +407,8 @@ export class HighwirePhases {
   get glass() { return this.w && this.w.space ? this.w.space.glass : null; }
   /**
    * Test shortcuts (?mission=highwire&phase=): COLD_OPEN, LOBBY, BRIEFING (seated in Wraith 1), OVERWATCH (in orbit),
-   * FASTROPE (the run in to the hover, the sentries as they stand), ROOF (on the deck after the fast-rope).
+   * FASTROPE (the run in to the hover, the sentries as they stand), ROOF (on the deck after the fast-rope), RAPPEL (the
+   * roof secured, on the rope at the top of the glass), SKYLOUNGE (just landed on the mezzanine after the breach).
    */
   devJump(ph) {
     const p = this.ensureLocal();
@@ -347,7 +416,7 @@ export class HighwirePhases {
     if (ph === 'LOBBY') return;
     p.setState('hwSeated', { heli: 'wraith1', side: 'left' });
     if (ph === 'BRIEFING') { this.startBriefing(); return; }
-    if (ph === 'OVERWATCH' || ph === 'FASTROPE' || ph === 'ROOF') {
+    if (ph === 'OVERWATCH' || ph === 'FASTROPE' || ph === 'ROOF' || ph === 'RAPPEL' || ph === 'SKYLOUNGE') {
       const f = this.w.fleet;
       this.go('BRIEFING');
       this.cine.seatCabin();
@@ -363,6 +432,25 @@ export class HighwirePhases {
       G.mission.checkpoint = 'roof';
       this.snaps.roof = this.takeSnap();
       this.restartRoof();
+      if (ph === 'ROOF') return;
+      // the roof taken: every hostile up top down, then on to the rope at the anchor behind the player's slot
+      for (const h of G.hijackers) if (h.floorY > -1) h.dispose();
+      G.hijackers = G.hijackers.filter((h) => h.floorY <= -1);
+      this.roof.secure();
+      const a = this.rappel.anchors[this.rappel.landingIndex(p)];
+      p.setState('hwRappel', { anchor: a, stage: 'hang', blend: 0 });
+      this.beginRappel();
+      if (ph === 'RAPPEL') return;
+      // the breach as it would have gone: the charge on the pane below, blown; the player up on the balcony
+      const pane = this.rappel.paneFor(a);
+      if (pane) { G.mission.highwire.charges[pane.id] = { by: p.id, armed: true, fired: true }; this.glass.blow(pane, { push: pane.normal.clone().negate(), by: p.id }); }
+      this.rappel.release(a);
+      this.go('SKYLOUNGE');
+      this.objectiveDone('rappel');
+      p.setState('hwInside', { pos: this.balconySpot(p), yaw: HW.checkpoints.balcony.yaw });
+      this.rappel.state = 'breach';
+      this.rappel.onLanded(p);
+      G.audio.musicMode('hwCombat');
     }
   }
   quitToTitle() {
@@ -415,7 +503,13 @@ export class HighwirePhases {
 
   step(dt) {
     const real = CONFIG.DT;
-    if (this.slow) { this.slow.left -= real; if (this.slow.left <= 0) this.endSlowMo(); }
+    if (this.slow && this.slow.ease) {
+      const e = this.slow.ease;
+      e.t += real;
+      const k = Math.min(1, e.t / e.T);
+      G.timeScale = e.from + (1 - e.from) * k * k * (3 - 2 * k);
+      if (k >= 1) this.endSlowMo();
+    } else if (this.slow) { this.slow.left -= real; if (this.slow.left <= 0) this.endSlowMo(); }
     for (let i = this.timers.length - 1; i >= 0; i--) {
       const t = this.timers[i];
       t.left -= real;
@@ -425,7 +519,8 @@ export class HighwirePhases {
     this.overwatch.step(dt);
     this.insertion.step(dt);
     this.roof.step(dt);
+    this.rappel.step(dt);
   }
-  frame(realDt) { this.overwatch.frame(realDt); this.insertion.frame(); }
-  dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); this.insertion.dispose(); this.roof.dispose(); }
+  frame(realDt) { this.overwatch.frame(realDt); this.insertion.frame(); this.rappel.frame(); }
+  dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); this.insertion.dispose(); this.roof.dispose(); this.rappel.dispose(); }
 }

@@ -25,6 +25,8 @@ export const HW = {
     REAL_FLOORS: [59, 64],        // floors with real geometry
     CROWN_FLOORS: [62, 64],
     CROWN_COLOUR: '#19D3C5',
+    CROWN_GLOW: 2.4,                // the crown LEDs' brightness over the bloom threshold, seen from a distance
+    CROWN_NEAR: [0.45, 14],         // close to them (on the rope, on the roof) they dim to 45% at the band, full at 14 m
     SIGN_TEXT: 'HALCYON', SIGN_H: 4, SIGN_FLOOR: 63,
     LIT_WINDOWS: 0.35,
     PARAPET_H: 1.1,
@@ -168,7 +170,38 @@ export const HW = {
     BREACH_OUT: 1.8, BREACH_DOWN: 0.4, BREACH_FIRE_T: 0.5, BREACH_LAND_T: 1.6, BREACH_EXTRA: 1.5,
     ROLL: 1.0, SLOWMO: 0.3, SLOWMO_EASE: 0.3,
     ALERT_DELAY: 0.8, FLASH_RADIUS: 6, FLASH_TIME: 1.5,
-    SHAFT_LOWER: 2, SPIN_DAMP: 2, CHARGE_HOLD: 2.0, BREACHER_HOLD: 1.2
+    SHAFT_LOWER: 2, SPIN_DAMP: 2, CHARGE_HOLD: 2.0, BREACHER_HOLD: 1.2,
+    // the point mass on the rope (physics/rappel.js)
+    STANDOFF: 0.3,                  // the harness (hips) out from the glass with the boots on it
+    L_START: 2.2,                   // rope below the parapet bend at the first hang, over the edge
+    L_MIN: 1.6,                     // climbing stops here, just under the parapet
+    L_MAX: 13.0,                    // the descender's stop knot, 1.5 m past the target window
+    ACCEL: 3, COAST: 2.5, BRAKE: 10, // the descender's rate changes (m/s^2): W or S held, nothing held, Left Shift
+    WALK_ACCEL: 6,                  // boots walking sideways on the glass
+    WALL_FRICTION: 3,               // boots on the glass damp the swing along it (1/s)
+    THUD_V: 0.5,                    // boots meet the glass this fast or faster: a thud
+    // clipping on at the anchors (from the roof) and going over the parapet face first
+    CLIP_R: 1.2, CLIP_T: 0.8, OVER_T: 1.4, ROOF_GAP: 0.35,
+    // the charge: within reach of the pane's centre with the boots on the glass
+    CHEST: 0.35,                    // the chest below the harness, hanging head down
+    REACH_Y: 0.45, REACH_X: 0.55,
+    WINDOW_BAND: 0.4,               // the HUD's height reads AT THE WINDOW within this
+    // the camera, 3 m out from the glass, and peeking (F) through it
+    CAM: { dist: 3.0, up: -0.15, pitch: -14, fov: 64 },
+    PEEK: { out: 0.32, fov: 58, pitch: -22, yaw: 70, pitchMin: -70, pitchMax: 25 },
+    TAG_CONE: 4,                    // M while peeking tags the hostile nearest the centre of view (deg)
+    TAP: 0.25,                      // F released sooner than this is a tap (peek), not a hold
+    TAIL: 2.6,                      // spare rope below the descender
+    // the breach arc and the landing
+    PUSH_DOWN: 0.8,                 // the push-off's first sink (m/s)
+    APEX_V: 0.8,                    // sinking at the swing's far point (m/s)
+    IN_V: 4.5, IN_DOWN: 1.0,        // coming through the opening (m/s, in and down)
+    HIP: 0.95,                      // the hips above the boots at touchdown
+    LEAN: 35,                       // feet first: the body leans back this far at the far point (deg)
+    ROLL_FWD: 0.8,                  // the landing roll carries you this far in
+    ROLL_PITCH: [0.2, 0.8],         // the root's full turn during the roll (s)
+    FP_BLEND: 0.35,                 // standing up into first person
+    ROPE_SWING: 2.2                 // a released rope swings back under its bend (1/s)
   },
 
   shaft: {

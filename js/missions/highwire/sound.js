@@ -93,6 +93,45 @@ export const HW_SFX = {
     a.burst(o, t + 0.02, { dur: 0.15, filter: 'bandpass', freq: 3000, q: 0.9, gain: 0.22, noise: 'pink' });
     a.pings(o, t + 0.06, [1250 * r, 1900 * r], 0.06, 0.08);
   },
+  // ---------------------------------------------------------------- the facade rappel and the frame charges
+  /** Carabiners and the descender knocking together: two or three bright clinks, a little apart. */
+  hwCarabiner(a, o, t, r) {
+    const n = 2 + (Math.random() < 0.5 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const tt = t + i * (0.035 + Math.random() * 0.05), f = (2100 + Math.random() * 900) * r;
+      a.burst(o, tt, { dur: 0.012, filter: 'highpass', freq: 3500, gain: 0.45 });
+      a.pings(o, tt, [f, f * 1.47, f * 2.31], 0.12 + Math.random() * 0.06, 0.16);
+    }
+  },
+  /** A boot on the curtain wall: a dull thud through the laminated glass, a faint ring of the pane over it. */
+  hwBootGlass(a, o, t, r) {
+    a.burst(o, t, { dur: 0.07, filter: 'lowpass', freq: 380 * r, gain: 0.8, noise: 'brown' });
+    a.tone(o, t, { f0: 105 * r, f1: 62 * r, dur: 0.11, gain: 0.45 });
+    a.pings(o, t + 0.005, [690 * r, 1130 * r], 0.18, 0.05);
+  },
+  /** The frame charge's adhesive pressed on to the glass: a tacky slap and the tape tabs smoothed down. */
+  hwChargeStick(a, o, t) {
+    a.burst(o, t, { dur: 0.05, filter: 'lowpass', freq: 900, gain: 0.55, noise: 'brown' });
+    a.burst(o, t + 0.04, { dur: 0.18, freq: 2400, freq2: 1500, q: 0.8, gain: 0.18, noise: 'pink', attack: 0.03 });
+    a.pings(o, t + 0.01, [760], 0.1, 0.04);
+  },
+  /** The detonator armed: a switch click and two short rising beeps. */
+  hwChargeArm(a, o, t) {
+    a.burst(o, t, { dur: 0.015, freq: 2600, q: 3, gain: 0.5 });
+    a.tone(o, t + 0.08, { type: 'square', f0: 2200, dur: 0.06, gain: 0.07 });
+    a.tone(o, t + 0.18, { type: 'square', f0: 2900, dur: 0.09, gain: 0.08 });
+  },
+  /**
+   * A frame charge firing: a sharp crack, louder and brighter than a flashbang (a very short high-passed snap on top
+   * of the flashbang's body), the boom's low end, and the pane bursting in under it.
+   */
+  hwChargeCrack(a, o, t, r) {
+    a.burst(o, t, { dur: 0.025, filter: 'highpass', freq: 2600 * r, gain: 1.6, noise: 'white' });
+    a.burst(o, t, { dur: 0.3, filter: 'lowpass', freq: 5200, gain: 1.4 });
+    a.tone(o, t, { f0: 82, f1: 30, dur: 0.7, gain: 1.15 });
+    a.burst(o, t + 0.01, { dur: 1.4, filter: 'lowpass', freq: 520, gain: 0.6, noise: 'brown' });
+    a.burst(o, t + 0.05, { dur: 0.5, filter: 'highpass', freq: 3800, gain: 0.45 });
+  },
   // ---------------------------------------------------------------- falls and the helipad's safety net
   /**
    * A body going over the BMU gap (Gore additions: Falls): a cry that fades and pitches down as it drops away, two
@@ -228,6 +267,22 @@ export const HW_LOOPS = {
       setP(L.rush.last.frequency, 600 + v * 1600, t, 0.08);
       setP(L.grind.g.gain, v * b * 1.4, t, 0.05);
       setP(L.grind.last.frequency, 260 + b * 300 + v * 200, t, 0.08);
+    }
+  },
+  /** The rappel rope creaking over the parapet's edge under load (params load 0..1): a slow, stretched groan. */
+  hwRopeCreak: {
+    level: 0.4, tc: 0.15, bus: 'sfx',
+    build(a, L) {
+      L.groan = chain(a, L, 'brown', [['bandpass', 230, 9]], 0.0);
+      L.fibre = chain(a, L, 'pink', [['bandpass', 1450, 6]], 0.0);
+      L.lfo = a.ctx.createOscillator(); L.lfo.frequency.value = 0.7; const d = a.ctx.createGain(); d.gain.value = 60;
+      L.lfo.connect(d); d.connect(L.groan.last.frequency); L.lfo.start(); L.nodes.push(L.lfo);
+    },
+    set(a, L, p) {
+      const k = Math.min(1, p.load || 0), t = a.now;
+      setP(L.groan.g.gain, k * 1.6, t, 0.12);
+      setP(L.fibre.g.gain, k * k * 0.5, t, 0.12);
+      setP(L.groan.last.frequency, 190 + k * 90, t, 0.3);
     }
   },
   hwRain: {

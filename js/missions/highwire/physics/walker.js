@@ -5,7 +5,8 @@
 // line inside its width with your height taken from it, and step off at either end on to that end's level.
 // The third-person states steer it with a facing that turns towards the way you walk (or to the crosshair while you
 // fight); external pushes (rotor wash) arrive as an acceleration in ext and are carried in their own velocity, and the
-// wind at the parapet as a steady drift. It is the operator's controller (p.cc) for Mission 1's combat on the roof.
+// wind at the parapet as a steady drift. It is the operator's controller (p.cc) for Mission 1's combat on the roof,
+// and indoors (inside.js) at Mission 1's own walking, running and crouching speeds.
 import * as THREE from 'three';
 import { CharacterController } from '../../../physics/controller.js';
 import { HW } from '../config.js';
@@ -24,6 +25,7 @@ export class TowerWalker extends CharacterController {
     this.drift = new THREE.Vector3();          // a steady drift (m/s) the state sets each step: the wind at the parapet
     this.facing = 0;                           // where the body faces (third person)
     this.speedMult = 1;
+    this.speeds = RF;                          // WALK, RUN, CROUCH, ACCEL: the roof's outdoor pace, or Mission 1's indoors
   }
   /** Stand at pos (TF feet) facing yaw, on whatever level is under it. */
   place(pos, yaw = 0) {
@@ -49,14 +51,15 @@ export class TowerWalker extends CharacterController {
     this.crouchK = damp(this.crouchK, this.crouch ? 1 : 0, 10, dt);
     const mv = input.move, mag = Math.min(1, Math.hypot(mv.x, mv.y));
     this.running = !!input.run && !this.crouch && mag > 0.3;
-    const target = (this.crouch ? RF.CROUCH : this.running ? RF.RUN : RF.WALK) * mag * this.speedMult;
+    const V = this.speeds;
+    const target = (this.crouch ? V.CROUCH : this.running ? V.RUN : V.WALK) * mag * this.speedMult;
     let dx = 0, dz = 0;
     if (mag > 0.05) {
       const s = Math.sin(camYaw), c = Math.cos(camYaw);
       dx = (-s * mv.y + c * mv.x) / mag; dz = (-c * mv.y - s * mv.x) / mag;
     }
-    this.vel.x = damp(this.vel.x, dx * target, RF.ACCEL, dt);
-    this.vel.z = damp(this.vel.z, dz * target, RF.ACCEL, dt);
+    this.vel.x = damp(this.vel.x, dx * target, V.ACCEL, dt);
+    this.vel.z = damp(this.vel.z, dz * target, V.ACCEL, dt);
     // pushes: accelerate their own velocity, which bleeds away when the push stops (feet on the ground)
     this.push.x += this.ext.x * dt; this.push.z += this.ext.z * dt;
     this.push.x = damp(this.push.x, 0, 4, dt); this.push.z = damp(this.push.z, 0, 4, dt);

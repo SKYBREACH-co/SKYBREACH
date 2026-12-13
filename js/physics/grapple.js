@@ -3,13 +3,14 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { clamp, damp, lerp, smoothstep, nanGuard } from '../utils.js';
-import { sweepVsAirliner, lineHazards, contactAirliner, roofY } from './collision.js';
-import { airSpeed } from './freefall.js';
+import { sweepVsAirliner, snapGrip, nearGrip, lineHazards, contactAirliner, roofY } from './collision.js';
+import { airSpeed, bestAnchorTarget } from './freefall.js';
 import { buildHook } from '../models/weapons.js';
 
 const P = CONFIG.physics, GR = CONFIG.grapple;
 const _v = new THREE.Vector3(), _vAir = new THREE.Vector3(), _n = new THREE.Vector3(), _f = new THREE.Vector3(), _up = new THREE.Vector3();
 const _right = new THREE.Vector3(), _lift = new THREE.Vector3(), _a = new THREE.Vector3(), _pl = new THREE.Vector3(), _t = new THREE.Vector3();
+const _hd = new THREE.Vector3(), _sk = new THREE.Vector3();
 
 // ---------------------------------------------------------------- Hook
 export class Hook {
@@ -26,29 +27,41 @@ export class Hook {
     this.pos.copy(from); this.prev.copy(from); this.origin.copy(from); this.vel.copy(vel);
     this.t = 0;
   }
-  /** Returns 'lock' | 'bounce' | 'miss' | 'reeled' | null. ownerPos: where the line comes from (to measure range and reel back). */
-  step(dt, airliner, ownerPos) {
+  /**
+   * Returns 'lock' | 'bounce' | 'miss' | 'reeled' | null. ownerPos: where the line comes from (to measure range and reel
+   * back). seek: how hard the head steers itself onto an anchor ahead of it (radians a second; 0 = a plain projectile).
+   */
+  step(dt, airliner, ownerPos, seek = 0) {
     if (this.state === 'flying') {
       this.t += dt;
       const air = airSpeed();
       _vAir.copy(this.vel); _vAir.z -= air;
       this.vel.addScaledVector(_vAir, -GR.HOOK_DRAG * _vAir.length() * dt);
       this.vel.y -= P.GRAVITY * dt;
+      // the seeker: turn the flight towards the best anchor in a cone ahead, speed kept
+      if (seek > 0) {
+        const sp = this.vel.length();
+        _hd.copy(this.vel).multiplyScalar(1 / sp);
+        if (bestAnchorTarget(this.pos, _hd, airliner, GR.SEEK_CONE_DEG, _sk)) {
+          _sk.sub(this.pos).normalize();
+          const ang = Math.acos(clamp(_hd.dot(_sk), -1, 1));
+          if (ang > 1e-4) { _hd.lerp(_sk, Math.min(1, seek * dt / ang)).normalize(); this.vel.copy(_hd).multiplyScalar(sp); }
+        }
+      }
       this.prev.copy(this.pos);
       this.pos.addScaledVector(this.vel, dt);
-      const sw = sweepVsAirliner(airliner, this.prev, this.pos);
+      const sw = sweepVsAirliner(airliner, this.prev, this.pos, GR.CLAW_R);
       if (sw) {
+        snapGrip(airliner, sw);
         this.pos.copy(sw.world);
         this.part = sw.part;
-        if (sw.grip && this.vel.length() < GR.LOCK_SPEED_MAX) {
-          this.state = 'locked'; this.grip = sw.grip;
-          this.local.copy(sw.local); this.normal.copy(sw.normal);
-          return 'lock';
-        }
+        if (sw.grip && this.vel.length() < GR.LOCK_SPEED_MAX) return this.lockOn(sw, airliner, ownerPos);
         this.startReturn();
         return 'bounce';
       }
-      if (this.pos.distanceTo(ownerPos) > GR.RANGE || this.t > 2.5) { this.startReturn(); return 'miss'; }
+      const near = nearGrip(airliner, this.pos);
+      if (near) { this.pos.copy(near.world); this.part = near.part; return this.lockOn(near, airliner, ownerPos); }
+      if (this.pos.distanceTo(ownerPos) > GR.RANGE || this.t > GR.HOOK_LIFE) { this.startReturn(); return 'miss'; }
       return null;
     }
     if (this.state === 'locked') { airliner.toWorld(this.local, this.pos); return null; }
@@ -60,6 +73,13 @@ export class Hook {
       if (k >= 1) { this.state = 'stowed'; return 'reeled'; }
     }
     return null;
+  }
+  /** Grip at hit, unless the line back to ownerPos would run through an engine intake (it would be cut at once). */
+  lockOn(hit, airliner, ownerPos) {
+    if (lineHazards(airliner, ownerPos, hit.world, 1.5).intake) { this.startReturn(); return 'bounce'; }
+    this.state = 'locked'; this.grip = hit.grip;
+    this.local.copy(hit.local); this.normal.copy(hit.normal);
+    return 'lock';
   }
   startReturn() { this.state = 'returning'; this.returnT = 0; this.missPos.copy(this.pos); this.grip = null; }
   stow() { this.state = 'stowed'; this.grip = null; }
@@ -92,7 +112,7 @@ export class Line {
 
 /**
  * One fixed step of towed flight on the line. input: { x: kite left/right, y: kite up/down, stream: bool, reel: bool, payout: bool }.
- * ctx: { airliner, assist: bool, winch: m/s }. Returns an event: 'snatch' | 'brakeLock' | 'slip' | 'arrive' | 'cutIntake' | 'cutChafe' | null.
+ * ctx: { airliner, assist: bool, winch: m/s, slipT: N (Infinity: the grip never slips), slipTime: s }. Returns an event: 'snatch' | 'brakeLock' | 'slip' | 'arrive' | 'cutIntake' | 'cutChafe' | null.
  */
 export function stepTow(body, line, input, dt, ctx) {
   const airliner = ctx.airliner;
@@ -101,7 +121,7 @@ export function stepTow(body, line, input, dt, ctx) {
   const air = airSpeed();
   // streamline: manual, or automatic in gusts with assist
   const gusting = air > P.AIR_SPEED + 4;
-  const wantStream = input.stream || (ctx.assist && (gusting || line.snatching));
+  const wantStream = input.stream || (ctx.assist && (gusting || line.snatching || line.stalled || line.slipTimer > 0));
   body.stream = damp(body.stream, wantStream ? 1 : 0, 6, dt);
   const cda = lerp(GR.CDA_SPREAD, GR.CDA_STREAM, body.stream);
   body.cda = cda;
@@ -196,8 +216,9 @@ export function stepTow(body, line, input, dt, ctx) {
   body.pos.addScaledVector(body.vel, dt);
   if (P.NAN_GUARD) { nanGuard('tow.pos', body.pos, body.prevPos); nanGuard('tow.vel', body.vel, null); }
 
-  // anchor slip: tension above 4,000 N for more than 1 s
-  if (line.brakeLocked && T > GR.SLIP_T) { line.slipTimer += dt; if (line.slipTimer > GR.SLIP_TIME) return 'slip'; }
+  // anchor slip: tension above the grip's limit (4,000 N on Tier One) for longer than it can hold (1 s)
+  const slipT = ctx.slipT ?? GR.SLIP_T, slipTime = ctx.slipTime ?? GR.SLIP_TIME;
+  if (line.brakeLocked && T > slipT) { line.slipTimer += dt; if (line.slipTimer > slipTime) return 'slip'; }
   else line.slipTimer = Math.max(0, line.slipTimer - dt * 2);
 
   // chafe and intake crossing

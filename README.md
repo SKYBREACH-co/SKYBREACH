@@ -30,8 +30,10 @@ The mission runs in this order:
 1. **Briefing.** Captain Mercer briefs the squad in the transport's cargo bay (full or short; skip by holding Space).
 2. **Ramp.** At the green light, run off the ramp.
 3. **Freefall.** Fly into the airliner's path and fire the grapple at her crown as she passes underneath. You have three
-   grapple heads.
-4. **Tow.** Ride the line in the slipstream and reel yourself in.
+   grapple heads. The head steers itself onto the nearest anchor ahead of it, a strike anywhere on the hull near the
+   roof slides up and holds, and the aim bends onto the anchors (wide on Recruit, narrow on Tier One).
+4. **Tow.** Ride the line in the slipstream and reel yourself in. With the tow assist on (Recruit and Operator) the
+   winch reels in by itself and the line streamlines you when it strains; only Tier One's grip slips under a hard pull.
 5. **Roof.** Crawl forward against the wind on vacuum pads to the service hatch and override it.
 6. **Cabin.** Rope down into the crew rest, then clear the cabin zone by zone (Aft Economy, Mid Economy, Forward Economy,
    Business, the forward galley). Every round you fire has a passenger behind it.

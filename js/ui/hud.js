@@ -370,7 +370,7 @@ export class HUD {
     if (st === 'tow') {
       const T = info.tension || 0;
       this.tFill.style.width = clamp(T / 4600 * 100, 0, 100) + '%';
-      this.tFill.style.background = T > GR.SLIP_T ? H.RED : T > GR.WINCH_STALL ? '#FF8A3D' : T > GR.BRAKE_T ? H.AMBER : H.CYAN;
+      this.tFill.style.background = T > ((G.local && G.local.diff && G.local.diff.slipT) || GR.SLIP_T) ? H.RED : T > GR.WINCH_STALL ? '#FF8A3D' : T > GR.BRAKE_T ? H.AMBER : H.CYAN;
       setText(this.tLine, 'LINE ' + (info.lineL || 0).toFixed(1) + ' m');
       setText(this.tState, info.snatching ? 'BRAKE PAYING OUT ' + (info.payout || 0).toFixed(0) + ' m' : info.stalled ? 'WINCH STALLED' : info.reeling ? 'REELING IN' : 'HOLDING');
     }
@@ -589,7 +589,7 @@ export function objectiveFor(p) {
   const st = p.state;
   if (st === 'lobby') return ['Stand on the yellow READY marker by the ramp', ''];
   if (st === 'ramp' || st === 'briefing') return [G.mission.greenAt != null ? 'Run off the ramp' : 'Wait for the green light', ''];
-  if (st === 'freefall') return ['Catch Aurora 917 with the grapple', 'Close to 60 m and fire into the roof or the fin'];
+  if (st === 'freefall') return ['Catch Aurora 917 with the grapple', 'Close to 80 m and fire at the top of the fuselage'];
   if (st === 'tow') return ['Reel in to the roof', 'Keep the line tension out of the red'];
   if (st === 'roof' || st === 'peek' || st === 'override') return ['Crawl to the crew rest hatch and override it', 'Peek through windows on the way to tag hijackers'];
   if (st === 'rope') return ['Slide into the crew rest', ''];

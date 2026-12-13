@@ -93,14 +93,19 @@ export const CONFIG = {
     FOV_MIN: 75, FOV_MAX: 90,
     FOV_SPEED_MIN: 20, FOV_SPEED_MAX: 85,
     AIM_PREVIEW_T: 0.8,
-    AIM_ASSIST_DEG: 14,
+    AIM_ASSIST_DEG: 14,       // the arc bends onto an anchor this close to the aim (degrees; each difficulty sets its own)
     FORMATION_DIST: 10,
     FORMATION_TIME: 3
   },
 
   grapple: {
     LAUNCH: 120,
-    RANGE: 60,
+    RANGE: 80,
+    HOOK_LIFE: 3.0,           // seconds a hook flies before it reels back
+    CLAW_R: 1.5,              // the antennas and the fin root catch a hook passing this close (metres)
+    SNAP_R: 7,                // a hook striking the hull this close to a grip point slides to it and holds
+    NEAR_ROOF: 3.5,           // a hook skimming this close over the crown is pulled down onto it
+    SEEK_CONE_DEG: 30,        // the hook's seeker looks for an anchor this far either side of its flight
     LINE_MAX: 100,
     HEADS: 3,
     HOOK_DRAG: 0.0015,       // light drag on the hook (per metre), so the arc bends gently
@@ -110,8 +115,7 @@ export const CONFIG = {
     BRAKE_T: 2300,
     PAYOUT_MAX: 80,
     SNATCH_END_RATE: 1.0,
-    WINCH: 2.0,
-    WINCH_TIER_ONE: 1.5,
+    WINCH: 2.0,               // m/s reel-in (each difficulty sets its own)
     WINCH_STALL: 3500,
     PAYOUT_SPEED: 3,
     SLIP_T: 4000,
@@ -123,7 +127,7 @@ export const CONFIG = {
     ASSIST_HEIGHT: 8,
     ASSIST_FIN_OFFSET: 2.5,   // sideways offset the assist holds when the anchor is ahead of the fin, so the line clears it
     ASSIST_ACCEL_UP: 22, ASSIST_ACCEL_DOWN: 8, ASSIST_ACCEL_X: 10, ASSIST_CARRY: 4,
-    ARRIVE_DIST: 1.5,
+    ARRIVE_DIST: 2.5,
     SNATCH_SLOWMO: 0.5,
     SNATCH_SLOWMO_TIME: 1.0,
     LINE_SEGMENTS: 24,
@@ -471,13 +475,13 @@ export const QUALITY = {
 export const DIFFICULTY = {
   recruit: { name: 'Recruit', hijackers: 6, slots: ['H1', 'H2', 'H4', 'H5', 'H6', 'H8'], reaction: 0.9, accuracy: 0.25,
     damageTaken: 0.6, towAssist: true, crawlAssist: true, ammoHud: true, civiliansAllowed: 4, civiliansFail: 5,
-    fakeSurrender: 0, aimAssistArc: true, winch: 2.0 },
+    fakeSurrender: 0, aimAssistDeg: 32, hookSeek: 2.0, slipT: Infinity, slipTime: 1, autoReel: true, winch: 4.0 },
   operator: { name: 'Operator', hijackers: 8, slots: ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7', 'H8'], reaction: 0.6, accuracy: 0.40,
     damageTaken: 1.0, towAssist: true, crawlAssist: true, ammoHud: true, civiliansAllowed: 2, civiliansFail: 3,
-    fakeSurrender: 0, aimAssistArc: false, winch: 2.0 },
+    fakeSurrender: 0, aimAssistDeg: 24, hookSeek: 1.4, slipT: 6500, slipTime: 2, autoReel: true, winch: 3.5 },
   tierOne: { name: 'Tier One', hijackers: 10, slots: ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7', 'H8', 'H9', 'H10'], reaction: 0.35, accuracy: 0.60,
     damageTaken: 1.4, towAssist: false, crawlAssist: false, ammoHud: false, civiliansAllowed: 2, civiliansFail: 3,
-    fakeSurrender: 0.15, aimAssistArc: false, winch: 1.5 }
+    fakeSurrender: 0.15, aimAssistDeg: 12, hookSeek: 0.6, slipT: 4000, slipTime: 1.5, autoReel: false, winch: 2.0 }
 };
 
 export const WEATHER = {

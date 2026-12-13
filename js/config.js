@@ -465,11 +465,12 @@ export const CONFIG = {
 
 export const QUALITY = {
   // maxPixels: the drawing-buffer budget (the pixel ratio is lowered to fit it on large windows); cloudPix: the most pixels
-  // the cloud march may use; cabinLights: point lights in the cabin's lattice (each is shaded on every lit pixel)
-  low: { name: 'Low', pixelRatio: 1.0, maxPixels: 1.0e6, shadows: 0, bloom: false, cloudSteps: 7, cloudShadow: false, cloudDetail: false, cloudScale: 0.5, cloudPix: 1.6e5, cityLights: 5000, livery: 2048, fx: 0, rigLod: 1, seaWaves: false, cabinLights: 2 },
-  medium: { name: 'Medium', pixelRatio: 1.5, maxPixels: 1.9e6, shadows: 1024, bloom: true, cloudSteps: 11, cloudShadow: true, cloudDetail: true, cloudScale: 0.5, cloudPix: 2.8e5, cityLights: 10000, livery: 2048, fx: 0, rigLod: 1, seaWaves: true, cabinLights: 4 },
-  high: { name: 'High', pixelRatio: 2.0, maxPixels: 3.0e6, shadows: 2048, bloom: true, cloudSteps: 16, cloudShadow: true, cloudDetail: true, cloudScale: 0.6, cloudPix: 5.0e5, cityLights: 20000, livery: 4096, fx: 1, rigLod: 2, seaWaves: true, cabinLights: 6 },
-  ultra: { name: 'Ultra', pixelRatio: 2.0, maxPixels: 5.2e6, shadows: 4096, bloom: true, cloudSteps: 26, cloudShadow: true, cloudDetail: true, cloudScale: 1, cloudPix: 1.2e6, cityLights: 20000, livery: 4096, fx: 2, rigLod: 2, seaWaves: true, cabinLights: 6 }
+  // the cloud march may use; cabinLights: point lights in the cabin's lattice (each is shaded on every lit pixel);
+  // towerLamps: Mission 2's shared lamps for the floor the camera is on (the nearest of the floor's lamps or chandeliers)
+  low: { name: 'Low', pixelRatio: 1.0, maxPixels: 1.0e6, shadows: 0, bloom: false, cloudSteps: 7, cloudShadow: false, cloudDetail: false, cloudScale: 0.5, cloudPix: 1.6e5, cityLights: 5000, livery: 2048, fx: 0, rigLod: 1, seaWaves: false, cabinLights: 2, towerLamps: 3 },
+  medium: { name: 'Medium', pixelRatio: 1.5, maxPixels: 1.9e6, shadows: 1024, bloom: true, cloudSteps: 11, cloudShadow: true, cloudDetail: true, cloudScale: 0.5, cloudPix: 2.8e5, cityLights: 10000, livery: 2048, fx: 0, rigLod: 1, seaWaves: true, cabinLights: 4, towerLamps: 4 },
+  high: { name: 'High', pixelRatio: 2.0, maxPixels: 3.0e6, shadows: 2048, bloom: true, cloudSteps: 16, cloudShadow: true, cloudDetail: true, cloudScale: 0.6, cloudPix: 5.0e5, cityLights: 20000, livery: 4096, fx: 1, rigLod: 2, seaWaves: true, cabinLights: 6, towerLamps: 5 },
+  ultra: { name: 'Ultra', pixelRatio: 2.0, maxPixels: 5.2e6, shadows: 4096, bloom: true, cloudSteps: 26, cloudShadow: true, cloudDetail: true, cloudScale: 1, cloudPix: 1.2e6, cityLights: 20000, livery: 4096, fx: 2, rigLod: 2, seaWaves: true, cabinLights: 6, towerLamps: 5 }
 };
 
 export const DIFFICULTY = {

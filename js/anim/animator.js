@@ -262,7 +262,7 @@ export class Animator {
     const pelvis = j[J.pelvis];
     if (P.hasRot) { _qa.fromArray(P.rot, 0); pelvis.quaternion.premultiply(_qa); }
     pelvis.position.set(BIND.pelvis[0], BIND.pelvis[1] + P.rootY, BIND.pelvis[2] + P.rootZ);
-    c.root.updateMatrixWorld(true);
+    this._jointMatrices();
 
     // ---- weapon placement and hand IK
     if (this.weapon) this._weaponIK(hold, held, ue, dt);
@@ -449,6 +449,20 @@ export class Animator {
   }
 
   // ---------------------------------------------------------------- weapon + IK
+  /**
+   * World matrices for the root, its scale group and the 19 joints (parents first): all the hand IK, the weapon
+   * placement, hit capsules and anchor reads need. The hundred-odd meshes riding the joints are left to the frame's
+   * scene pass, which updates everything before it draws (a whole-rig update here cost seven times as much).
+   */
+  _jointMatrices() {
+    const root = this.c.root, j = this.j;
+    root.updateMatrix();
+    if (root.parent) root.matrixWorld.multiplyMatrices(root.parent.matrixWorld, root.matrix); else root.matrixWorld.copy(root.matrix);
+    const sr = j[0].parent;
+    if (sr && sr !== root) { sr.updateMatrix(); sr.matrixWorld.multiplyMatrices(root.matrixWorld, sr.matrix); }
+    for (let i = 0; i < j.length; i++) { const o = j[i]; o.updateMatrix(); o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix); }
+  }
+
   _weaponIK(hold, held, ue, dt) {
     const c = this.c, W = this.weapon, S = W.userData.sockets;
     const chest = this.j[J.chest];

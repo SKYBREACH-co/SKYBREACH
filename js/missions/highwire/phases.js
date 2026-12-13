@@ -1,9 +1,11 @@
 // Mission 2's phase machine: the shared contract the player, menus and HUD call (go, startSolo, quitToTitle,
 // checkpoint, restartCheckpoint, onPlayerState, onPlayerOut, slowMo, fade, after, addScore, fail, step) over
 // Operation Highwire's own phases: COLD_OPEN, LOBBY, BRIEFING, OVERWATCH (the sentries, the tower's alert and Wraith
-// 1's hull), FASTROPE (the run in, the hover and the ropes), ROOF, RAPPEL (the anchors, the charges and the window
-// Sync Breach) and SKYLOUNGE; each later phase joins with its milestone. A checkpoint keeps what a restart needs (the
-// score, the survivors, the alert, the glass). Slow motion, fades and timers are Mission 1's, borrowed unchanged, plus
+// 1's hull), FASTROPE (the run in, the hover and the ropes), ROOF, PLANT (the optional power cut, per player: solo
+// changes the phase, online it is the player's own sub-state of the roof), RAPPEL (the anchors, the charges and the
+// window Sync Breach), SKYLOUNGE, EXEC (Rook's card, the lift doors), SHAFT (the descent and the door Sync Breach)
+// and VAULT; each later phase joins with its milestone. A checkpoint keeps what a restart needs (the score, the
+// survivors, the alert, the glass, the mains, the card and the shaft's doors). Slow motion, fades and timers are Mission 1's, borrowed unchanged, plus
 // an eased return from slow motion for the breach.
 import * as THREE from 'three';
 import { G } from '../../state.js';
@@ -17,6 +19,8 @@ import { Overwatch } from './systems/overwatch.js';
 import { Insertion } from './systems/insertion.js';
 import { RoofSystem } from './systems/roof.js';
 import { RappelSystem } from './systems/rappel.js';
+import { RouteSystem } from './systems/route.js';
+import { LiftShaftSystem } from './systems/liftshaft.js';
 import { spawnAll } from './spawns.js';
 
 const PM = PhaseMachine.prototype;
@@ -53,10 +57,13 @@ export class HighwirePhases {
     this.insertion = new Insertion(mission);
     this.roof = new RoofSystem(mission);
     this.rappel = new RappelSystem(mission);
+    this.route = new RouteSystem(mission);
+    this.liftshaft = new LiftShaftSystem(mission);
     this.snaps = {};
     this.restarters.orbit = () => this.restartOrbit();
     this.restarters.roof = () => this.restartRoof();
     this.restarters.balcony = () => this.restartBalcony();
+    this.restarters.vault = () => this.restartVault();
     G.mission = freshHighwire();
     G.events = { step() {}, reset() {} };
     G.phase = 'MENU';
@@ -96,6 +103,7 @@ export class HighwirePhases {
     if (this.insertion) this.insertion.reset();
     if (this.roof) this.roof.reset();
     if (this.rappel) this.rappel.reset();
+    this.resetFloors();
     if (this.glass) this.glass.reset();
     this.snaps = {};
     G.bus.emit('mission:reset');
@@ -225,6 +233,65 @@ export class HighwirePhases {
     G.audio.cue('breach');
     if (G.hud) G.hud.banner('SKY LOUNGE', 'Clear the hostiles on both levels · ninety-six hostages in the hall', '#FF4A3A');
   }
+  /**
+   * PLANT (optional): a player down the stair bulkhead from the roof, in first person on floor 63. Solo, the phase
+   * itself; online, the player's own sub-state while the squad's phase stays ROOF. Machinery drones.
+   */
+  enterPlant(p) {
+    if (!p.local || p.hwPlant) return;
+    p.hwPlant = true;
+    if (G.mode === 'solo' && G.phase === 'ROOF') this.go('PLANT');
+    G.audio.musicMode('hwMachinery');
+    if (!this.plantSeen && G.hud) { this.plantSeen = true; G.hud.banner('PLANT ROOM', 'Floor 63 · the main breaker in the switchgear: hold F for 3 s to cut the power', '#56D8FF'); }
+  }
+  /** Back up the bulkhead on to the roof (with the power cut, or early): ROOF again. */
+  leavePlant(p) {
+    if (!p.local || !p.hwPlant) return;
+    p.hwPlant = false;
+    if (G.phase === 'PLANT') this.go('ROOF');
+    const music = { ROOF: 'hwStorm', FASTROPE: 'hwDrums', RAPPEL: 'hwRiser' }[G.phase];
+    if (music) G.audio.musicMode(music);
+  }
+  /** EXEC: the Sky Lounge secure. Up stair A to floor 62: the stealth layer if the power is cut, the combat layer if not. */
+  beginExec() {
+    if (G.phase !== 'SKYLOUNGE') return;
+    this.go('EXEC');
+    this.objectiveDone('hostages');
+    G.bus.emit('skylounge:secure', {});
+    G.audio.say('hw_mercer_secure');
+    G.audio.musicMode(G.mission.highwire.power ? 'hwCombat' : 'hwStealth');
+    if (G.hud) G.hud.banner('EXECUTIVE FLOOR', 'Up stair A to floor 62 · take Rook\'s access card from his office', '#56D8FF');
+  }
+  /** SHAFT: the floor 62 doors pried open. Clip on to the beam and down 12.6 m to floor 59. */
+  beginShaft(by) {
+    if (G.phase !== 'EXEC') return;
+    this.go('SHAFT', { by });
+    G.audio.musicMode('hwShaft');
+    if (G.hud) G.hud.banner('LIFT SHAFT', 'F clip on · W lower · Shift brake · door charge on the floor 59 doors, then BREACH', '#56D8FF');
+  }
+  /** VAULT: the floor 59 breach triggered (BREACH with every door charge armed). */
+  beginVault(by) {
+    if (G.phase !== 'SHAFT') return;
+    this.go('VAULT', { by });
+    G.audio.musicMode('hwVault');
+    G.audio.cue('breach');
+    if (G.hud) G.hud.banner('VAULT FLOOR', 'Floor 59 · clear the vault crew and stop the drill', '#FF4A3A');
+  }
+  /** The things a player can hold F for indoors: the breaker, Rook's card, the lift doors, clipping on to the beam. */
+  get interactions() {
+    if (!this._inter) this._inter = [this.w.power.breaker, ...this.route.interactions];
+    return this._inter;
+  }
+  /** The working floors back as they were before the mission: the mains on, the card in its drawer, the shaft shut. */
+  resetFloors() {
+    const w = this.w;
+    if (!w || !w.power) return;
+    w.power.reset();
+    this.route.reset();
+    this.liftshaft.reset();
+    this.plantSeen = false;
+    for (const q of G.players.values()) q.hwPlant = false;
+  }
   objectiveDone(id) {
     const m = G.mission;
     m.done = m.done || new Set();
@@ -297,6 +364,7 @@ export class HighwirePhases {
     this.insertion.reset();
     this.roof.reset();
     this.rappel.reset();
+    this.resetFloors();
     this.snaps = {};
     if (G.combat) { G.combat.reset(); G.combat.setup(p); }
     if (G.fx) G.fx.clear();
@@ -365,6 +433,33 @@ export class HighwirePhases {
     p.setState('hwInside', { pos: this.balconySpot(p), yaw: HW.checkpoints.balcony.yaw });
     G.audio.musicMode('hwCombat');
   }
+  /**
+   * Back to floor 59 just after the shaft: the floor 59 doors blown into the lift lobby, the ropes hanging in the
+   * shaft, the score, the alert, the mains and the survivors as they were; each player in the lobby in first person.
+   */
+  restartVault() {
+    const snap = this.snaps.vault, p = this.ensureLocal();
+    if (!snap) { this.restartBalcony(); return; }
+    this.endSlowMo();
+    this.restoreSnap(snap);
+    const w = this.w, f = w.fleet;
+    this.spawnAll(G.difficulty, mulberry32(G.seed ^ 0x4857), { only: snap.alive });
+    if (snap.alarm) for (const h of G.hijackers) if (h.brain && h.brain.onAlarm) h.brain.onAlarm();
+    w.station.group.visible = false;
+    w.storm.shelters[0] = null;
+    f.atOrbitEntry(); f.holdOrbit(true); f.setRiding(null);
+    this.insertion.reset(); this.insertion.layCoiled();
+    this.roof.reset(); this.roof.secured = true;
+    this.rappel.reset(); this.rappel.restoreReleased(snap.ropes || []); this.rappel.state = 'landed';
+    this.liftshaft.state = 'done';
+    if (G.combat) { G.combat.reset(); G.combat.setup(p); }
+    G.phase = 'SHAFT';
+    this.go('VAULT');
+    p.locked = false; p.health = CONFIG.player.HEALTH; p.hurtFlash = 0;
+    const cp = HW.checkpoints.vault;
+    p.setState('hwInside', { pos: new THREE.Vector3(...cp.pos), yaw: cp.yaw });
+    G.audio.musicMode('hwVault');
+  }
   /** Where a player stands up on the balcony behind the pane under their anchor (their slot's, in solo the middle two). */
   balconySpot(p) {
     const LV = HW.lounge, RP = HW.rappel, i = this.rappel.landingIndex(p);
@@ -383,7 +478,8 @@ export class HighwirePhases {
       done: [...(m.done || [])], hull: m.highwire.wraith1Hull, civilianHits: m.civilianHits,
       alive: new Set(G.hijackers.filter((h) => h.hostile).map((h) => h.id)),
       glass: this.glass ? this.glass.snapshot() : null,
-      charges: JSON.parse(JSON.stringify(m.highwire.charges)), ropes: this.rappel.releasedRopes(), tags: [...m.tags.entries()]
+      charges: JSON.parse(JSON.stringify(m.highwire.charges)), ropes: this.rappel.releasedRopes(), tags: [...m.tags.entries()],
+      power: m.highwire.power, card: m.highwire.card, l2Open: this.route.open, blown: this.liftshaft.fired, shaftRopes: this.liftshaft.releasedRopes()
     };
   }
   restoreSnap(snap) {
@@ -396,6 +492,15 @@ export class HighwirePhases {
     m.highwire.charges = JSON.parse(JSON.stringify(snap.charges || {}));
     m.tags = new Map(snap.tags || []);
     m.outPlayers.clear();
+    // the working floors: the mains, the card, the shaft's doors and ropes
+    const w = this.w;
+    m.highwire.power = snap.power !== false; m.highwire.card = !!snap.card;
+    w.power.restore(m.highwire.power);
+    this.liftshaft.reset();
+    this.route.restore(m.highwire.card, !!snap.l2Open);
+    if (snap.blown) { w.shaft.layBlown('f59'); this.route.l2(!snap.l2Open, false); this.liftshaft.fired = true; }
+    this.liftshaft.restoreReleased(snap.shaftRopes || []);
+    for (const q of G.players.values()) q.hwPlant = false;
     this.failed = null;
     if (G.hud) G.hud.hideFail();
     if (G.fx) G.fx.clear();
@@ -407,8 +512,11 @@ export class HighwirePhases {
   get glass() { return this.w && this.w.space ? this.w.space.glass : null; }
   /**
    * Test shortcuts (?mission=highwire&phase=): COLD_OPEN, LOBBY, BRIEFING (seated in Wraith 1), OVERWATCH (in orbit),
-   * FASTROPE (the run in to the hover, the sentries as they stand), ROOF (on the deck after the fast-rope), RAPPEL (the
-   * roof secured, on the rope at the top of the glass), SKYLOUNGE (just landed on the mezzanine after the breach).
+   * FASTROPE (the run in to the hover, the sentries as they stand), ROOF (on the deck after the fast-rope), PLANT (the
+   * roof as at touchdown, down in the plant room by the stair A bulkhead), RAPPEL (the roof secured, on the rope at the
+   * top of the glass), SKYLOUNGE (just landed on the mezzanine after the breach), EXEC (the Sky Lounge secure, on
+   * floor 62 at the stair A door), SHAFT (the card taken and the doors pried, hanging under the beam), VAULT (through
+   * the blown floor 59 doors, at the floor 59 checkpoint).
    */
   devJump(ph) {
     const p = this.ensureLocal();
@@ -416,6 +524,34 @@ export class HighwirePhases {
     if (ph === 'LOBBY') return;
     p.setState('hwSeated', { heli: 'wraith1', side: 'left' });
     if (ph === 'BRIEFING') { this.startBriefing(); return; }
+    if (ph === 'PLANT') {
+      this.devJump('ROOF');
+      p.setState('hwInside', { pos: new THREE.Vector3(-7.4, HW.levels.f63.floor, -3.6), yaw: Math.PI / 2 });
+      this.enterPlant(p);
+      return;
+    }
+    if (ph === 'EXEC' || ph === 'SHAFT' || ph === 'VAULT') {
+      this.devJump('SKYLOUNGE');
+      this.beginExec();
+      p.setState('hwInside', { pos: new THREE.Vector3(-9.2, HW.levels.f62.floor, -3), yaw: Math.PI / 2 });
+      if (ph === 'EXEC') return;
+      this.route.takeCard(p.id);
+      p.setState('hwInside', { pos: new THREE.Vector3(-1, HW.levels.f62.floor, -4.6), yaw: 0 });
+      this.route.openDoors(p.id);
+      p.setState('hwShaft', { stage: 'hang' });
+      if (ph === 'SHAFT') return;
+      // the descent and the door charge as they would have gone, then the blast and the step through
+      const S = this.liftshaft;
+      p.hwShaft.stage = 'sill';
+      S.stick(p); S.arm(p);
+      S.state = 'ready';
+      S.breach(p.id);
+      S.detonate();
+      this.endSlowMo();
+      p.setState('hwInside', { pos: new THREE.Vector3(...HW.checkpoints.vault.pos), yaw: HW.checkpoints.vault.yaw });
+      S.onStepIn(p);
+      return;
+    }
     if (ph === 'OVERWATCH' || ph === 'FASTROPE' || ph === 'ROOF' || ph === 'RAPPEL' || ph === 'SKYLOUNGE') {
       const f = this.w.fleet;
       this.go('BRIEFING');
@@ -520,7 +656,9 @@ export class HighwirePhases {
     this.insertion.step(dt);
     this.roof.step(dt);
     this.rappel.step(dt);
+    this.route.step(dt);
+    this.liftshaft.step(dt);
   }
-  frame(realDt) { this.overwatch.frame(realDt); this.insertion.frame(); this.rappel.frame(); }
-  dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); this.insertion.dispose(); this.roof.dispose(); this.rappel.dispose(); }
+  frame(realDt) { this.overwatch.frame(realDt); this.insertion.frame(); this.rappel.frame(); this.liftshaft.frame(); }
+  dispose() { hwOffAll(); this.timers.length = 0; this.overwatch.dispose(); this.insertion.dispose(); this.roof.dispose(); this.rappel.dispose(); this.liftshaft.dispose(); this._inter = null; }
 }

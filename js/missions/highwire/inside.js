@@ -4,7 +4,10 @@
 //             and footsteps; the walker is p.cc, so Mission 1's fight (combat.js: weapons, ADS, takedowns, zip-ties,
 //             flashbangs, the med-kit, going down and bleeding out) runs unchanged, its rounds through the tower's
 //             glass and its HUD drawn by the shared HUD. Floors and the stairs and nav links between them come from
-//             the walker; walking on to a new floor shows its name.
+//             the walker; walking on to a new floor shows its name. F (held) works the floors' interactions: the plant
+//             room's breaker, Rook's card, the lift doors, clipping on to the beam (Mission 1's interaction framework).
+//             A flight that is chained or rigged says so when you walk up to it. Up the stair bulkhead on to the roof,
+//             the walker carries on in third person (hwRoof), and the roof's stairs bring you back down here.
 import * as THREE from 'three';
 import { G } from '../../state.js';
 import { CONFIG } from '../../config.js';
@@ -14,14 +17,18 @@ import { HW } from './config.js';
 import { TowerWalker } from './physics/walker.js';
 import { tower } from './states.js';
 import { body } from './outside.js';
+import { pickInteraction, releaseHold, stepInteraction } from '../../entities/interior.js';
 
 const PL = CONFIG.player;
 /** Mission 1's interior speeds for the walker. */
 const INDOORS = { WALK: PL.WALK, RUN: PL.RUN, CROUCH: PL.CROUCH_WALK, ACCEL: PL.ACCEL };
-/** Boots on each floor: the plant room's steel grating, the Sky Lounge's marble, carpet elsewhere. */
-const FOOT = { f63: 'footMetal', f61: 'footMarble', f60: 'footMarble' };
+/** Boots on each floor: the plant room's steel grating and the vault floor's raised steel tiles, the Sky Lounge's marble, the executive floor's carpet. */
+const FOOT = { f63: 'footMetal', f61: 'footMarble', f60: 'footMarble', f59: 'footMetal' };
 const ZERO = { x: 0, y: 0 };
 const _right = new THREE.Vector3();
+/** What a shut flight tells you (the link's blocked reason). */
+const BLOCKED = { chained: 'CHAINED AND PADLOCKED — NO WAY THROUGH HERE', rigged: 'WELDED SHUT AND RIGGED WITH CHARGES — THE WAY DOWN IS THE LIFT SHAFT' };
+const BLOCKED_R = 1.6;
 
 /** The floor's name for the HUD (the level's own name, or its id). */
 function levelName(L) { return L ? (HW.levels[L.id] && HW.levels[L.id].name) || L.name || L.id.toUpperCase() : ''; }
@@ -40,10 +47,15 @@ registerStates({
         if (run && Math.random() < 0.4) G.audio.sfx('gear', { gain: 0.3 });
       };
       const cp = HW.checkpoints.balcony;
-      const yaw = data.yaw ?? cp.yaw;
-      w.place(data.pos || new THREE.Vector3(...cp.pos), yaw);
-      w.crouch = false; w.crouchK = 0; w.lean = 0; w.runBlock = 0;
-      p.hwCrouch = false;
+      const yaw = data.yaw ?? (data.keepWalker ? G.rig.yaw : cp.yaw);
+      // straight on from the roof's stairs (the walker carries on where it is), or stood at a spot
+      if (!data.keepWalker) {
+        w.place(data.pos || new THREE.Vector3(...cp.pos), yaw);
+        w.crouch = false; w.crouchK = 0; w.runBlock = 0;
+        p.hwCrouch = false;
+      }
+      w.lean = 0;
+      p.hwCrouch = !!p.hwCrouch && w.crouch;
       // Mission 1's fight runs on the walker, as in the cabin
       p.cc = w;
       p.deck = 'main';
@@ -71,6 +83,7 @@ registerStates({
     step(p, dt) {
       const w = p.hwWalk, inp = G.input, r = G.rig, cb = G.combat;
       const downed = !!(cb && cb.downed), stunned = p.stun > 0, still = !!p.locked;
+      p.ui.info.hold = null;
       if (!downed && !still && inp.pressed('crouch')) p.hwCrouch = !p.hwCrouch;
       const mv = still ? ZERO : inp.axis('move');
       w.speedMult = downed ? 0.28 : stunned ? 0.4 : 1;
@@ -99,8 +112,14 @@ registerStates({
       const ph = w.stepPhase * Math.PI;
       r.bob.set(Math.cos(ph) * p.bobAmp * 0.5, -Math.abs(Math.sin(ph)) * p.bobAmp, 0);
       r.target.set(w.pos.x, w.pos.y + (downed ? 0.38 : w.eye()), w.pos.z);
-      // a new floor: its name
+      // up the bulkhead's stairs and out on to the roof: third person again (and back to ROOF from the plant room)
       const L = w.link ? null : w.level;
+      if (L && L.id === 'roof') {
+        p.setState('hwRoof', { keepWalker: true, keepCamera: true });
+        G.phases.leavePlant(p);
+        return;
+      }
+      // a new floor: its name
       if (L && L !== p.hwLevel) {
         const first = !!p.hwLevel;
         p.hwLevel = L;
@@ -113,7 +132,23 @@ registerStates({
       b.chest.copy(w.pos).y += w.crouchK > 0.5 ? 0.9 : 1.3;
       b.still = w.speed < 0.2; b.running = !!w.running; b.crouch = w.crouchK > 0.5; b.yaw = r.yaw;
       // the fight: weapons, takedowns and zip-ties take the context key first
-      if (cb && cb.step(p, dt)) return;
+      if (cb && cb.step(p, dt)) { releaseHold(p, null, G.phases.interactions); return; }
+      // then the floors' interactions on F
+      const list = G.phases.interactions;
+      const pick = downed || still ? null : pickInteraction(p, list);
+      releaseHold(p, pick, list);
+      if (pick && stepInteraction(p, pick, dt)) return;
+      if (!pick) p.ui.info.hint = G.phases.route.hint(p) || this.blockedHint(w);
+    },
+    /** Walking up to a flight that is shut: why. */
+    blockedHint(w) {
+      if (w.link || !w.level) return null;
+      for (const l of w.level.links) {
+        if (!l.blocked) continue;
+        const end = l.from === w.level.id ? l.pts[0] : l.pts[l.pts.length - 1];
+        if (Math.hypot(w.pos.x - end.x, w.pos.z - end.z) < BLOCKED_R) return BLOCKED[l.blocked] || null;
+      }
+      return null;
     },
     frame(p) {
       const w = p.hwWalk;

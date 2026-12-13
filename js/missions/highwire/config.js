@@ -208,7 +208,24 @@ export const HW = {
     x: [-2, 0], z: [-8, -5.5], BEAM: [-1, -5.8, -6.75], SILL_Y: -21.0, SILL: 0.15, CAR_Y: -80,
     CABLES: { x: [-1.6, -1.0], z: -7.6, r: 0.02, n: 4 },
     COUNTERWEIGHT: { pos: [-0.3, -14, -7.7], size: [1.4, 3, 0.3] },
-    PRY: 2.0, PRY_OPEN: 0.9, DROP: 12.6
+    PRY: 2.0, PRY_OPEN: 0.9, DROP: 12.6,
+    LOWER: 2.0,                     // W lowers at 2 m/s (no climbing in the shaft)
+    BRAKE: 10, COAST: 3,            // the descender's rate falls to 0 at 10 m/s^2 on the brake, 3 with nothing held
+    SPIN_DAMP: 2,                   // spin round the rope is damped at 2 rad/s^2
+    SPIN_START: 0.6, SPIN_HIT: 1.4, // the turn you take swinging in off the sill, and a knock on a cable or the counterweight
+    ROPES_X: [-1.6, -1.2, -0.8, -0.4],   // each operator's rope on the beam (by squad slot), z at the beam
+    BODY_R: 0.24,                   // the hanging body against the walls, cables and counterweight
+    SILL_Z: -5.72,                  // standing on the floor 59 sill (it runs 0.15 m out from the wall), toes to the doors
+    L_START: 1.4,                   // rope out from the beam when you swing in under it
+    SWING_IN: 1.2,                  // seconds from the f62 sill to hanging under the beam
+    STEP_ON: 0.9,                   // seconds from hanging at the bottom to boots on the f59 sill
+    CAM: { pitch: -58, fov: 70 },   // first person, looking down the shaft
+    DOOR_LEAF: 0.55,                // each centre-opening leaf: 1.1 m opening, 2.1 m tall
+    DOOR_H: 2.1,
+    BLOW_T: 0.5,                    // the door charge fires 0.5 s after BREACH
+    SLOWMO: 0.3, SLOWMO_T: 3.0,     // Mission 1's Sync Breach: 0.3x for 3 s with everyone on the sill
+    STEP_IN: 1.0,                   // from the sill into the lobby after the blast
+    LAMP_EVERY: 4.2                 // a caged work lamp at every landing
   },
 
   // ---------------------------------------------------------------- glass
@@ -336,7 +353,14 @@ export const HW = {
   // ---------------------------------------------------------------- level features
   plant: {
     CHILLERS: [[-14, -6, 10, 18], [6, 14, 10, 18]], PUMPS_Z: -12, VENTS: [[-12, -4.2, -6], [12, -4.2, -6]],
-    SWITCHGEAR: { x: [10, 18], z: -16 }, BREAKER: [14, -4.2, -15.5], CUT_HOLD: 3.0
+    SWITCHGEAR: { x: [10, 18], z: -16 }, BREAKER: [14, -4.2, -15.5], CUT_HOLD: 3.0,
+    // each chiller block holds two units 8 x 3 x 3 m (cover) with a 2 m aisle between them
+    CHILLER: { len: 8, w: 3, h: 3 },
+    PUMPS_X: [-17, -13, -9, 9, 17], PUMP: [1.2, 1.0, 0.8],
+    CABINET: { d: 0.6, h: 2.2, n: 8 },
+    BREAKER_R: 1.2,                 // reach to the breaker handle
+    STEAM: { r: 0.35, h: 3.4, n: 40, speed: 0.9 },
+    GATES: ['stairA_f63', 'stairB_f63']    // the flights below the plant room are chained shut
   },
   lounge: {
     KITCHEN: { x: [-8, 8], z: [-20.5, -8.5], ceil: -12.8, doors: [[-8, -9.3], [8, -9.3]] },   // service doors (side walls: see interiors.js)
@@ -359,11 +383,22 @@ export const HW = {
     OFFICE: { x: [12, 20.5], z: [12, 20.5], door: [12, -8.4, 14], desk: [17, -8.4, 17], cctvX: 12.2 },
     CARD_HOLD: 1.0,
     WIRES: { T1: { a: [-7.6, -10.3, -5.2], b: [-4.4, -10.3, -5.2], flight: [61, 62] }, T2: { a: [-8.1, -8.1, -4.6], b: [-8.1, -8.1, -1.4] } },
-    WIRE_HOLD: 2.0, WIRE_GLINT: 3, WIRE_BLAST: 5, WIRE_DAMAGE: 150
+    WIRE_HOLD: 2.0, WIRE_GLINT: 3, WIRE_BLAST: 5, WIRE_DAMAGE: 150,
+    GLASS_PANEL: 1.5, GLASS_H: 2.7, ROOM_DOOR: 1.0,
+    // open-plan desks: west and east zones inside the patrol loops (E2, E6), 1.6 x 0.8 m, in pairs facing
+    DESK_ZONES: [[-16.5, -12.5, -8, 6], [12.5, 16.5, -8, 6]], DESK: [1.6, 0.75, 0.8],
+    OFFICE_WALL: { glass: [12, 13.4], door: [13.4, 14.6], solid: [14.6, 20.5] },
+    CARD_R: 1.4,
+    SHAFT_R: 3                      // all players within 3 m of the shaft doors (with the card) to pry them
   },
   vault: {
     RACK_X: [-18, -14, -10, 10, 14, 18], RACK_Z: [[-16, -4], [4, 16]],
-    ROOM: { x: [-6, 6], z: [-20.5, -10] }, DOOR: { pos: [0, -19.4, -10], d: 3.2 }, CORE: [0, -20.0, -16],
+    // the vault room's outer wall (z -10) is open in the middle to the hall; the round door is in the strongroom's south
+    // wall inside it (z -13), so the drill crew's spots (z -10.8 to -11.5) are in front of the door
+    ROOM: { x: [-6, 6], z: [-20.5, -10] }, STRONG_Z: -13, ENTRY: [-2.5, 2.5], DOOR: { pos: [0, -19.4, -13], d: 3.2 }, CORE: [0, -20.0, -16],
+    CAGE: { w: 2.4, h: 2.4, panel: 2.0 }, RACK: { d: 1.0, h: 2.1 },
+    OFFICE_DOOR: [-0.6, 0.6],
+    FOG: { n: 90, h: 0.45, drift: 0.12 },
     OFFICE: { x: [-6, 6], z: [10, 16] }, BREACH: [-1, -21.0, -5],
     DRILL: 360, DRILL_ALARM: 180, JAM_ADD: 60, JAM_HOLD: 4, JAM_RANGE: 20, STOP_HOLD: 3.0, KEEPER_LEFT: 120,
     SYNC_EVERY: 5
@@ -421,6 +456,27 @@ export const HW = {
   },
 
   hawk: { DELAY: 2.0, COOLDOWN: 25, CIVILIAN_CLEAR: 1 },
+
+  // ---------------------------------------------------------------- the power cut and the CCTV
+  power: {
+    EMERGENCY: 0.1,                 // floors 59 to 63 drop to 10% red emergency lighting
+    RED_SKY: '#ff2a1a', RED_GROUND: '#2a0404',
+    FLICKER: 0.35,                  // the lights stutter for 0.35 s, then die
+    FADE: 1.2,                      // the emergency lamps come up over 1.2 s
+    PA_DELAY: 2.5                   // Rook on the PA after the cut
+  },
+  cctv: {
+    RES: [160, 120], FPS: 5,        // each virtual camera renders at 5 fps, low resolution
+    RANGE: 18,                      // only while someone is this close to a screen bank on its floor
+    LOW_FPS: 2,                     // Low quality
+    // the four security cameras on floor 59 (domes under the ceiling): where they hang and what they watch
+    CAMS: [
+      { id: 'VAULT', level: 'f59', pos: [5.5, -17.7, -10.6], look: [0, -19.8, -12.8], fov: 74 },
+      { id: 'HALL W', level: 'f59', pos: [-8.6, -17.7, -16.6], look: [-14, -20.4, -2], fov: 70 },
+      { id: 'HALL E', level: 'f59', pos: [8.6, -17.7, 16.6], look: [14, -20.4, 2], fov: 70 },
+      { id: 'LIFT LOBBY', level: 'f59', pos: [3.6, -17.7, -2.3], look: [-1, -20.2, -5.5], fov: 78 }
+    ]
+  },
 
   // ---------------------------------------------------------------- timing
   events: {

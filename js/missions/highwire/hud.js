@@ -9,7 +9,9 @@
 // the roof Mission 1's own fight HUD (crosshair, ammo, health), the crosshair kept up while aiming in third person.
 // A fall over the BMU gap: black and YOU FELL. On the facade rappel, right middle: the height above the target window,
 // one charge icon per player (empty, placed, armed), the charge's hold bar; BREACH goes in the context slot. Tagged
-// hostiles keep their diamonds through the glass.
+// hostiles keep their diamonds through the glass. Indoors, Mission 1's hold bar under the crosshair for the floors'
+// interactions (the breaker, the card, the lift doors); in the shaft, the same panel as the facade's: the boots'
+// height above the floor 59 sill, the door charges, their hold.
 import * as THREE from 'three';
 import { G } from '../../state.js';
 import { CONFIG, DIFFICULTY, ROLES } from '../../config.js';
@@ -20,9 +22,11 @@ import { hwOn } from './hwbus.js';
 const S = HW.sniper, FR = HW.fastrope;
 const GRADE_COLOUR = { clean: '#56D8FF', hard: '#FFC24A', heavy: '#FF8A3A', downed: '#FF4A3A' };
 // health in the open where Mission 1's fight is not running (on the roof its HUD shows health, crosshair and ammo)
-const OUTSIDE = new Set(['hwFastrope', 'hwNet', 'hwDowned', 'hwRappel', 'hwBreach']);
+const OUTSIDE = new Set(['hwFastrope', 'hwNet', 'hwDowned', 'hwRappel', 'hwBreach', 'hwShaft']);
 // tagged hostiles stay marked from the rope, through the breach and inside (sentries' spot warnings show in the orbit)
-const MARKED = new Set(['hwRappel', 'hwBreach', 'hwInside']);
+const MARKED = new Set(['hwRappel', 'hwBreach', 'hwInside', 'hwShaft']);
+// the states whose rope panel shows (the facade rappel; the shaft, with the sill in place of the window)
+const ROPE_PANEL = new Set(['hwRappel', 'hwShaft']);
 const _p = new THREE.Vector3();
 const MIL = 0.18 / Math.PI;    // one milliradian in degrees (0.0573)
 
@@ -74,7 +78,7 @@ export class HighwireHud {
     const rap = mk('hw-rappel');
     rap.innerHTML = '<div class="rp"><span>WINDOW</span><b class="ht"></b><em>M</em></div><div class="rw"></div>' +
       '<div class="rc"><span>CHARGES</span><div class="ic"></div></div><div class="rhd"><span></span><div class="bar"><i></i></div></div>';
-    Object.assign(this.els, { rap, rapH: rap.querySelector('.ht'), rapW: rap.querySelector('.rw'), rapIc: rap.querySelector('.ic'), rapHold: rap.querySelector('.rhd'),
+    Object.assign(this.els, { rap, rapL: rap.querySelector('.rp span'), rapH: rap.querySelector('.ht'), rapW: rap.querySelector('.rw'), rapIc: rap.querySelector('.ic'), rapHold: rap.querySelector('.rhd'),
       rapHoldL: rap.querySelector('.rhd span'), rapHoldI: rap.querySelector('.rhd .bar i') });
     // a fall: black, YOU FELL
     const fell = mk('hw-fell');
@@ -99,11 +103,20 @@ export class HighwireHud {
     // the roof secured: on to the anchors on the south edge
     const secured = G.phase === 'ROOF' && G.mission.done && G.mission.done.has('roof');
     if (secured) id = 'rappel';
+    // the plant room (online, a player's own sub-state of the roof)
+    if (p.hwPlant) id = 'power';
     const o = OBJECTIVES.find((x) => x.id === id);
     if (!o) return ['', ''];
-    return [o.text, G.phase === 'OVERWATCH' ? 'Wraith 1 orbits the tower twice: take the sentries from the left door'
-      : secured ? 'Rappel anchors on the south parapet · the stair bulkhead leads down to the plant room'
-      : G.phase === 'ROOF' ? 'The helipad, the stair bulkhead, the HVAC units and the BMU gantry' : ''];
+    const hw = G.mission.highwire;
+    let sub = '';
+    if (id === 'power') sub = hw.power ? 'The main breaker in the switchgear, south-east: hold F for 3 s' : 'Power cut · back up the bulkhead to the roof';
+    else if (G.phase === 'OVERWATCH') sub = 'Wraith 1 orbits the tower twice: take the sentries from the left door';
+    else if (secured) sub = 'Rappel anchors on the south parapet · the stair bulkhead leads down to the plant room';
+    else if (G.phase === 'ROOF') sub = 'The helipad, the stair bulkhead, the HVAC units and the BMU gantry';
+    else if (G.phase === 'EXEC') sub = hw.card ? 'The express lift (L2) in the lift lobby · the whole squad within 3 m, then pry the doors' : 'Up stair A to floor 62 · his office is the south-east corner';
+    else if (G.phase === 'SHAFT') sub = p.state === 'hwShaft' ? 'W lower · Shift brake · door charge on the floor 59 doors, then BREACH' : 'F at the open doors: clip on to the beam';
+    else if (G.phase === 'VAULT') sub = 'Floor 59 · the vault room is north of the core';
+    return [o.text, sub];
   }
 
   update(hud, p, info, st, realDt) {
@@ -136,7 +149,8 @@ export class HighwireHud {
     this.updateRifle(sniping && !info.scope.on ? info.scope : null);
     this.updateMarks(on && (G.phase === 'OVERWATCH' || MARKED.has(p.state)));
     this.updateRope(on && p.state === 'hwFastrope' ? info.rope : null);
-    this.updateRappel(on && p.state === 'hwRappel' ? info.rappel : null);
+    this.updateRappel(on && ROPE_PANEL.has(p.state) ? info.rappel : null);
+    this.updateHold(hud, on && p.state === 'hwInside' ? info.hold : null);
     this.updateOutside(hud, p, info, on && OUTSIDE.has(p.state), realDt);
     this.updateAim(hud, p, info, on && p.state === 'hwRoof');
     this.updateFell(p, info);
@@ -164,9 +178,10 @@ export class HighwireHud {
     const E = this.els;
     show(E.rap, !!r);
     if (!r) return;
+    setText(E.rapL, r.label || 'WINDOW');
     setText(E.rapH, (r.height > 0 ? '+' : '') + r.height.toFixed(1));
     E.rapH.classList.toggle('at', !!r.atWindow);
-    setText(E.rapW, r.atWindow ? 'AT THE WINDOW' : r.height > 0 ? 'ABOVE THE WINDOW' : 'BELOW THE WINDOW');
+    setText(E.rapW, r.where || (r.atWindow ? 'AT THE WINDOW' : r.height > 0 ? 'ABOVE THE WINDOW' : 'BELOW THE WINDOW'));
     let html = '';
     for (const c of r.icons) html += `<i class="${c.state}" style="--c:${c.stripe || '#56D8FF'}"></i>`;
     setHTML(E.rapIc, html);
@@ -178,10 +193,19 @@ export class HighwireHud {
       if (E.rapHoldI._w !== w) { E.rapHoldI._w = w; E.rapHoldI.style.width = w; }
     }
   }
+  /** Indoors: Mission 1's hold bar under the crosshair (the breaker, the card, the lift doors). */
+  updateHold(hud, h) {
+    show(hud.hold, !!h);
+    if (!h) return;
+    setText(hud.holdL, h.label.toUpperCase());
+    const w = (h.k * 100).toFixed(1) + '%';
+    if (hud.holdFill._w !== w) { hud.holdFill._w = w; hud.holdFill.style.width = w; }
+    hud.hold.classList.toggle('idle', !h.active);
+  }
   /** Health in the open (Mission 1's interior panel), the bleed-out panel, and the heartbeat under 40. */
   updateOutside(hud, p, info, on, realDt) {
     if (!on) return;
-    const down = (p.state === 'hwDowned' || p.state === 'hwRappel') && !!info.downed;
+    const down = (p.state === 'hwDowned' || p.state === 'hwRappel' || p.state === 'hwShaft') && !!info.downed;
     show(hud.ihealth, !down);
     if (!down) {
       hud.ihFill.style.width = clamp(p.health, 0, 100) + '%';

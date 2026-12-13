@@ -17,6 +17,36 @@ const T = HW.tower, L = HW.levels, CORE = HW.core, STREET = HW.frame.STREET_Y;
 /** The floors with real geometry, top down: [id, floor number, floor y]. */
 export const FLOORS = [['f63', 63, L.f63.floor], ['f62', 62, L.f62.floor], ['f61', 61, L.f61.floor], ['f60', 60, L.f60.floor], ['f59', 59, L.f59.floor]];
 const SLAB = 0.3;
+/** The express lift shaft (L2) through every slab below the plant room: the rope descent's view down to the car. */
+export const L2_HOLE = [HW.shaft.x[0], HW.shaft.x[1], HW.shaft.z[0], HW.shaft.z[1]];
+/** The stair flights' lanes in wells A and B (north of the landings): open through the slabs between the floors. */
+export const STAIR_HOLES = [[CORE.stairA.x[0] + 0.1, CORE.stairA.x[1] - 0.1, CORE.stairA.z[0] + 0.1, -4.4], [CORE.stairB.x[0] + 0.1, CORE.stairB.x[1] - 0.1, CORE.stairB.z[0] + 0.1, -4.4]];
+/** The openings in a level's floor plate: the flights going down from it, and the express shaft below the plant room. */
+export function floorHoles(id) {
+  const h = id === 'f59' ? [] : [...STAIR_HOLES];
+  if (id !== 'roof' && id !== 'f63') h.push(L2_HOLE);
+  return h;
+}
+/** The openings in the ceiling over a real floor: the flights coming down to it, and the express shaft. */
+export function ceilHoles(id) { return id === 'f63' ? [...STAIR_HOLES] : [...STAIR_HOLES, L2_HOLE]; }
+/** Axis-aligned rectangles [x0, x1, z0, z1] covering r less the holes (for slabs built from boxes). */
+export function rectMinus(r, holes) {
+  const xs = [r[0], r[1]], zs = [r[2], r[3]];
+  for (const h of holes) { for (const x of [h[0], h[1]]) if (x > r[0] && x < r[1]) xs.push(x); for (const z of [h[2], h[3]]) if (z > r[2] && z < r[3]) zs.push(z); }
+  xs.sort((a, b) => a - b); zs.sort((a, b) => a - b);
+  const out = [];
+  for (let j = 1; j < zs.length; j++) {
+    let run = null;
+    for (let i = 1; i < xs.length; i++) {
+      const cx = (xs[i - 1] + xs[i]) / 2, cz = (zs[j - 1] + zs[j]) / 2;
+      const inHole = holes.some((h) => cx > h[0] && cx < h[1] && cz > h[2] && cz < h[3]);
+      if (!inHole && xs[i] - xs[i - 1] > 1e-6 && zs[j] - zs[j - 1] > 1e-6) { if (run) run[1] = xs[i]; else run = [xs[i - 1], xs[i], zs[j - 1], zs[j]]; }
+      else if (run) { out.push(run); run = null; }
+    }
+    if (run) out.push(run);
+  }
+  return out;
+}
 
 /** The tower's outline, clockwise from the north-west, as [x, z] corners. */
 export function outline(h = T.HALF, c = T.CHAMFER) {
@@ -133,7 +163,11 @@ export function buildTowerExterior(space) {
   const group = new THREE.Group(); group.name = 'towerExterior';
   // ---------------------------------------------------------------- the lower tower: one tall box, windows in a shader
   const lowerH = L.f59.floor - STREET;
-  const lowerGeo = new THREE.ExtrudeGeometry(octShape(T.HALF, T.CHAMFER), { depth: lowerH, bevelEnabled: false, curveSegments: 1 });
+  // the express shaft (L2) runs on down through it to the car parked far below: a hole in its top (the shaft's own lining
+  // hides the hole's walls)
+  const lowerShape = octShape(T.HALF, T.CHAMFER);
+  { const [x0, x1, z0, z1] = L2_HOLE, p = new THREE.Path(); p.moveTo(x0, -z0); p.lineTo(x0, -z1); p.lineTo(x1, -z1); p.lineTo(x1, -z0); p.closePath(); lowerShape.holes.push(p); }
+  const lowerGeo = new THREE.ExtrudeGeometry(lowerShape, { depth: lowerH, bevelEnabled: false, curveSegments: 1 });
   lowerGeo.rotateX(-Math.PI / 2); lowerGeo.translate(0, STREET, 0);
   const lowerMat = windowMaterial({ seed: 17, wall: '#1b2026' });
   lowerMat.uniforms.uOff = { value: 0.5 };
@@ -334,15 +368,16 @@ export function buildStructure(space, root) {
     if (id === 'f61') {
       // the mezzanine pieces, each a box slab
       const parts = [[-20.6, 20.6, lv.SOUTH_BALCONY.z[0], 20.6], [lv.WINGS.x[0], 20.6, lv.WINGS.z[0], lv.SOUTH_BALCONY.z[0]], [-20.6, -lv.WINGS.x[0], lv.WINGS.z[0], lv.SOUTH_BALCONY.z[0]],
-        [-8, 8, -8, 8], [lv.BRIDGE.x[0], lv.BRIDGE.x[1], lv.BRIDGE.z[0], lv.BRIDGE.z[1]], [-8, 8, lv.KITCHEN.z[0], lv.KITCHEN.z[1]]];
+        ...rectMinus([-8, 8, -8, 8], floorHoles('f61')),
+        [lv.BRIDGE.x[0], lv.BRIDGE.x[1], lv.BRIDGE.z[0], lv.BRIDGE.z[1]], [-8, 8, lv.KITCHEN.z[0], lv.KITCHEN.z[1]]];
       for (const [x0, x1, z0, z1] of parts) geos.push(box(x1 - x0, SLAB, z1 - z0, [(x0 + x1) / 2, fy - SLAB / 2, (z0 + z1) / 2]));
-    } else geos.push(slabGeo(fy, SLAB));
+    } else geos.push(slabGeo(fy, SLAB, floorHoles(id)));
     const slab = new THREE.Mesh(BAG.add(merge(geos)), slabMat);
     slab.receiveShadow = true;
     g.add(slab);
     // the suspended ceiling (the hall's is part of the Sky Lounge interior)
     if (id !== 'f60' && id !== 'f61') {
-      const cg = slabGeo(L[id].ceil + 0.04, 0.04);
+      const cg = slabGeo(L[id].ceil + 0.04, 0.04, ceilHoles(id));
       const ceil = new THREE.Mesh(BAG.add(cg), ceilMat);
       g.add(ceil);
       lev.ceilMesh = ceil;
@@ -445,7 +480,7 @@ export function buildRoof(space, root) {
   // ---------------------------------------------------------------- membrane, parapet, penthouse
   const wetMembrane = mat('membrane', { wet: true });
   wetMembrane.roughnessMap = membraneTexture();
-  const mg = slabGeo(0, 0.3);
+  const mg = slabGeo(0, 0.3, floorHoles('roof'));
   const mpos = mg.attributes.position, muv = mg.attributes.uv;
   for (let i = 0; i < mpos.count; i++) muv.setXY(i, (mpos.getX(i) + T.HALF) / (2 * T.HALF), (mpos.getZ(i) + T.HALF) / (2 * T.HALF));
   const membrane = new THREE.Mesh(BAG.add(mg), wetMembrane);

@@ -129,6 +129,7 @@ export class Storm {
     this.group.add(this.ambient, this.hemi, this.key, this.key.target);
     this.base = { amb: 0.18, hemi: 0.35, key: 0.22 };
     this.indoor = 0;              // 0 outdoors .. 1 deep inside (dims the outdoor flash)
+    this.innerK = 1;              // how much of the storm's light reaches deep inside (the power cut lowers it)
     // ---------------------------------------------------------------- rain
     this.buildRain(quality);
     // ---------------------------------------------------------------- the visible bolt
@@ -281,9 +282,10 @@ export class Storm {
     STORM_U.uFlash.value = this.flash * (0.35 + 0.65 * outdoor);
     this.skyU.uBoltK.value = this.bolt.k;
     // the light the flash throws: the ambient and hemisphere lift, the key light stays put
-    this.ambient.intensity = this.base.amb + this.flash * 1.6 * outdoor;
-    this.hemi.intensity = this.base.hemi + this.flash * 1.2 * outdoor;
-    this.key.intensity = this.base.key;
+    const dim = 1 - this.indoor * (1 - this.innerK);
+    this.ambient.intensity = this.base.amb * dim + this.flash * 1.6 * outdoor;
+    this.hemi.intensity = this.base.hemi * dim + this.flash * 1.2 * outdoor;
+    this.key.intensity = this.base.key * dim;
     this.fog.color.copy(this.fogColour).lerp(new THREE.Color(0.45, 0.5, 0.62), this.flash * 0.35);
     this.boltLine.visible = this.flash > 0.05 && this.bolt.k > 0.5;
     this.boltLine.material.opacity = this.flash;

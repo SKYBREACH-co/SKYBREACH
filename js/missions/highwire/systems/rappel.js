@@ -131,7 +131,7 @@ export class RappelSystem {
   }
 
   // ---------------------------------------------------------------- charges
-  chargeOf(id) { const C = G.mission.highwire.charges; for (const k in C) if (C[k].by === id) return { pane: k, c: C[k] }; return null; }
+  chargeOf(id) { const C = G.mission.highwire.charges; for (const k in C) if (C[k].by === id && !C[k].door) return { pane: k, c: C[k] }; return null; }
   /** At 0.8 s of the placeCharge hold: the frame pressed on to the glass, its LED blinking. */
   stick(pane, by) {
     const C = G.mission.highwire.charges;

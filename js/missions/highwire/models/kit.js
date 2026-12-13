@@ -77,9 +77,11 @@ export function resetKit() { glowTex = null; }
 
 /**
  * Blinking light points: a Points cloud with per-point colour, size (metres) and blink phase. mode 0 = steady,
- * 1 = blink at hz (on half the cycle), 2 = alternate between colour and colour2 (police lights).
+ * 1 = blink at hz (on half the cycle), 2 = alternate between colour and colour2 (police lights). near: the
+ * distances (m) over which a point fades in from the camera (a nav light beside you would fill the view; status
+ * LEDs on a rack you stand beside should not fade at all).
  */
-export function lightPoints(list, { hz = 1, time, size = 1, fog = true, additive = true } = {}) {
+export function lightPoints(list, { hz = 1, time, size = 1, fog = true, additive = true, near = [2, 8] } = {}) {
   const n = list.length;
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), col2 = new Float32Array(n * 3), aux = new Float32Array(n * 3);
   list.forEach((p, i) => {
@@ -93,13 +95,13 @@ export function lightPoints(list, { hz = 1, time, size = 1, fog = true, additive
   g.setAttribute('aCol', new THREE.BufferAttribute(col, 3));
   g.setAttribute('aCol2', new THREE.BufferAttribute(col2, 3));
   g.setAttribute('aAux', new THREE.BufferAttribute(aux, 3));
-  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uHz: { value: hz }, uMap: { value: glowTexture() }, uScale: { value: 600 } }]);
+  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uHz: { value: hz }, uMap: { value: glowTexture() }, uScale: { value: 600 }, uNear: { value: new THREE.Vector2(near[0], near[1]) } }]);
   uniforms.uTime = time || { value: 0 };
   const m = BAG.add(new THREE.ShaderMaterial({
     uniforms, fog, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     vertexShader: `
       attribute vec3 aCol; attribute vec3 aCol2; attribute vec3 aAux;
-      uniform float uTime, uHz, uScale; varying vec3 vCol; varying float vOn;
+      uniform float uTime, uHz, uScale; uniform vec2 uNear; varying vec3 vCol; varying float vOn;
       #include <fog_pars_vertex>
       void main(){
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
@@ -107,7 +109,7 @@ export function lightPoints(list, { hz = 1, time, size = 1, fog = true, additive
         float on = aAux.z < 0.5 ? 1.0 : (aAux.z < 1.5 ? step(ph, 0.5) * (0.25 + 0.75 * smoothstep(0.5, 0.35, ph)) : 1.0);
         vCol = aAux.z > 1.5 ? (ph < 0.5 ? aCol : aCol2) * (0.6 + 0.4 * step(0.5, fract(ph * 4.0))) : aCol;
         // a light right by the camera (a nav light beside the door you ride at) would fill the view: fade it out
-        vOn = on * smoothstep(2.0, 8.0, -mvPosition.z);
+        vOn = on * (uNear.y > 0.0 ? smoothstep(uNear.x, uNear.y, -mvPosition.z) : 1.0);
         gl_PointSize = clamp(aAux.x * uScale / max(1.0, -mvPosition.z), 1.5, 64.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>

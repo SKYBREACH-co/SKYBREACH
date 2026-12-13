@@ -277,9 +277,13 @@ registerStates({
         if (Math.random() < 0.4) G.audio.sfx('gear', { gain: 0.35 });
       };
       const cp = HW.checkpoints.roof;
-      w.place(data.pos || _v.fromArray(cp.pos), data.yaw ?? cp.yaw);
-      w.crouch = false; w.crouchK = 0;
-      p.hwCrouch = false;
+      // out of the bulkhead on to the roof, the walker carries on where it is; otherwise stood at a spot
+      if (!data.keepWalker) {
+        w.place(data.pos || _v.fromArray(cp.pos), data.yaw ?? cp.yaw);
+        w.crouch = false; w.crouchK = 0;
+        p.hwCrouch = false;
+      } else w.facing = G.rig.yaw;
+      w.lean = 0; w.speedMult = 1;
       // Mission 1's fight runs on the walker: it is this operator's controller while on the roof
       p.cc = w;
       p.setSpace(G.world.scene);
@@ -329,6 +333,12 @@ registerStates({
       const aiming = !!cb && !held && (cb.adsWanted || G.input.held('fire') || cb.busy || G.time - A.last < RF.AIM_HOLD);
       w.runBlock = Math.max(0, (w.runBlock || 0) - dt);
       w.step({ move: mv, run: !held && G.input.held('run') && w.runBlock <= 0, crouch: p.hwCrouch, strafe: aiming || p.locked }, G.rig.yaw, dt);
+      // down the stair bulkhead: first person indoors, and the plant room (PLANT)
+      if (w.link && w.link.from === 'roof' && w.link.kind === 'stairs') {
+        p.setState('hwInside', { keepWalker: true, yaw: G.rig.yaw, pitch: -0.1, blend: 0.35 });
+        G.phases.enterPlant(p);
+        return;
+      }
       // over an open edge: the BMU gap is a fatal fall, the helipad's rim drops you into its safety net
       const edge = this.overEdge(w);
       if (edge) {

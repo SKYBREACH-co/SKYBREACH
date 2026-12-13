@@ -202,6 +202,67 @@ onto the glass with a thud.
 Down in the open, you have 45 s to bleed out (20 s if you go down again within a minute); solo, F restarts from the
 checkpoint.
 
+**Plant room (optional, floor 63).** The stair bulkhead on the roof leads down to the plant room: walk down either
+stairwell and the camera goes to first person; walk back up on to the roof and it is third person again. Solo, going
+down starts the PLANT phase and coming back up returns to ROOF; online, it is your own sub-state while the squad stays
+on the roof. The room is loud and steamy: two banks of chillers, pumps along the north side, green pipe runs and cable
+trays under the soffit, two steam vents, and the switchgear along the south-east wall. The flights below the plant room
+are chained shut. Walk up to the striped breaker handle in the middle of the switchgear and hold F for 3 s: you take the
+handle down, and the breaker trips with a heavy clunk and a spin-down whine.
+
+- **The power cut.** The lights flicker, then floors 59 to 63 drop to dim red emergency lighting over 1.2 s. Ceiling
+  panels, LED strips, desk screens and the Sky Lounge's chandeliers go dark, red emergency lamps come on, and the
+  storm's light through the windows is dimmed deep inside. Rook's CCTV wall and the security office's monitors run on
+  battery and stay on; the vault drill's generator and floodlight keep going, as do the server racks' status LEDs (on
+  their own UPS). The plant room falls almost silent. Rook comments on the building PA 2.5 s later. The cut scores
+  +300 and completes the optional objective. Night vision (N) is the way to see in the dark.
+
+**Executive floor (floor 62).** Once the whole squad is up on the mezzanine and no hostile is left on floors 60 and 61,
+Mercer calls the Sky Lounge secure and the EXEC phase begins (the stealth layer if the power is cut, the combat layer if
+not). Up stair A to floor 62: four glass meeting rooms along the north side, open-plan desks east and west, reception,
+and Rook's corner office in the south-east. Rook greets the squad on the PA when it reaches the floor.
+
+- **Rook's access card.** Behind his desk, hold F for 1 s: the top drawer runs out and you take the card (+200).
+- **The CCTV wall.** Twelve screens on the office's west wall show the four security cameras on floor 59 (the vault,
+  the hall's west and east aisles, and the lift lobby), live at low resolution and 5 frames a second (2 on Low), with
+  scanlines, static and a time stamp; the last four have lost their signal. The cameras only render while someone is
+  within 18 m of a bank of screens.
+- **The lift doors.** With the card taken, the whole squad within 3 m of the express lift's doors (L2, in the lift lobby
+  at the core) and someone at the doors, hold F for 2 s to pry them open (0.9 m). Let go early and they close again.
+  Opening them starts the SHAFT phase.
+
+**Lift shaft (the express shaft, L2):**
+
+| Key | Action |
+| --- | --- |
+| F | At the open doors on floor 62: clip on to the beam. On the floor 59 sill: hold to place your door charge. With every charge armed: **BREACH** |
+| W | Lower (2 m/s) |
+| Left Shift | Brake to a stop |
+| I J K L | Look round (first person) |
+
+The stairs below floor 60 are welded shut and rigged, so the only way down is the shaft. Clip on at the open doors and
+you swing out under the beam over them, then hang free in the dark shaft: concrete walls, guide rails, four hoist cables,
+the counterweight, a caged work lamp at every landing, and the lift car parked far below. With nothing held the
+descender eases you to a stop. You turn slowly on the rope after the swing in, and the view turns with you; the spin
+dies away at 2 rad/s². The cables and the counterweight are solid: knock into one and it turns you. The draught howls,
+the cables creak, and every sound echoes for about 3 s. After 12.6 m the rope's stop knot puts your boots on the floor 59
+doors' 0.15 m sill, facing the doors and leaning back out over the shaft on the rope.
+
+- **The door charge.** Hold F: a 0.6 m strip charge sticks down the inside of the doors at 40% of the hold (its LED
+  blinks) and arms at 80% (solid). It takes 2 s; the Breacher takes 1.2 s. The icons on the right show each player's
+  charge.
+- **The Sync Breach.** With the whole squad on the sill and every charge armed, Mercer says so and F is **BREACH** for
+  anyone. The VAULT phase begins, you turn your face from the doors, and 0.5 s later the charges blow both leaves out
+  of their tracks into the lift lobby. With the whole squad stacked on the sill it is a Sync Breach: 0.3× for 3 s, as in
+  Mission 1. Hostiles on floor 59 go on alert 0.8 s late, and any within 6 m of the doors are flashed for 1.5 s. You step
+  through into the lobby in first person; once everyone is through, the floor 59 checkpoint is set.
+- Shot down to nothing on the rope, you hang limp on the descender and bleed out as on the facade.
+
+**Floor 59.** A cold server hall: six rows of black racks in tempered-glass cages with blinking red and green LEDs and a
+low fog, the vault room north of the core with its round door and the drill rig bolted to it, the data core on its
+pedestal behind the door, and the security office in the south with six monitors (the four cameras, then stair B and the
+roof, which show static for now). Both stair doors are welded shut and rigged.
+
 ### Controls (hardware keyboard)
 
 The left hand stays on WASD and the right hand on I J K L for the camera. No mouse or trackpad is used during play.
@@ -385,8 +446,10 @@ These URL parameters are for development:
 - `?dev` exposes test helpers on `G.dev`.
 - `?debug=anim|audio|fly` opens the animation viewer, the sound board or a free camera.
 - `?mission=highwire&solo` starts Mission 2 at the air station lobby (skipping the cold open), and
-  `&phase=COLD_OPEN|LOBBY|BRIEFING|OVERWATCH|FASTROPE|ROOF|RAPPEL|SKYLOUNGE` jumps to that point (RAPPEL: on your
-  rope with the roof taken; SKYLOUNGE: on the balcony just after the window breach).
+  `&phase=COLD_OPEN|LOBBY|BRIEFING|OVERWATCH|FASTROPE|ROOF|PLANT|RAPPEL|SKYLOUNGE|EXEC|SHAFT|VAULT` jumps to that point
+  (PLANT: down the stair A bulkhead in the plant room; RAPPEL: on your rope with the roof taken; SKYLOUNGE: on the
+  balcony just after the window breach; EXEC: at the stair A door on floor 62; SHAFT: on the rope under the beam with
+  the card taken and the doors pried; VAULT: in the floor 59 lift lobby after the breach).
 
 ## Notes on Mission 2's layout
 
@@ -401,3 +464,16 @@ These URL parameters are for development:
   pane's left-hand fin, so there is something for the wind to move.
 - **The rappel push-off.** The specification's controls say a push-off swings you out about 2.5 m, but its pendulum
   formula (4 m/s out against ω = √(9.81 / L)) peaks at about 4.2 m on the 11.5 m rope. The game follows the formula.
+- **The plant room's stairs.** The specification has the squad go down to the plant room from the roof and back up
+  again, and reach floor 62 up stair A from the Sky Lounge. The flights between floors 63 and 62 are chained shut, so
+  the plant room cannot be used to walk round the window breach.
+- **The chillers.** Each 8 × 8 m chiller area holds two 8 × 3 × 3 m units with a 2 m aisle between them, so the units
+  are the size the specification gives and the area is the one it marks out.
+- **The vault door.** The specification puts the round door "in its south wall, centred (0, −19.4, −10)" with the drill
+  crew standing at z −10.8 to −11.5, which is inside the vault room, north of that wall. The vault room's outer wall at
+  z −10 is open in the middle to the hall, and the round door is in the strongroom's south wall inside it, at z −13, so
+  the drill rig and its crew stand in front of the door. The data core is at (0, −20.0, −16) behind it, as specified.
+- **The counterweight.** At (−0.3, −14, −7.7) the 1.4 m counterweight reaches 0.4 m past the shaft's east wall (x = 0);
+  it runs in a pocket in that wall.
+- **Status LEDs in the power cut.** The specification turns LED strips dark in the cut. The server racks' status LEDs
+  on floor 59 keep blinking: the racks run on their own UPS, like the drill's generator.

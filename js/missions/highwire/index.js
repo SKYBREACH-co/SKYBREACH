@@ -19,8 +19,10 @@ import { installSounds, uninstallSounds } from './sound.js';
 import { Fleet } from './systems/fleet.js';
 import { resetHeliTextures } from './models/helicopter.js';
 import { buildAirStation } from './models/airstation.js';
-import { buildSkyLounge } from './models/interiors.js';
+import { buildSkyLounge, buildPlant, buildExec, buildShaft, buildVault } from './models/interiors.js';
 import { GlassSystem } from './systems/glass.js';
+import { PowerSystem } from './systems/power.js';
+import { CctvSystem } from './systems/cctv.js';
 import { installGear, uninstallGear } from './models/gear.js';
 import { installPeople, uninstallPeople } from './models/people.js';
 import { installLines, uninstallLines, HW_LINES } from './lines.js';
@@ -34,6 +36,7 @@ import './states.js';
 import './outside.js';
 import './facade.js';
 import './inside.js';
+import './shaft.js';
 import { TOUCH_LAYOUTS } from '../../ui/touch.js';
 import { FP_STATES } from '../../entities/player.js';
 
@@ -46,11 +49,13 @@ const HW_TOUCH = {
   hwRoof: [['FIRE', 'fire', 'big'], ['ADS', 'ads'], ['RELOAD', 'reload'], ['CROUCH', 'crouch'], ['ACTION', 'action'], ['RUN', 'run'],
     ['FLASH', 'flash'], ['KNIFE', 'knife'], ['NVG', 'nvg']],
   // on the facade: the stick lowers, climbs and walks sideways; BREACH is the context key once every charge is armed
-  rappel: [['BREACH', 'action', 'big'], ['BRAKE', 'run'], ['PUSH OFF', 'fire'], ['TAG', 'mark']]
+  rappel: [['BREACH', 'action', 'big'], ['BRAKE', 'run'], ['PUSH OFF', 'fire'], ['TAG', 'mark']],
+  // in the lift shaft: the stick lowers; F places the door charge, then BREACH
+  shaft: [['BREACH', 'action', 'big'], ['BRAKE', 'run']]
 };
 /** What a player carries for Mission 2 (built on use) and drops when the mission is freed. */
 const PLAYER_FIELDS = ['hwWalker', 'hwWalk', 'hwBody', 'hwRope', 'hwLand', 'hwDown', 'hwDownAt', 'hwSeat', 'hwRole', 'hwCrouch', 'hwAim', 'hwNet', 'hwFall',
-  'hwRap', 'hwBreach', 'hwLevel'];
+  'hwRap', 'hwBreach', 'hwLevel', 'hwShaft', 'hwPlant'];
 /** Mission 2's states in which Mission 1's fight runs (its HUD: crosshair, ammo, health), joined to FP_STATES while active. */
 const FIGHT_STATES = ['hwRoof', 'hwInside'];
 
@@ -78,6 +83,11 @@ async function buildTowerWorld(root, quality, renderer, progress = () => {}, opt
   progress(0.6, 'Fitting out the top floors…');
   const floors = opts.hero ? {} : buildStructure(space, root);
   const lounge = opts.hero ? null : buildSkyLounge(space, floors);
+  // the working floors: the plant room, the executive floor, the express shaft and the vault floor
+  const plant = opts.hero ? null : buildPlant(space, floors);
+  const exec = opts.hero ? null : buildExec(space, floors);
+  const shaft = opts.hero ? null : buildShaft(space, root);
+  const vault = opts.hero ? null : buildVault(space, floors);
   space.finish();
   // the breakable glass: the curtain wall's panes and the interior panes the floors registered
   if (!opts.hero) space.glass = new GlassSystem(space, exterior, root, renderer, quality);
@@ -89,7 +99,13 @@ async function buildTowerWorld(root, quality, renderer, progress = () => {}, opt
     station.group.visible = false;          // shown for the lobby and the briefing's lift-off
     root.add(station.group);
   }
-  return { space, storm, city, exterior, roof, floors, lounge, fleet, station };
+  const w = { space, storm, city, exterior, roof, floors, lounge, plant, exec, shaft, vault, fleet, station, power: null, cctv: null };
+  if (!opts.hero) {
+    // the mains (the plant room's breaker, every floor's lights and the emergency red) and the security cameras
+    w.power = new PowerSystem(w, root);
+    w.cctv = new CctvSystem(w, renderer, quality);
+  }
+  return w;
 }
 
 const highwire = {
@@ -181,6 +197,8 @@ const highwire = {
     Ragdoll.active.length = 0;
     const w = this.w;
     if (w) {
+      w.cctv.dispose();
+      w.power.dispose();
       BAG.sweep(w.root);
       w.root.removeFromParent();
       w.space.dispose();
@@ -225,6 +243,9 @@ const highwire = {
     w.storm.step(dt);
     w.fleet.step(dt, w.storm, w.space);
     w.lounge.update(dt);
+    w.shaft.update(dt);
+    if (w.floors.f59.visible) w.vault.update(dt);
+    w.power.step(dt);
     if (this.cine) this.cine.step(dt);
     if (G.phases) G.phases.step(dt);
     if (G.local) { G.local.step(dt); G.local.a.update(dt); }
@@ -247,6 +268,9 @@ const highwire = {
     if (this.cine) this.cine.frame(realDt);
     if (G.phases && G.phases.frame) G.phases.frame(realDt);
     if (G.local) G.local.frame(realDt);
+    // the floors' light for where the camera is now, then the security cameras (they borrow the rig for floor 59)
+    w.power.frame(realDt, cam.position);
+    w.cctv.frame(realDt, cam.position);
     // Mission 1's fight (the roof): its view model clock (aiming down the sights) and the HUD's feed
     if (G.combat && G.combat.enabled) G.combat.frame(realDt);
     if (w.space.glass) w.space.glass.frame(realDt);
@@ -277,6 +301,8 @@ const highwire = {
       else on = p.y > fy - 6 && p.y < fy + HW.tower.FLOOR_H + 6;
       g.visible = on;
     }
+    // the express shaft runs through every floor: drawn whenever the camera is inside below the roof
+    if (w.shaft) w.shaft.group.visible = inside && p.y < -0.3;
     const level = inside ? sp.levelAt(p.x, p.y, p.z) : null;
     sp.localLevel = level;
     const target = inside && p.y < -0.3 ? 1 : 0;

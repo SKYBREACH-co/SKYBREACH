@@ -193,6 +193,52 @@ export const HW_SFX = {
   hwBreathIn(a, o, t) { a.burst(o, t, { dur: 0.45, freq: 900, freq2: 1500, q: 0.6, gain: 0.22, noise: 'pink', attack: 0.15 }); },
   hwBreathOut(a, o, t) { a.burst(o, t, { dur: 0.8, freq: 1300, freq2: 600, q: 0.6, gain: 0.26, noise: 'pink', attack: 0.05 }); a.burst(o, t + 0.9, { dur: 0.5, freq: 900, freq2: 1300, q: 0.6, gain: 0.14, noise: 'pink', attack: 0.2 }); },
   /** A sentry's radio: a squelch, a burst of garbled speech, a squelch. */
+  // ---------------------------------------------------------------- the working floors (H10)
+  /** The main breaker taking the strain under a gloved hand: a ratchet and the spring loading up. */
+  hwBreakerStrain(a, o, t) {
+    for (let i = 0; i < 5; i++) a.burst(o, t + i * 0.42, { dur: 0.03, filter: 'bandpass', freq: 1700 + i * 120, q: 3, gain: 0.35 });
+    a.burst(o, t, { dur: 2.4, filter: 'bandpass', freq: 380, freq2: 620, q: 6, gain: 0.12, noise: 'brown', attack: 0.4 });
+  },
+  /** The breaker trips: a heavy clunk through the floor, the contactors' bang and an arc's crackle. */
+  hwPowerCut(a, o, t) {
+    a.burst(o, t, { dur: 0.09, filter: 'lowpass', freq: 700, gain: 1.0, noise: 'brown' });
+    a.tone(o, t, { f0: 95, f1: 38, dur: 0.35, gain: 0.9 });
+    a.pings(o, t + 0.01, [410, 655, 1210], 0.4, 0.2);
+    a.burst(o, t + 0.02, { dur: 0.25, filter: 'highpass', freq: 3500, gain: 0.35 });
+    for (let i = 0; i < 6; i++) a.burst(o, t + 0.05 + Math.random() * 0.3, { dur: 0.015, filter: 'highpass', freq: 4000, gain: 0.3 });
+  },
+  /** Everything on the floors spinning down: chillers, fans, the hum, falling to near silence over 3 s. */
+  hwPowerDown(a, o, t) {
+    a.tone(o, t, { type: 'sawtooth', f0: 420, f1: 38, dur: 3.2, gain: 0.08, attack: 0.02 });
+    a.tone(o, t, { type: 'sine', f0: 100, f1: 30, dur: 2.6, gain: 0.25 });
+    a.tone(o, t, { type: 'sine', f0: 50, f1: 18, dur: 2.8, gain: 0.3 });
+    a.burst(o, t, { dur: 3.0, filter: 'lowpass', freq: 900, freq2: 80, gain: 0.4, noise: 'brown' });
+  },
+  /** The landing doors forced with a pry bar: steel grinding in its track, the rubber seals parting. */
+  hwPry(a, o, t) {
+    a.burst(o, t, { dur: 0.06, filter: 'bandpass', freq: 2400, q: 4, gain: 0.5 });
+    a.burst(o, t + 0.05, { dur: 1.8, filter: 'bandpass', freq: 520, freq2: 860, q: 7, gain: 0.32, noise: 'brown', attack: 0.3 });
+    a.burst(o, t + 0.2, { dur: 1.5, filter: 'bandpass', freq: 2100, freq2: 1500, q: 9, gain: 0.12, noise: 'pink', attack: 0.4 });
+  },
+  /** The leaves giving way and sliding apart, then the shaft's cold breath. */
+  hwLiftDoor(a, o, t) {
+    a.burst(o, t, { dur: 0.05, filter: 'lowpass', freq: 1200, gain: 0.7, noise: 'brown' });
+    a.pings(o, t, [310, 780], 0.3, 0.12);
+    a.burst(o, t + 0.04, { dur: 0.7, filter: 'bandpass', freq: 1300, freq2: 900, q: 3, gain: 0.3, attack: 0.03 });
+    a.burst(o, t + 0.3, { dur: 2.0, filter: 'lowpass', freq: 260, gain: 0.5, noise: 'brown', attack: 0.4 });
+  },
+  /** A heavy desk drawer running out on its slides. */
+  hwDrawer(a, o, t) { a.burst(o, t, { dur: 0.35, filter: 'bandpass', freq: 700, freq2: 520, q: 2.5, gain: 0.35, noise: 'pink', attack: 0.02 }); a.burst(o, t + 0.34, { dur: 0.04, filter: 'lowpass', freq: 900, gain: 0.5, noise: 'brown' }); },
+  /** A plastic card lifted out and pocketed. */
+  hwCard(a, o, t) { a.burst(o, t, { dur: 0.02, filter: 'highpass', freq: 4200, gain: 0.35 }); a.burst(o, t + 0.25, { dur: 0.15, filter: 'bandpass', freq: 1800, q: 1.2, gain: 0.25, noise: 'pink' }); },
+  /** A door charge on the lift doors: the crack, the leaves torn off their hangers, the boom up and down the shaft. */
+  hwDoorBlast(a, o, t) {
+    a.burst(o, t, { dur: 0.08, filter: 'highpass', freq: 1500, gain: 1.0 });
+    a.burst(o, t, { dur: 0.6, filter: 'lowpass', freq: 500, gain: 1.0, noise: 'brown' });
+    a.tone(o, t, { f0: 70, f1: 28, dur: 0.9, gain: 1.0 });
+    a.pings(o, t + 0.05, [260, 410, 735], 0.9, 0.25);
+    for (let i = 0; i < 4; i++) a.burst(o, t + 0.35 + i * 0.38, { dur: 0.5, filter: 'lowpass', freq: 220 - i * 30, gain: 0.45 * (1 - i * 0.2), noise: 'brown', attack: 0.04 });
+  },
   hwSentryRadio(a, o, t) {
     a.burst(o, t, { dur: 0.08, filter: 'bandpass', freq: 2200, q: 2, gain: 0.5 });
     for (let i = 0; i < 6; i++) a.burst(o, t + 0.12 + i * 0.11, { dur: 0.09, filter: 'bandpass', freq: 700 + Math.random() * 900, q: 4, gain: 0.35 });
@@ -326,6 +372,57 @@ export const HW_LOOPS = {
       setP(L.rush.g.gain, 0.25 + g * 0.35, t, 0.2);
       setP(L.whistle.g.gain, g * 2.2, t, 0.25);
       setP(L.whistle.last.frequency, 1250 + g * 260, t, 0.3);
+    }
+  },
+  /**
+   * The plant room (params power 1 running .. 0 cut): brown noise, the 50 and 100 Hz hum and the steam vents' hiss.
+   * With the mains off the machinery winds down and only the vents' last hiss is left.
+   */
+  hwPlantRoom: {
+    level: 0.7, tc: 0.5,
+    build(a, L) {
+      L.room = chain(a, L, 'brown', [['lowpass', 420]], 1.1);
+      L.hum50 = osc(a, L, 'sine', 50, 0.18); L.hum100 = osc(a, L, 'sine', 100, 0.09); L.hum150 = osc(a, L, 'triangle', 150, 0.015);
+      L.hiss = chain(a, L, 'white', [['highpass', 3800], ['lowpass', 9000]], 0.16);
+    },
+    set(a, L, p) {
+      const on = p.power === undefined ? 1 : p.power, t = a.now;
+      setP(L.room.g.gain, 0.15 + 0.95 * on, t, 1.2);
+      setP(L.hum50.g.gain, 0.18 * on, t, 1.2); setP(L.hum100.g.gain, 0.09 * on, t, 1.0); setP(L.hum150.g.gain, 0.015 * on, t, 0.8);
+      setP(L.hum50.o.frequency, 35 + 15 * on, t, 1.4); setP(L.hum100.o.frequency, 70 + 30 * on, t, 1.4);
+      setP(L.hiss.g.gain, 0.04 + 0.12 * on, t, 2.0);
+    }
+  },
+  /** The server hall: fans as lowpassed white noise and a faint whine (on the racks' own supply: the cut leaves them). */
+  hwServers: {
+    level: 0.5, tc: 0.6,
+    build(a, L) {
+      chain(a, L, 'white', [['lowpass', 1600], ['highpass', 120]], 0.5);
+      L.fan = osc(a, L, 'sine', 240, 0.015); L.fan2 = osc(a, L, 'sine', 487, 0.006);
+    }
+  },
+  /** The lift shaft: a low howling draught up the shaft, cable creaks, and every sound coming back off 80 m of concrete. */
+  hwShaftAir: {
+    level: 0.8, tc: 0.5,
+    build(a, L) {
+      L.howl = chain(a, L, 'brown', [['bandpass', 160, 1.5], ['lowpass', 500]], 1.4);
+      L.whistle = chain(a, L, 'pink', [['bandpass', 640, 12]], 0.1);
+      L.lfo = a.ctx.createOscillator(); L.lfo.frequency.value = 0.13; const d = a.ctx.createGain(); d.gain.value = 70;
+      L.lfo.connect(d); d.connect(L.howl.last.frequency); L.lfo.start(); L.nodes.push(L.lfo);
+      // the echo: about 3 s of repeats
+      L.dl = a.ctx.createDelay(1.0); L.dl.delayTime.value = 0.37;
+      L.fb = a.ctx.createGain(); L.fb.gain.value = 0.45;
+      L.dl.connect(L.fb); L.fb.connect(L.dl); L.dl.connect(L.out); L.nodes.push(L.dl, L.fb);
+      L.next = 0;
+    },
+    set(a, L, p) { setP(L.whistle.g.gain, 0.04 + 0.1 * (p.depth || 0), a.now, 0.6); },
+    tick(a, L, now) {   // the cables creaking now and then, echoing down the shaft
+      if (L.gain < 0.05 || now < L.next) return;
+      L.next = now + 1.2 + Math.random() * 2.8;
+      const g = a.ctx.createGain(); g.gain.value = L.gain * 0.5; g.connect(L.out); g.connect(L.dl);
+      const f = 180 + Math.random() * 260;
+      a.burst(g, now, { dur: 0.5 + Math.random() * 0.7, filter: 'bandpass', freq: f, freq2: f * (0.8 + Math.random() * 0.4), q: 14, gain: 0.7, noise: 'brown', attack: 0.15 });
+      setTimeout(() => g.disconnect(), 6000);
     }
   },
   hwWind: {

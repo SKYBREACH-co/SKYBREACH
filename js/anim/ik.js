@@ -62,9 +62,15 @@ export function solveTwoBone(a, b, c, target, pole, opts = {}) {
     _qc.copy(_tmp).multiply(opts.endQuat);
     if (weight >= 0.999) c.quaternion.copy(_qc); else c.quaternion.slerp(_qc, weight);
   }
-  a.updateMatrixWorld(true);
+  // the chain's own world matrices (its meshes and gear are only drawn: the scene's matrix pass updates them)
+  chainWorld(a, b, c);
   return reachable;
 }
+
+/** One object's world matrix from its parent's (which must be current), its children left to the scene's pass. */
+export function selfWorld(o) { o.updateMatrix(); o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix); }
+/** World matrices of a parent-to-child chain of joints (two to four), from the first one's parent. */
+export function chainWorld(a, b, c, d) { selfWorld(a); selfWorld(b); if (c) selfWorld(c); if (d) selfWorld(d); }
 
 // ---------------------------------------------------------------- Weapon holds (chest space: +X right, +Y up, -Z forward)
 export const HOLDS = {

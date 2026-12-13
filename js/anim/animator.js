@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { JOINTS, JOINT_INDEX, BIND } from '../models/skeleton.js';
 import { getClip, sampleTrack, sampleScalar, sampleIK, slerpArr } from './clips.js';
-import { solveTwoBone, holdTransform, SLING, LOW_READY } from './ik.js';
+import { solveTwoBone, holdTransform, SLING, LOW_READY, selfWorld, chainWorld } from './ik.js';
 import { noise } from '../utils.js';
 
 const NJ = JOINTS.length;
@@ -161,7 +161,17 @@ export class Animator {
       c.lod = dx * dx + dy * dy + dz * dz > ANIM_LOD.far2 ? 1 : 0;
     } else if (c.lod === 1) c.lod = 0;
     // reduced update rate for mid-distance characters
-    if (c.lod === 1) { this.accum += dt; if ((this.skip = (this.skip + 1) % 2) !== 0) return; dt = this.accum; this.accum = 0; }
+    if (c.lod === 1) {
+      this.accum += dt;
+      if ((this.skip = (this.skip + 1) % 2) !== 0) {
+        // the pose holds, but the body may have moved: its joints and kit follow (hits read their world matrices)
+        this._jointMatrices();
+        if (this.weapon) selfWorld(this.weapon);
+        if (this.shield) selfWorld(this.shield);
+        return;
+      }
+      dt = this.accum; this.accum = 0;
+    }
     else if (this.accum) { dt += this.accum; this.accum = 0; }
     this.time += dt;
     const P = this.pose;
@@ -512,7 +522,7 @@ export class Animator {
     _m2.copy(c.root.matrixWorld).invert().multiply(_m);
     _m2.decompose(W.position, W.quaternion, W.scale);
     W.scale.set(1, 1, 1);
-    W.updateMatrixWorld(true);
+    selfWorld(W);                          // the hand targets and sockets need only the weapon's own matrix
 
     // shield on the left forearm
     if (this.shield && hold.shieldPos) {
@@ -521,7 +531,7 @@ export class Animator {
       _m2.copy(c.root.matrixWorld).invert().multiply(_m);
       _m2.decompose(this.shield.position, this.shield.quaternion, this.shield.scale);
       this.shield.scale.set(1, 1, 1);
-      this.shield.updateMatrixWorld(true);
+      selfWorld(this.shield);
     }
 
     // hand targets
@@ -583,7 +593,7 @@ function smooth(t) { return t * t * (3 - 2 * t); }
 const _sA = new THREE.Vector3(), _sB = new THREE.Vector3(), _sC = new THREE.Vector3(), _sq = new THREE.Quaternion(), _se = new THREE.Euler();
 function reachShoulder(shoulder, upper, fore, hand, target, side, weight) {
   shoulder.quaternion.set(0, 0, 0, 1);
-  shoulder.updateMatrixWorld(true);
+  chainWorld(shoulder, upper, fore, hand);
   _sA.setFromMatrixPosition(upper.matrixWorld);
   _sB.setFromMatrixPosition(fore.matrixWorld);
   _sC.setFromMatrixPosition(hand.matrixWorld);
@@ -594,7 +604,7 @@ function reachShoulder(shoulder, upper, fore, hand, target, side, weight) {
   const a = Math.min(0.8, (d - reach) / Math.max(0.05, arm)) * weight;
   _sq.setFromEuler(_se.set(0, side * a, side * a * 0.35, 'XYZ'));
   shoulder.quaternion.copy(_sq);
-  shoulder.updateMatrixWorld(true);
+  chainWorld(shoulder, upper, fore, hand);
 }
 
 // Sample every track of a clip (identity for joints without one) into a pose.

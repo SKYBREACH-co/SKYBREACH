@@ -237,6 +237,33 @@ Mercer calls the Sky Lounge secure and the EXEC phase begins (the stealth layer 
 not). Up stair A to floor 62: four glass meeting rooms along the north side, open-plan desks east and west, reception,
 and Rook's corner office in the south-east. Rook greets the squad on the PA when it reaches the floor.
 
+**The furnishings.** Every room in the tower is fitted out, and no two alike (all procedural, merged per material so a
+floor's furniture costs about a dozen draw calls; it dims with the lights in the power cut):
+
+- **Floor 62.** The four meeting rooms: the boardroom (a walnut table for eight, leather chairs, a screen at its head,
+  a drinks credenza), the video-conference room (round table, the screen with its camera bar), the huddle room (two
+  sofas face to face, a whiteboard, a standing table) and the model room (the tower's model in a glass case, a plan
+  chest, an easel with the elevation). Between them a coffee point (counter, coffee machine, island with stools,
+  fridge, bins); north of the core a breakout lounge with art on the core wall and the print corner; a task chair and
+  clutter on every desk; low credenzas and plants along the windows; the partners' lounge in the south-west (a
+  double-sided library wall, a chesterfield and club chairs, a billiard table under green pendants, a drinks cabinet);
+  the visitors' lounge behind reception facing a print on the HALCYON wall; and in Rook's office visitors' chairs, a
+  credenza, a globe and a floor lamp.
+- **Floor 63.** A workshop (bench and pegboard, tool chest, racking, gas cylinder cage, drums on a spill pallet), the
+  sectional water tank and the sprinkler pumps, an air handler ducted out through the facade, the house transformer in
+  its cage with the UPS strings, and the engineers' corner between the chillers (desk with the BMS on screen, rota
+  board, lockers, a brew counter, a tired sofa).
+- **Floor 61.** The VIP gallery over the kitchen (balustrades of breakable glass, a table laid for ten with
+  candelabras, a champagne counter, two lounge corners), window benches along the wings, planters on the balcony.
+- **The kitchen.** Quarry tiles, the cook line (burners, pans and stock pots, ovens, the canopy hood), the prep line
+  (boards, sinks, a plate gantry), the pass with its heat lamps and tickets, two-door fridges and stock shelving.
+- **Floor 59.** CRAC units, the gas suppression bank, boxed servers, a crash cart, the UPS string and a battery rack,
+  spares shelving and an engineers' bench; in the security office lockers, a brew counter and fridge, the guards' rota,
+  a table and a coat stand.
+- **Both stair wells.** Handrails on every flight, the floor number on each landing, a hose cabinet by each door.
+
+In dev builds (`?dev`) a piece whose footprint lands on a wall, glass or another piece is reported in the console.
+
 - **Rook's access card.** Behind his desk, hold F for 1 s: the top drawer runs out and you take the card (+200).
 - **The CCTV wall.** Twelve screens on the office's west wall show the four security cameras on floor 59 (the vault,
   the hall's west and east aisles, and the lift lobby), live at low resolution and 5 frames a second (2 on Low), with

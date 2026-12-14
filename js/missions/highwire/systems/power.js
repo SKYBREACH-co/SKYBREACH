@@ -44,7 +44,7 @@ export class PowerSystem {
     for (let i = 0; i < N_POINTS; i++) { const l = new THREE.PointLight('#ffffff', 0, 10, 1.4); l.position.set(0, -60, 0); this.points.push(l); }
     root.add(this.hemi, ...this.points);
     this.rigs = { f63: w.plant.rig, f62: w.exec.rig, f59: w.vault.rig, shaft: w.shaft.rig };
-    this.interiors = [w.plant, w.exec, w.shaft, w.vault];
+    this.interiors = [w.plant, w.exec, w.shaft, w.vault, w.furniture].filter(Boolean);
     this.loungeK = 0;
     this.zone = 'out';
     this.reset();

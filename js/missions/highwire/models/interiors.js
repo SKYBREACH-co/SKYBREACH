@@ -901,8 +901,8 @@ function screenTexture(seed) {
 }
 
 /**
- * Floor 62: four tempered-glass meeting rooms along the north side, open-plan desks in the west and east zones
- * (instanced, low cover), the reception desk with the HALCYON wall behind it, and Rook's corner office (south-east):
+ * Floor 62: four tempered-glass meeting rooms along the north side (furnished in furnish.js), open-plan desks in the west
+ * and east zones (instanced, low cover; their chairs and clutter in furnish.js), the reception desk with the HALCYON wall behind it, and Rook's corner office (south-east):
  * glass on two sides, a panelled west wall carrying the 12-screen CCTV wall, the big desk with its drawer and the access
  * card, the whisky decanter, a sofa and a desk lamp. Returns { group, office: { card, setDrawer(k), setCard(on) },
  * cctv: the 12 screen meshes (the CCTV system gives them their feeds), rig, setPower(k) }.
@@ -922,13 +922,11 @@ export function buildExec(space, groups) {
   const glassFrame = mat({ colour: '#2b2e33', roughness: 0.5, metalness: 0.7 });
   const frames = [], wood = mat({ colour: '#ffffff', roughness: 0.55 }, { map: woodTexture() }), woodG = [];
   const steel = mat({ colour: '#9da3a8', roughness: 0.4, metalness: 0.8 }), steelG = [];
-  const fabric = mat({ colour: '#3b3f47', roughness: 0.95 }), fabricG = [];
   const black = mat({ colour: '#141518', roughness: 0.45, metalness: 0.3 }), blackG = [];
   const white = mat({ colour: '#e9e7e2', roughness: 0.6 }), whiteG = [];
   // ---- the meeting rooms: glass fronts with a door gap, glass sides to the curtain wall, a table along the west side
   const M = EX.MEETING, GH = EX.GLASS_H, GP = EX.GLASS_PANEL, D = EX.ROOM_DOOR;
   const edgeZ = (x) => -Math.min(20.5, 2 * TW.HALF - TW.CHAMFER - 0.71 - Math.abs(x)) + 0.12;
-  const roomScreens = [];
   M.x.forEach((cx, i) => {
     const x0 = cx - M.w / 2, x1 = cx + M.w / 2, zf = M.z[1];
     const dc = cx + (cx < 0 ? 1.8 : -1.8);
@@ -939,25 +937,12 @@ export function buildExec(space, groups) {
     // over the door: a glass transom's frame; a frameless glass door standing open against the front
     frames.push(box(D, 0.06, 0.08, [dc, y0 + 2.2, zf]), box(D + 0.1, GH - 2.2, 0.03, [dc, y0 + 2.2 + (GH - 2.2) / 2, zf]));
     lev.box(dc - D / 2, dc + D / 2, y0 + 2.17, y0 + GH, zf - 0.05, zf + 0.05, 'plastic', { kind: 'frame' });
-    // the table (N-S along the west half) and its chairs
-    const tx = cx - 1.5, tz = (zf + edgeZ(cx)) / 2;
-    woodG.push(box(1.2, 0.05, 3.2, [tx, y0 + 0.74, tz]));
-    steelG.push(box(0.12, 0.7, 2.2, [tx, y0 + 0.36, tz]), box(0.9, 0.04, 0.5, [tx, y0 + 0.02, tz - 0.9]), box(0.9, 0.04, 0.5, [tx, y0 + 0.02, tz + 0.9]));
-    lev.solid(tx - 0.6, tx + 0.6, tz - 1.6, tz + 1.6, 0.76, 'plastic', CELL.LOW);
-    for (const dz of [-1.1, 0, 1.1]) for (const sx of [-1, 1]) {
-      const chx = tx + sx * 0.95;
-      fabricG.push(box(0.48, 0.08, 0.48, [chx, y0 + 0.47, tz + dz]), box(0.08, 0.5, 0.46, [chx + sx * 0.24, y0 + 0.75, tz + dz]));
-      blackG.push(cyl(0.025, 0.025, 0.42, [chx, y0 + 0.22, tz + dz], null, 6), box(0.5, 0.03, 0.05, [chx, y0 + 0.02, tz + dz]), box(0.05, 0.03, 0.5, [chx, y0 + 0.02, tz + dz]));
-    }
-    // a wall screen at the table's head (on the curtain wall side)
-    roomScreens.push(box(1.6, 0.92, 0.02, [tx, y0 + 1.5, edgeZ(cx) + 0.25]));
-    blackG.push(box(1.66, 0.98, 0.04, [tx, y0 + 1.5, edgeZ(cx) + 0.22]));
+    // each room's furniture is its own (the boardroom, the video-conference room, the huddle room, the model room):
+    // see furnish.js
   });
-  group.add(new THREE.Mesh(BAG.add(merge(roomScreens)), pw.mat(mat({ colour: '#ffffff', roughness: 0.3 }, { map: screenTexture(41) }), 0.02)));
   // ---- open-plan desks (instanced): blocks of four (two facing two) in four rows in each zone, screens between them
   const deskGeo = BAG.add(merge([box(1.6, 0.04, 0.8, [0, 0.73, 0]), box(0.04, 0.71, 0.74, [-0.77, 0.355, 0]), box(0.04, 0.71, 0.74, [0.77, 0.355, 0]), box(1.5, 0.35, 0.02, [0, 0.45, 0.36])]));
   const monGeo = BAG.add(merge([box(0.58, 0.34, 0.02, [0, 1.06, 0.18]), box(0.04, 0.2, 0.04, [0, 0.84, 0.2]), box(0.22, 0.015, 0.16, [0, 0.755, 0.2])]));
-  const chairGeo = BAG.add(merge([box(0.5, 0.08, 0.48, [0, 0.47, -0.55]), box(0.46, 0.55, 0.07, [0, 0.82, -0.8]), cyl(0.025, 0.025, 0.42, [0, 0.24, -0.55], null, 6), box(0.56, 0.03, 0.06, [0, 0.03, -0.55]), box(0.06, 0.03, 0.56, [0, 0.03, -0.55])]));
   const deskXf = [];
   for (const [zx0, zx1, zz0, zz1] of EX.DESK_ZONES) {
     const cxz = (zx0 + zx1) / 2;
@@ -977,7 +962,6 @@ export function buildExec(space, groups) {
   };
   instanced(deskGeo, white, deskXf);
   instanced(monGeo, pw.mat(mat({ colour: '#ffffff', roughness: 0.3 }, { map: screenTexture(43) }), 0.02), deskXf);
-  instanced(chairGeo, fabric, deskXf, 0.7);
   // ---- reception: the counter facing the lifts, the HALCYON wall behind it
   const R = EX.RECEPTION, rz = R.z;
   woodG.push(box(R.x[1] - R.x[0], 1.1, 0.7, [0, y0 + 0.55, rz]), box(R.x[1] - R.x[0] + 0.1, 0.04, 0.85, [0, y0 + 1.12, rz - 0.05]));
@@ -1064,10 +1048,12 @@ export function buildExec(space, groups) {
   for (const sx of [-1, 1]) { const s = new THREE.Mesh(BAG.add(new THREE.PlaneGeometry(0.42, 0.16)), exitMat); s.position.set(sx * 8.13, y0 + 2.45, -3); s.rotation.y = sx * Math.PI / 2; group.add(s); }
   // ---- merge
   group.add(new THREE.Mesh(BAG.add(merge(frames)), glassFrame), new THREE.Mesh(BAG.add(merge(woodG)), wood), new THREE.Mesh(BAG.add(merge(steelG)), steel),
-    new THREE.Mesh(BAG.add(merge(fabricG)), fabric), new THREE.Mesh(BAG.add(merge(blackG)), black), new THREE.Mesh(BAG.add(merge(whiteG)), white));
+    new THREE.Mesh(BAG.add(merge(blackG)), black), new THREE.Mesh(BAG.add(merge(whiteG)), white));
   let drawerK = 0;
   return {
     group, cctv,
+    /** The open-plan desks: [x, z, yaw, jitter] each (furnish.js gives each its chair, turned by the jitter, and clutter). */
+    desks: deskXf,
     office: {
       card, drawer,
       /** Where you stand to open the drawer (behind the desk, Rook's side) and the drawer itself. */

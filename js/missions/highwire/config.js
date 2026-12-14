@@ -263,10 +263,26 @@ export const HW = {
     BREATH_DEG: 0.4, BREATH_HZ: 0.25, BREATH_Y: 0.2, BREATH_YHZ: 0.5, HELI_K: 0.6,
     HEART_EVERY: 0.8, HEART_FAST: 0.55, HEART_FAST_T: 4, HEART_BUMP: 0.08, HEART_DEG: 0.15,
     BOLT: 1.2, MAG: 5, RELOAD: 3.0, DAMAGE: 150, SPARE: 4,
-    TURN_MULT: 0.25,
     SPOT_RANGE: 250, SPOT_TIME: 3, SPOT_FOV: 100, LIGHTNING_SPOT: 4, LIGHTNING_T: 0.3,
     NEAR_SUSPICIOUS: 4, NEAR_ALARM: 2, DOT_RANGE: 450,
-    ECHOES: [0.3, 0.7]
+    ECHOES: [0.3, 0.7],
+    // A stabilised sight: the reticle holds the world point under it while Wraith 1 orbits, turns and heaves, so the
+    // player aims at the roof, not against the helicopter. LOCK_R: the range held when nothing is under the reticle.
+    LOCK_R: 130,
+    // the scope gathers light: the exposure while it is up, as a factor (a dark figure on a dark roof reads at 120 m)
+    SCOPE_EXPOSURE: 1.9,
+    // Assists by difficulty. sway: on the breathing and heartbeat part of the sway; heli: on HELI_K (the airframe's
+    // part); inherit: how much of the helicopter's velocity a round carries; turn: the scoped turn-rate factor (the
+    // keys ramp to 220 deg/s unscoped); cone: degrees round a sentry where the assists act; friction: the turn-rate
+    // factor inside the cone; follow: how much of a walking sentry's motion the reticle follows inside the cone;
+    // pull: the rate (1/s) the reticle drifts to his chest inside the cone; bend: degrees within which a round
+    // fired goes to his head or chest (the sway's last fraction forgiven); hull: on each hit Wraith 1 takes;
+    // spot: on the rate a sentry's spot meter fills.
+    ASSIST: {
+      recruit: { sway: 0.25, heli: 0.12, inherit: 0, turn: 0.12, cone: 2.2, friction: 0.4, follow: 1, pull: 1.6, bend: 0.6, hull: 0.35, spot: 0.4 },
+      operator: { sway: 0.5, heli: 0.4, inherit: 0, turn: 0.14, cone: 1.6, friction: 0.55, follow: 0.8, pull: 0.6, bend: 0.3, hull: 0.6, spot: 0.6 },
+      tierOne: { sway: 1, heli: 1, inherit: 1, turn: 0.18, cone: 1.0, friction: 0.8, follow: 0, pull: 0, bend: 0, hull: 1, spot: 1 }
+    }
   },
 
   // ---------------------------------------------------------------- the rooftop sentries (OVERWATCH)

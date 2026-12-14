@@ -94,19 +94,34 @@ door, F again in the cabin to start the mission, C to climb out, and Tab for the
 
 | Key | Action |
 | --- | --- |
-| I J K L | Aim (a quarter of the speed while scoped) |
+| I J K L | Aim (an eighth to a sixth of the speed while scoped, slower still over a sentry) |
 | U | Scope (6x; hold, or toggle in Settings) |
 | Space | Fire (bolt action: 1.2 s between shots, 5 rounds, 4 spare magazines) |
 | Shift | Hold your breath while scoped: sway drops to a fifth for up to 4 s, then the shakes for 2 s |
 | R | Reload (3 s) |
 | M | Tag the sentry under the reticle for the squad (Hawk calls its side of the roof) |
 
-The rounds are real projectiles: they start with the helicopter's own 8.5 m/s, so lead your shots against its motion
-(about 10 mils at 130 m), and the wind drifts them a little. On Recruit and Operator a red dot in the scope shows where a
-round fired now would land at the range under the reticle; Tier One has none. A sentry who keeps Wraith 1 in view for
-about 6 s at 120 m (much quicker in a lightning flash), or a miss landing within 2 m of one, sends the tower to Alarm; a
-miss within 4 m makes him suspicious. After an Alarm the sentries fire on Wraith 1: its hull (top centre) losing all 100
-points fails the mission and restarts the orbit. The phase ends when every sentry is down or the second lap is flown.
+The sight is stabilised: whatever is under the reticle stays there while Wraith 1 circles, turns and heaves, so you aim
+at the roof, not against the helicopter. The scope also gathers light (the roof reads brighter through it).
+
+The rounds are real projectiles, and the wind drifts them a little. How much help the door gives depends on the
+difficulty:
+
+| | Recruit | Operator | Tier One |
+| --- | --- | --- | --- |
+| Sway from the helicopter and your breathing | very little | half | full |
+| Round carries Wraith 1's 8.5 m/s (lead about 10 mils at 130 m) | no | no | yes |
+| Red dot where a round fired now would land | yes | yes | no |
+| Reticle slows over a sentry (blue brackets) | yes | yes | a little |
+| Reticle follows a walking sentry and drifts to his chest | yes | partly | no |
+| A round within this of his head or chest goes to it | 0.6° | 0.3° | none |
+| Sentries' spotting speed | 0.4× | 0.6× | 1× |
+| Damage to Wraith 1 per hit | 0.35× | 0.6× | 1× |
+
+A sentry who keeps Wraith 1 in view long enough (about 6 s at 120 m on Tier One, much quicker in a lightning flash), or a
+miss landing within 2 m of one, sends the tower to Alarm; a miss within 4 m makes him suspicious. After an Alarm the
+sentries fire on Wraith 1: its hull (top centre) losing all 100 points fails the mission and restarts the orbit. The
+phase ends when every sentry is down or the second lap is flown.
 
 **Fast-rope (from Wraith 1's side doors to the helipad):**
 

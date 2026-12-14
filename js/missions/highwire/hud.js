@@ -397,6 +397,14 @@ export class HighwireHud {
       g.fillStyle = 'rgba(255,60,40,0.95)'; g.beginPath(); g.arc(x, y, 2.6, 0, Math.PI * 2); g.fill();
       g.strokeStyle = 'rgba(255,60,40,0.5)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, 5.5, 0, Math.PI * 2); g.stroke();
     }
+    // a sentry inside the assist cone: four small brackets round the centre (the sight is holding him)
+    if (sc.lock) {
+      const a = 10, b = 5;
+      g.strokeStyle = 'rgba(86,216,255,0.85)'; g.lineWidth = 1.5;
+      g.beginPath();
+      for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { g.moveTo(cx + sx * a, cy + sy * (a - b)); g.lineTo(cx + sx * a, cy + sy * a); g.lineTo(cx + sx * (a - b), cy + sy * a); }
+      g.stroke();
+    }
     // hit marker
     if (sc.hit && G.realTime - sc.hit.t < 0.25) {
       g.strokeStyle = sc.hit.kill ? 'rgba(255,70,50,0.95)' : 'rgba(255,255,255,0.9)'; g.lineWidth = 2;

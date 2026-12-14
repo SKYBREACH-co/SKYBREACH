@@ -234,7 +234,7 @@ export class SentryBrain {
       let rate = (1 / SN.SPOT_TIME) * clamp(1 - dist / SN.SPOT_RANGE, 0, 1);
       if (G.world.tower.storm.flash > 0.3) rate *= SN.LIGHTNING_SPOT;
       if (this.mode === 'suspicious') rate *= SE.SUSPICIOUS_SPOT;
-      this.meter += rate * dt;
+      this.meter += rate * dt * (SN.ASSIST[G.difficulty] || SN.ASSIST.operator).spot;
     } else this.meter = Math.max(0, this.meter - SE.SPOT_DECAY * dt);
     this.seeing = seeing;
     if (this.meter >= 1) this.raise('spotted');

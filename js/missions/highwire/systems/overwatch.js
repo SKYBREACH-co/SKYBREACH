@@ -15,13 +15,17 @@ import { BAG } from '../models/kit.js';
 
 const S = HW.sniper, HE = HW.heli, SE = HW.sentry;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3(), _n = new THREE.Vector3(), _t = new THREE.Vector3();
-const _q = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _iv = new THREE.Vector3();
 const _hit = { normal: new THREE.Vector3(), point: new THREE.Vector3(), curtains: [] };
 const TAU = Math.PI * 2;
 
 // Kneeling places along Wraith 1's left door, in the body frame (one per squad slot): eye position, leaning out
 export const DOOR_SPOTS = [[-0.98, 1.36, -0.62], [-0.98, 1.36, 0.5], [-0.72, 1.48, -0.08], [-0.72, 1.48, 0.95]];
 const DOOR_YAW = Math.PI / 2, YAW_RANGE = 82 * DEG, PITCH_LIMITS = [-62, 28];
+/** This difficulty's help at the door (HW.sniper.ASSIST). */
+export function sniperAssist() { return S.ASSIST[G.difficulty] || S.ASSIST.operator; }
+/** The velocity a round fired from `heli` carries at this difficulty (null: none). */
+export function inheritVel(heli, out = _iv) { const k = sniperAssist().inherit; return k && heli ? out.copy(heli.vel).multiplyScalar(k) : null; }
 
 // ---------------------------------------------------------------- tracers
 /** Short glowing streaks for rounds in flight (the sentries' fire at the helicopter, and your own round's trace). */
@@ -71,7 +75,9 @@ export class Sniper {
   constructor(ow) {
     this.ow = ow; this.reset(); this.pred = {};
     // The shooter braces against the helicopter's roll and pitch: the view hangs from a mount that rides the door
-    // and turns with the helicopter's heading only. The airframe's motion comes back through the sway formula at 0.6.
+    // and turns with the helicopter's heading only. The airframe's motion comes back through the sway formula at 0.6
+    // (less on the easier difficulties), and the stabilised sight holds the world point under the reticle while the
+    // mount moves (stabilise()).
     this.mount = new THREE.Object3D();
     this.mount.rotation.order = 'YXZ';
     this.mount.matrixAutoUpdate = true;
@@ -86,7 +92,7 @@ export class Sniper {
     this.sway = { x: 0, y: 0 };
     this.t = Math.random() * 10;
     this.dot = null; this.range = 0;
-    this.hit = null;
+    this.hit = null; this.stick = null;
     this.active = false;
   }
   get vm() { return G.combat ? G.combat.vm : null; }
@@ -97,6 +103,7 @@ export class Sniper {
     this.eye = new THREE.Vector3(...DOOR_SPOTS[spot % DOOR_SPOTS.length]);
     this.active = true;
     p.c.root.visible = false;
+    this.exposure = G.render ? G.render.r.toneMappingExposure : 1;
     this.updateMount();
     G.rig.setMode('first', { space: this.mount, yaw: DOOR_YAW, pitch: -14 * DEG, fov: G.settings.fov || CONFIG.camera.FP_FOV, blend: 0.6, pitchLimits: PITCH_LIMITS });
     G.rig.target.set(0, 0, 0); G.rig.offsetLocal.set(0, 0, 0); G.rig.bob.set(0, 0, 0);
@@ -112,7 +119,7 @@ export class Sniper {
     G.rig.kickPitch = 0; G.rig.kickYaw = 0; G.rig.lookMult = 1;
     if (this.breath.held) G.audio.sfx('hwBreathOut', { gain: 0.6 });
     this.breath.held = false;
-    if (G.render) G.render.lens.pulse.value = 0;
+    if (G.render) { G.render.lens.pulse.value = 0; G.render.setExposure(this.exposure); }
   }
 
   /** The mount: at the door's eye point on the airframe, turned to the helicopter's heading (no roll, no pitch). */
@@ -129,7 +136,7 @@ export class Sniper {
   step(p, dt) {
     const inp = G.input, rig = G.rig;
     this.t += dt;
-    this.updateMount();
+    this.stabilise(dt);
     // keep the view inside the door
     const dy = Math.atan2(Math.sin(rig.yaw - DOOR_YAW), Math.cos(rig.yaw - DOOR_YAW));
     rig.yaw = DOOR_YAW + clamp(dy, -YAW_RANGE, YAW_RANGE);
@@ -140,7 +147,8 @@ export class Sniper {
     this.ads = clamp(this.ads + (want && canScope ? 1 : -1) * dt / CONFIG.weapons.mr12.adsTime, 0, 1);
     this.scoped = this.ads > 0.9;
     if (this.scoped && !wasScoped) G.audio.sfx('hwScopeIn', { gain: 0.6 });
-    rig.lookMult = this.scoped ? S.TURN_MULT : 1;
+    const A = sniperAssist();
+    rig.lookMult = (this.scoped ? A.turn : 1) * (this.stick ? A.friction : 1);
     this.stepBreath(dt, inp);
     this.stepHeart(dt);
     // the bolt and the magazine
@@ -164,6 +172,52 @@ export class Sniper {
       else { G.audio.sfx('dryFire', { gain: 0.7 }); if (this.spares > 0) this.startReload(); }
     }
     if (inp.pressed('mark')) this.tag(p);
+  }
+  /**
+   * The stabilised sight. The point the player was aiming at (along the sight line as last drawn, at the range under
+   * the reticle) stays under the reticle when the mount moves on with the helicopter: the orbit's turn, its 8.5 m/s
+   * and the heave no longer drag the aim off a target. Scoped, a sentry inside the difficulty's assist cone holds the
+   * reticle a little (friction), and on Recruit and Operator it walks with him and drifts towards his chest.
+   */
+  stabilise(dt) {
+    const M = this.mount, rig = G.rig, A = sniperAssist();
+    _e.set(rig.pitch, rig.yaw, 0, 'YXZ');
+    _d.set(0, 0, -1).applyEuler(_e).applyQuaternion(M.quaternion);
+    const R = this.range > 3 ? this.range : S.LOCK_R;
+    const pt = _p.copy(M.position).addScaledVector(_d, R);
+    const tg = this.ads > 0.5 && !this.reload ? this.assistTarget(M.position, _d, A.cone * DEG) : null;
+    if (tg) {
+      const c = tg.chestAF(_t);
+      if (this.stick && this.stick.h === tg) {
+        if (A.follow) pt.addScaledVector(_n.subVectors(c, this.stick.last), A.follow);
+        this.stick.last.copy(c);
+      } else this.stick = { h: tg, last: c.clone() };
+      if (A.pull) {
+        _n.subVectors(c, M.position);
+        const rc = _n.length();
+        _n.multiplyScalar(R / (rc || 1)).add(M.position);
+        pt.lerp(_n, 1 - Math.exp(-A.pull * dt));
+      }
+    } else this.stick = null;
+    this.updateMount();
+    _n.subVectors(pt, M.position).applyQuaternion(_q.copy(M.quaternion).invert());
+    rig.yaw = Math.atan2(-_n.x, -_n.z);
+    rig.pitch = clamp(Math.atan2(_n.y, Math.hypot(_n.x, _n.z)), PITCH_LIMITS[0] * DEG, PITCH_LIMITS[1] * DEG);
+  }
+  /** The live sentry nearest the sight line inside `cone` (radians), by his chest or his head, or null. */
+  assistTarget(origin, dir, cone) {
+    let best = null, bestA = cone;
+    for (const h of G.hijackers) {
+      if (h.role !== 'sentry' || !h.hostile || h.alive === false) continue;
+      for (let i = 0; i < 2; i++) {
+        _w.subVectors(i ? h.headAF(_t) : h.chestAF(_t), origin);
+        const L = _w.length();
+        if (L < 5 || L > S.DOT_RANGE) continue;
+        const a = Math.acos(clamp(_w.dot(dir) / L, -1, 1));
+        if (a < bestA) { bestA = a; best = h; }
+      }
+    }
+    return best;
   }
   stepBreath(dt, inp) {
     const B = this.breath;
@@ -196,8 +250,9 @@ export class Sniper {
   stepSway(dt) {
     const h = this.heli, t = this.t;
     const heliRoll = ((h.roll || 0) - (h.bank || 0)) / DEG, heliPitch = (h.pitchSway || 0) / DEG;
-    const sx = heliRoll * S.HELI_K + S.BREATH_DEG * Math.sin(TAU * S.BREATH_HZ * t) + this.heartbeatPulse() * S.HEART_DEG;
-    const sy = heliPitch * S.HELI_K + S.BREATH_Y * Math.sin(TAU * S.BREATH_YHZ * t);
+    const A = sniperAssist(), hk = S.HELI_K * A.heli;
+    const sx = heliRoll * hk + (S.BREATH_DEG * Math.sin(TAU * S.BREATH_HZ * t) + this.heartbeatPulse() * S.HEART_DEG) * A.sway;
+    const sy = heliPitch * hk + S.BREATH_Y * Math.sin(TAU * S.BREATH_YHZ * t) * A.sway;
     const m = this.breathMult * lerp(0.5, 1, this.ads);
     this.sway.x = sx * m; this.sway.y = sy * m;
     // recoil: a spring that kicks the muzzle up and settles
@@ -224,6 +279,7 @@ export class Sniper {
   }
   shoot(p) {
     const origin = this.sight(_v, _d);
+    this.bend(origin, _d);
     const muzzle = _w.copy(origin).addScaledVector(_d, 0.6);
     this.mag--;
     this.next = G.time + S.BOLT;
@@ -240,6 +296,26 @@ export class Sniper {
     if (G.mission.stats) G.mission.stats.shots++;
     G.bus.emit('shot', { by: p.id, weapon: 'mr12' });
     if (this.mag === 0 && this.spares > 0) this.ow.after(S.BOLT * 0.8, () => { if (this.active && this.mag === 0) this.startReload(); });
+  }
+  /**
+   * Recruit and Operator: a round fired with a sentry's head or chest within the difficulty's `bend` (degrees) of the
+   * sight line goes to that point, the last of the sway forgiven. `dir` is turned in place.
+   */
+  bend(origin, dir) {
+    const lim = sniperAssist().bend * DEG;
+    if (!lim) return;
+    let best = null, bestA = lim;
+    for (const h of G.hijackers) {
+      if (h.role !== 'sentry' || !h.hostile || h.alive === false) continue;
+      for (let i = 0; i < 2; i++) {
+        const pt = i ? h.headAF(_t) : h.chestAF(_t);
+        _n.subVectors(pt, origin);
+        const L = _n.length();
+        const a = Math.acos(clamp(_n.dot(dir) / (L || 1), -1, 1));
+        if (a < bestA) { bestA = a; best = (best || new THREE.Vector3()).copy(_n).multiplyScalar(1 / L); }
+      }
+    }
+    if (best) dir.copy(best);
   }
   /** M: tag the sentry nearest the reticle (within 3 degrees); Hawk calls his side of the roof. */
   tag(p) {
@@ -272,10 +348,11 @@ export class Sniper {
       if (showVM) vm.frame(realDt, { ads: this.ads > 0.05 && !this.reload, adsTime: CONFIG.weapons.mr12.adsTime, speed: 0, running: false, crouch: true, stepPhase: 0, yaw: rig.yaw, pitch: rig.pitch, vx: 0, vz: 0 });
     }
     if (this.scoped) { rig.fov = rig.fovTarget = S.FOV; } else rig.fovTarget = lerp(base, base * 0.8, this.ads);
+    if (G.render) G.render.setExposure(this.exposure * (this.scoped ? S.SCOPE_EXPOSURE : 1));
     // the range under the reticle, and (Recruit and Operator) where a round fired now would land
     this.frameCount = (this.frameCount || 0) + 1;
     if (this.scoped && this.frameCount % 2 === 0) this.updateDot();
-    if (!this.scoped) this.dot = null;
+    if (!this.scoped) { this.dot = null; if (this.frameCount % 4 === 0) this.range = this.rangeUnder(this.sight(_v, _d), _d); }
     const info = p.ui.info;
     const storm = G.world.tower.storm, cam = rig.camera;
     const wind = storm.windAt(cam.position, _w);
@@ -285,25 +362,27 @@ export class Sniper {
       wind: { ang: Math.atan2(_n.x, -_n.z), speed: wind.length() },
       breath: this.breath.held ? 1 - this.breath.t / S.BREATH_MAX : this.breath.recover > 0 ? 0 : 1 - this.breath.t / S.BREATH_MAX, recovering: this.breath.recover > 0,
       mag: this.mag, magSize: S.MAG, spares: this.spares, reload: this.reload ? this.reload.t / S.RELOAD : 0, bolt: this.boltT >= 0 ? this.boltT / S.BOLT : 0,
-      hit: this.hit
+      hit: this.hit, lock: !!this.stick
     };
     if (G.render) G.render.lens.pulse.value = this.heart.fastT > 0 ? 0.25 * this.heartbeatPulse() : 0;
   }
-  updateDot() {
-    const origin = this.sight(_v, _d);
-    const sp = G.world.tower.space;
-    const env = sp.raycast(origin, _d, S.DOT_RANGE, _hit, { skipGlass: true });
+  /** The range to what is under the reticle (the tower, or a body within 0.6 m of the line); 0 for open sky. */
+  rangeUnder(origin, dir) {
+    const env = G.world.tower.space.raycast(origin, dir, S.DOT_RANGE, _hit, { skipGlass: true });
     let R = env ? env.t : 0;
-    const B = this.ow.ballistics;
-    // targets under the reticle count too
     for (const h of G.hijackers) {
       if (!h.alive) continue;
-      const c = h.chestAF(_t), rel = _n.subVectors(c, origin), along = rel.dot(_d);
-      if (along > 0 && (!R || along < R) && rel.addScaledVector(_d, -along).length() < 0.6) R = along;
+      const c = h.chestAF(_t), rel = _n.subVectors(c, origin), along = rel.dot(dir);
+      if (along > 0 && (!R || along < R) && rel.addScaledVector(dir, -along).length() < 0.6) R = along;
     }
-    this.range = R;
+    return R;
+  }
+  updateDot() {
+    const origin = this.sight(_v, _d);
+    const B = this.ow.ballistics;
+    const R = this.range = this.rangeUnder(origin, _d);
     if (!R || G.difficulty === 'tierOne') { this.dot = null; return; }
-    const pt = B.pointAtRange(origin, _d, this.heli.vel, R, this.pred);
+    const pt = B.pointAtRange(origin, _d, inheritVel(this.heli), R, this.pred);
     if (!pt) { this.dot = null; return; }
     // the predicted point on screen, as an offset from the reticle's centre in screen fractions
     const cam = G.rig.camera;
@@ -337,10 +416,10 @@ export class Overwatch {
   after(s, fn) { this.timers.push({ left: s, fn }); }
 
   // ---------------------------------------------------------------- rounds
-  /** An MR-12 round from the door: real projectile, the helicopter's velocity carried with it. */
+  /** An MR-12 round from the door: real projectile, the helicopter's velocity carried with it (Tier One; see ASSIST). */
   fireRound(origin, dir, heli, p) {
     const self = this;
-    const pr = this.ballistics.fire(origin, dir, heli.vel, {
+    const pr = this.ballistics.fire(origin, dir, inheritVel(heli), {
       by: p.id, weapon: 'mr12', damage: S.DAMAGE, head: CONFIG.weapons.mr12.head,
       onHit(r, tg, point, d) { self.onRoundHit(r, tg, point, d, p); },
       onImpact(r, point, normal, surface, d) { self.onRoundImpact(r, point, normal, surface, d); },
@@ -412,7 +491,7 @@ export class Overwatch {
     const cam = G.rig.camera.position;
     if (hit) {
       const hull = G.mission.highwire;
-      hull.wraith1Hull = Math.max(0, hull.wraith1Hull - HE.HIT_COST);
+      hull.wraith1Hull = Math.max(0, hull.wraith1Hull - HE.HIT_COST * sniperAssist().hull);
       this.after(d / HW.sentry.TRACER_SPEED, () => {
         G.audio.sfx('hwHullHit', { pos: heli.pos.clone().add(_t.set(Math.random() - 0.5, 1.2, Math.random() - 0.5)), gain: 0.9, rate: 0.9 + Math.random() * 0.2, ref: 3 });
         if (G.fx) G.fx.impact(end.clone(), dir.clone().negate(), 'steel', dir.clone(), { quiet: true, noHole: true });

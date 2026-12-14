@@ -52,6 +52,7 @@ const SETTINGS = [
   ['GAMEPLAY'],
   { k: 'aimAssist', t: 'Aim assist', o: [['off', 'Off'], ['low', 'Low'], ['high', 'High']], d: 'Slows and pulls your aim onto hostiles near the crosshair. Never onto civilians.' },
   { k: 'towAssist', t: 'Tow and crawl assist', toggle: true, d: 'Recruit and Operator only: steadier kiting on the line and an easier roof crawl.' },
+  { k: 'guide', t: 'Objective marker', toggle: true, d: 'Operation Highwire: a diamond on the way to the next objective (by the stairs when it is on another floor), and the last two hostiles of a floor.' },
   { k: 'adsToggle', t: 'Aim down sights', o: [[false, 'Hold'], [true, 'Toggle']] },
   { k: 'briefing', t: 'Briefing', o: [['full', 'Full'], ['short', 'Short']], d: 'Short starts the cutscene at the ramp opening.' },
   { k: 'gore', t: 'Gore', o: [['full', 'Full'], ['reduced', 'Reduced'], ['off', 'Off']], d: 'Reduced: no dismemberment, darker blood. Off: no blood, enemies collapse.' },

@@ -672,6 +672,16 @@ body.menu-open #hud { opacity: 0; transition: opacity 0.15s; }
 .hw-hawk b { display: block; font-size: calc(12px * var(--s)); letter-spacing: 0.2em; }
 .hw-hawk span { font-size: calc(11px * var(--s)); color: var(--dim); letter-spacing: 0.12em; }
 .hw-hawk.ready span { color: var(--green); }
+.hw-guide { inset: 0; transition: none; pointer-events: none; }
+.hw-guide .gd { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; }
+.hw-guide .gd.on { display: block; }
+.hw-guide .gd i { position: absolute; left: calc(-11px * var(--s)); top: calc(-11px * var(--s)); width: calc(22px * var(--s)); height: calc(22px * var(--s)); box-sizing: border-box; border: calc(2px * var(--s)) solid var(--cyan); background: rgba(86, 216, 255, 0.18); transform: rotate(45deg); filter: drop-shadow(0 0 3px #000); }
+.hw-guide .gd em { position: absolute; left: -130px; top: calc(17px * var(--s)); width: 260px; text-align: center; font: 600 calc(11px * var(--s)) var(--mono); color: var(--cyan); font-style: normal; letter-spacing: 0.04em; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
+.hw-guide .gd.l em { left: -12px; text-align: left; }
+.hw-guide .gd.r em { left: -248px; text-align: right; }
+.hw-guide .gd.edge i { animation: livepulse 0.8s steps(2) infinite; }
+.hw-guide .gf { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.hw-guide .gf i { position: absolute; left: calc(-6px * var(--s)); top: calc(-8px * var(--s)); width: 0; height: 0; border-left: calc(6px * var(--s)) solid transparent; border-right: calc(6px * var(--s)) solid transparent; border-top: calc(9px * var(--s)) solid var(--red); filter: drop-shadow(0 0 2px #000); }
 .hw-frags { inset: 0; transition: none; pointer-events: none; }
 .hw-frags .fg { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .hw-frags .fg svg { position: absolute; left: calc(-16px * var(--s)); top: calc(-16px * var(--s)); width: calc(32px * var(--s)); height: calc(32px * var(--s)); filter: drop-shadow(0 0 3px #000); animation: livepulse 0.5s steps(2) infinite; }

@@ -30,7 +30,7 @@ const OUTSIDE = new Set(['hwFastrope', 'hwNet', 'hwDowned', 'hwRappel', 'hwBreac
 const MARKED = new Set(['hwRappel', 'hwBreach', 'hwInside', 'hwShaft']);
 // the states whose rope panel shows (the facade rappel; the shaft, with the sill in place of the window)
 const ROPE_PANEL = new Set(['hwRappel', 'hwShaft']);
-const _p = new THREE.Vector3();
+const _p = new THREE.Vector3(), _v = new THREE.Vector3();
 const MIL = 0.18 / Math.PI;    // one milliradian in degrees (0.0573)
 
 /** Which objective each phase is working on (PLANT is the optional power cut). */
@@ -105,6 +105,10 @@ export class HighwireHud {
     // live frags
     this.frags = [];
     this.fragRoot = mk('hw-frags');
+    // the way on (systems/guide.js): the objective's diamond, and the last hostiles of a floor
+    this.guideRoot = mk('hw-guide');
+    this.guideGoal = el('div', 'gd'); this.guideGoal.innerHTML = '<i></i><em></em>'; this.guideRoot.appendChild(this.guideGoal);
+    this.guideFoes = [];
     // a fall: black, YOU FELL
     const fell = mk('hw-fell');
     fell.innerHTML = '<b>YOU FELL</b><span></span>';
@@ -183,6 +187,43 @@ export class HighwireHud {
     this.updateAltitude(on && G.phase === 'FINALE');
     this.updateHawk(on && HAWK_PHASES.has(G.phase) && HAWK_STATES.has(p.state));
     this.updateFrags(on && (p.state === 'hwInside' || p.state === 'hwRoof'));
+    this.updateGuide(p, on && G.settings.guide !== false && (p.state === 'hwInside' || p.state === 'hwRoof'));
+  }
+  /** A TF point to the screen, mirrored and pushed to the edge when behind the camera: [x, y, onScreen]. */
+  toScreen(pos, m) {
+    const cam = G.rig.camera, W = window.innerWidth, H = window.innerHeight;
+    _p.copy(pos).project(cam);
+    let x = _p.x, y = _p.y;
+    const behind = _p.z > 1;
+    if (behind) { x = -x; y = -y; const k = 1 / Math.max(Math.abs(x), Math.abs(y), 1e-3); x *= k; y *= k; }
+    const inside = !behind && Math.abs(x) < 1 && Math.abs(y) < 1;
+    return [clamp((x * 0.5 + 0.5) * W, m, W - m), clamp((-y * 0.5 + 0.5) * H, m, H - m), inside];
+  }
+  updateGuide(p, on) {
+    const marks = on && G.phases && G.phases.guide ? G.phases.guide.marks(p) : null;
+    const g = marks && marks.goal, e = this.guideGoal;
+    if (g) {
+      const [x, y, inside] = this.toScreen(g.pos, 48);
+      e.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
+      setText(e.lastChild, g.label + ' · ' + Math.round(g.dist) + ' M');
+      e.classList.toggle('edge', !inside);
+      // the label kept on the screen beside the left and right edges
+      const W = window.innerWidth;
+      e.classList.toggle('l', x < 150); e.classList.toggle('r', x > W - 150);
+    }
+    show(e, !!g);
+    let n = 0;
+    if (marks) for (const h of marks.hostiles) {
+      _v.set(h.pos.x, (h.floorY ?? h.pos.y) + 2.05, h.pos.z);
+      const [x, y] = this.toScreen(_v, 30);
+      let f = this.guideFoes[n];
+      if (!f) { f = this.guideFoes[n] = el('div', 'gf'); f.innerHTML = '<i></i>'; this.guideRoot.appendChild(f); }
+      n++;
+      f.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
+      f.style.display = '';
+    }
+    for (let i = n; i < this.guideFoes.length; i++) this.guideFoes[i].style.display = 'none';
+    show(this.guideRoot, !!g || n > 0);
   }
 
   // ---------------------------------------------------------------- floor 59's drill, Hawk, frags
@@ -505,6 +546,7 @@ export class HighwireHud {
     if (this.els) for (const n of Object.values(this.els)) if (n.parentNode && n.classList && n.classList.contains('hx')) n.remove();
     if (this.markRoot) this.markRoot.remove();
     if (this.fragRoot) this.fragRoot.remove();
-    this.els = null; this.marks = []; this.markRoot = null; this.frags = []; this.fragRoot = null;
+    if (this.guideRoot) this.guideRoot.remove();
+    this.els = null; this.marks = []; this.markRoot = null; this.frags = []; this.fragRoot = null; this.guideRoot = null; this.guideFoes = [];
   }
 }

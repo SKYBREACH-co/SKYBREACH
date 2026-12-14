@@ -145,9 +145,9 @@ function subtreeHas(b, names) { if (names.has(b.name)) return true; for (const c
 // keeping the cloth's shading and stitching from the original. Built on first use, then cached.
 const CAMO_TILES = [[0, 0, 1024, 1024], [1024, 0, 512, 512], [1024, 512, 512, 512]];   // in the 2048 x 1024 atlas
 const camoCache = {};
-function camoMaterial(id, colours) {
+function camoMaterial(id, colours, atlas = 'operator', tiles = CAMO_TILES) {
   if (camoCache[id]) return camoCache[id];
-  const base = SOLDIER.mats.operator, img = base.map && base.map.image;
+  const base = SOLDIER.mats[atlas], img = base.map && base.map.image;
   if (!img || !colours) return base;
   const W = img.width, H = img.height, k = W / 2048;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -165,7 +165,7 @@ function camoMaterial(id, colours) {
     const c = grid[(((y0 + 1) & 63) * N) + (x0 & 63)], d = grid[(((y0 + 1) & 63) * N) + ((x0 + 1) & 63)];
     return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
   };
-  for (const [tx, ty, tw, th] of CAMO_TILES) {
+  for (const [tx, ty, tw, th] of tiles) {
     const x0 = Math.round(tx * k), y0 = Math.round(ty * k), w = Math.round(tw * k), h = Math.round(th * k);
     const im = g.getImageData(x0, y0, w, h), d = im.data;
     const scale = 9 / (1024 * k);
@@ -188,7 +188,12 @@ function camoMaterial(id, colours) {
   return m;
 }
 
-/** opts.camo: { id, colours } for an operator's camo variant ('night' is the original atlas). */
+/**
+ * opts.camo: { id, colours } for an operator's camo variant ('night' is the original atlas).
+ * opts.parts: the model parts to show in place of the look's own (a hijacker in the operator's helmet, say).
+ * opts.paint: { id, colours, tiles } repaints tiles of the look's own atlas (indices into CAMO_TILES: 0 tops,
+ * 1 bottoms, 2 helmet) in the colours given, as camo does (a dark helmet for a hijacker atlas that never had one).
+ */
 export function attachSoldier(kind, joints, scaleRoot, jointOrder, opts = {}) {
   const S = SOLDIER, look = LOOKS[kind];
   if (!S || !look) return null;
@@ -205,11 +210,14 @@ export function attachSoldier(kind, joints, scaleRoot, jointOrder, opts = {}) {
   holder.rotation.y = Math.PI; holder.scale.setScalar(K);
   holder.add(inst);
   scaleRoot.add(holder);
-  const mat = kind === 'operator' && opts.camo && opts.camo.id !== 'night' ? camoMaterial(opts.camo.id, opts.camo.colours) : S.mats[look.atlas];
+  const mat = kind === 'operator' && opts.camo && opts.camo.id !== 'night' ? camoMaterial(opts.camo.id, opts.camo.colours)
+    : opts.paint ? camoMaterial(opts.paint.id, opts.paint.colours, look.atlas, opts.paint.tiles.map((i) => CAMO_TILES[i]))
+      : S.mats[look.atlas];
+  const parts = opts.parts || look.parts;
   inst.traverse((o) => {
     if (!o.isSkinnedMesh) return;
     o.material = mat;
-    o.visible = look.parts.includes(o.name);
+    o.visible = parts.includes(o.name);
     o.castShadow = true; o.frustumCulled = false;
   });
   const B = bonesByName(inst);

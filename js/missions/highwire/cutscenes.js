@@ -473,6 +473,13 @@ export class HighwireCine {
   buildGala() {
     const g = this.w.floors.f60, rng = mulberry32(2310);
     const guests = [], staff = [], mercs = [];
+    // the kneeling hostages (systems/guests.js) are the gameplay's: out of sight while the gala is still a party
+    const crowd = G.passengers && G.passengers.group;
+    if (crowd) { crowd.visible = false; this.props.push({ dispose: () => { crowd.visible = true; } }); }
+    // and so are the mission's own hostiles at their posts (the lounge guards would stand among the guests)
+    const posted = (G.hijackers || []).filter((h) => h.c && h.c.root.visible);
+    for (const h of posted) h.c.root.visible = false;
+    this.props.push({ dispose: () => { for (const h of posted) if (h.c) h.c.root.visible = true; } });
     const rows = [12.6, 13.6, 14.6, 15.6, 16.6];
     let n = 0;
     for (const z of rows) for (let i = 0; i < 7 && n < C.GALA_GUESTS; i++, n++) {
@@ -497,6 +504,27 @@ export class HighwireCine {
     const flute = new THREE.Mesh(BAG.add(fluteGeo()), fluteMat);
     marsh.c.joints.handR.add(flute); flute.position.set(0, -0.08, 0.02); flute.rotation.x = Math.PI;
     marsh.props.push(flute);
+    // the chatting guests hold flutes the same way (dropped when the shooting starts)
+    const fluteG = flute.geometry;
+    for (const a of guests) {
+      const f = new THREE.Mesh(fluteG, fluteMat);
+      a.c.joints.handR.add(f); f.position.set(0, -0.08, 0.02); f.rotation.x = Math.PI;
+      a.flute = f;
+    }
+    // the serving staff carry trays of champagne on their left palms: the tray rides on the chest joint where the
+    // staffTray pose holds the palm (level with the chest, which that pose keeps upright)
+    const trayM = new THREE.MeshStandardMaterial({ color: '#c9c9c4', roughness: 0.25, metalness: 0.9 });
+    const serveGeo = BAG.add(new THREE.CylinderGeometry(0.17, 0.16, 0.012, 22));
+    staff.forEach((a, i) => {
+      if (i < 2) return;
+      const t = new THREE.Group();
+      t.add(new THREE.Mesh(serveGeo, trayM));
+      for (let k = 0; k < 4; k++) { const f = new THREE.Mesh(fluteG, fluteMat); f.position.set(Math.cos(k * 1.7 + i) * 0.095, 0.006, Math.sin(k * 1.7 + i) * 0.095); t.add(f); }
+      t.position.set(-0.25, 0.045, -0.37);
+      a.c.joints.chest.add(t);
+      a.tray = t;
+    });
+    this.props.push({ dispose: () => { trayM.dispose(); for (const a of [...guests, ...staff]) { if (a.flute) a.flute.removeFromParent(); if (a.tray) a.tray.removeFromParent(); } } });
     // Rook and the mercenaries wait in the kitchen behind the service doors: always in the scene (hidden by its walls)
     // so their lights and materials are compiled with everything else and nothing recompiles when they burst out
     const rook = Actor.build('rook', 77, g).at(-6.2, Y0, -9.3, Math.PI / 2);
@@ -512,8 +540,7 @@ export class HighwireCine {
     this.actors.push(...guests, ...staff, marsh, rook, ...mercs);
     // the tray with the pistol under its napkin, carried to the table by the stage
     const tray = new THREE.Group();
-    const trayM = new THREE.MeshStandardMaterial({ color: '#c9c9c4', roughness: 0.25, metalness: 0.9 });
-    tray.add(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 0.015, 24), trayM));
+    tray.add(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 0.015, 24), trayM.clone()));
     const pistol = buildWeapon('p9'); pistol.rotation.set(0, 1.1, Math.PI / 2); pistol.position.set(0, 0.03, 0); tray.add(pistol);
     const napkin = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.28, 4, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#f4f2ec', roughness: 0.9, side: THREE.DoubleSide }));
     const napPivot = new THREE.Group(); napPivot.position.set(-0.15, 0.07, 0); napkin.position.set(0.15, 0, 0); napPivot.add(napkin); tray.add(napPivot);
@@ -648,7 +675,8 @@ export class HighwireCine {
     // ---- 3. 14-24 s: inside, a slow dolly through the gala; Marsh's toast from the stage
     this.shot({ dur: 5, fov: 42, ease: 'linear', pos: [[-8.0, Y0 + 1.6, 19.2], [-4.6, Y0 + 1.55, 17.6]], look: [[-2, Y0 + 1.4, 12], [0, Y0 + 1.6, 10]] });
     await this.wait(4.6);
-    this.shot({ dur: 6, fov: 34, ease: 'inOut', pos: [[2.2, Y0 + 1.6, 13.9], [1.6, Y0 + 1.62, 13.2]], look: [[0, YS + 1.5, 9.95], [0, YS + 1.55, 9.95]] });
+    // from the gap between the stage and the front row, a little below her, closing in
+    this.shot({ dur: 6, fov: 34, ease: 'inOut', pos: [[2.5, Y0 + 1.5, 12.1], [1.8, Y0 + 1.55, 11.75]], look: [[0, YS + 1.5, 9.95], [0, YS + 1.55, 9.95]] });
     gala.marsh.a.play('guestToast', { fade: 0.2 });
     this.at(0.9, () => { for (const g of gala.guests) if (Math.random() < 0.7) g.a.play('guestToast', { fade: 0.25, speed: 0.9 + Math.random() * 0.2 }); });
     await this.voice('hw_marsh_01', {}, 5.5);
@@ -703,11 +731,12 @@ export class HighwireCine {
     gala.guests.forEach((g, i) => {
       this.at(Math.random() * 1.2, () => {
         g.a.play('guestFlinch', { fade: 0.08 });
+        if (g.flute) g.flute.visible = false;
         g.a.setBase(i % 3 ? 'kneelHandsOnHead' : 'guestCower', { fade: 0.5, time: Math.random() * 2 });
         if (g.fem && g.c.setSkirt) g.c.setSkirt('pool');
       });
     });
-    gala.staff.forEach((s) => this.at(Math.random() * 1.5, () => s.a.setBase('staffKneel', { fade: 0.5 })));
+    gala.staff.forEach((s) => this.at(Math.random() * 1.5, () => { if (s.tray) s.tray.visible = false; s.a.setBase('staffKneel', { fade: 0.5 }); }));
     gala.marsh.a.play('guestFlinch', { fade: 0.08 });
     this.at(0.4, () => a.sfx('hwScreams', { gain: 0.6 }));
     await this.wait(11.5);

@@ -1,6 +1,7 @@
 // Animation preview stage (?debug=anim): every character kind on a lit floor, cycling every clip.
 // Keys: N next clip, B previous, Space pause cycling, M mirror, R ragdoll everyone, T toggle NVG.
-// URL: &clip=name starts at a clip, &hold=1 stops auto-advance, &rd=1 drops ragdolls after 1 s.
+// URL: &clip=name starts at a clip, &hold=1 stops auto-advance, &rd=1 drops ragdolls after 1 s,
+// &mission=highwire shows Operation Highwire's people and cycles its own clips.
 import * as THREE from 'three';
 import { G } from '../state.js';
 import { addSystem } from '../main.js';
@@ -14,7 +15,30 @@ const PRONE = new Set(['freefallArch', 'freefallTrack', 'towedSpread', 'towedStr
 const FLY = new Set(['freefallArch', 'freefallTrack', 'towedSpread', 'towedStreamline', 'snatch', 'reelIn', 'tumble', 'grappleAim', 'grappleFire', 'kiteSteer']);
 const LOCO = [['loco:walk', 1.4, false], ['loco:jog', 2.4, false], ['loco:run', 3.5, false], ['loco:crouchWalk', 0.9, true], ['loco:crouchIdle', 0, true], ['loco:walk+lowReady', 1.4, false], ['loco:leanLeft', 0, false], ['loco:leanRight', 0, false]];
 
-export function startAnimPreview(params) {
+/** Operation Highwire's people, with their weapons (installed into the shared tables for the preview). */
+const HW_DEFS = [
+  { kind: 'merc', weapon: 'ar9', hold: 'rifle', x: -4.5, z: 0 },
+  { kind: 'heavy', weapon: 'k60', hold: 'rifle', x: -2.7, z: 0 },
+  { kind: 'sentry', weapon: 'ar9', hold: 'rifle', x: -0.9, z: 0 },
+  { kind: 'rook', weapon: 'rookPistol', hold: 'pistol', x: 0.9, z: 0 },
+  { kind: 'marsh', x: 2.7, z: 0 },
+  { kind: 'operator', weapon: 'mk7', hold: 'rifle', x: 4.5, z: 0, stripe: '#FFB547' },
+  { kind: 'guestMale', x: -3.6, z: -2.6 },
+  { kind: 'guestFemale', x: -1.2, z: -2.6 },
+  { kind: 'staff', x: 1.2, z: -2.6 },
+  { kind: 'crewChief', x: 3.6, z: -2.6 }
+];
+
+export async function startAnimPreview(params) {
+  const hw = params.get('mission') === 'highwire';
+  let hwNames = null;
+  if (hw) {
+    const [{ installPeople }, { installGear }, { HIGHWIRE_CLIPS }, { mergeClips }] = await Promise.all([
+      import('../missions/highwire/models/people.js'), import('../missions/highwire/models/gear.js'), import('../missions/highwire/clips.js'), import('./clips.js')]);
+    installPeople(); installGear();
+    mergeClips(HIGHWIRE_CLIPS);
+    hwNames = Object.keys(HIGHWIRE_CLIPS);
+  }
   const scene = G.world.scene;
   if (G.world.airliner) G.world.airliner.group.visible = false;
   if (G.world.transport) G.world.transport.group.visible = false;
@@ -52,7 +76,7 @@ export function startAnimPreview(params) {
     { kind: 'attendant', x: 1.2, z: -2.6 },
     { kind: 'hijacker', x: 3.6, z: -2.6 }
   ];
-  const actors = defs.map((d, i) => {
+  const actors = (hw ? HW_DEFS : defs).map((d, i) => {
     const c = buildCharacter(d.kind, { seed: i * 17 + 3, stripe: d.stripe });
     c.root.position.set(d.x, 0, d.z);
     stage.add(c.root);
@@ -63,7 +87,7 @@ export function startAnimPreview(params) {
   });
   if (G.debug) G.debug.animActors = actors;
 
-  const list = [...LOCO.map((l) => l[0]), ...CLIP_NAMES.filter((n) => n !== 'leanLeft' && n !== 'leanRight')];
+  const list = [...LOCO.map((l) => l[0]), ...(hwNames || CLIP_NAMES.filter((n) => n !== 'leanLeft' && n !== 'leanRight'))];
   let idx = Math.max(0, list.indexOf(params.get('clip') || 'loco:walk'));
   let tClip = 0, tLast = 0, mirror = false, paused = params.get('hold') === '1', ragdolled = 0, nvg = false;
   const label = document.createElement('div');
@@ -141,16 +165,19 @@ export function startAnimPreview(params) {
       }
       Ragdoll.update(dt);
       for (const { a } of actors) a.update(dt);
+      for (const { c } of actors) if (c.coat) { c.coat.floorY = 0; c.coat.step(dt); }   // Rook's raincoat
     },
     frame() {
       const name = list[idx];
       const clip = name.startsWith('loco:') ? null : getClip(name);
       let err = 0;
       for (const { a } of actors) if (a.weapon) { if (a.ikWL > 0.99) err = Math.max(err, a.ikErrL); if (a.ikWR > 0.99) err = Math.max(err, a.ikErrR); }
+      for (const { c } of actors) if (c.coat) c.coat.frame();
       label.textContent = `clip ${idx + 1}/${list.length}: ${name}${clip ? `  [${clip.layer}${clip.loop ? ', loop' : ''}, ${clip.duration}s]` : ''}${mirror ? '  (mirrored)' : ''}${paused ? '  PAUSED' : ''}\n` +
         `hand-on-weapon error: ${(err * 1000).toFixed(1)} mm\nN next  B prev  Space pause  M mirror  R ragdoll  T NVG`;
     }
   });
-  window.__anim = { actors, stage, THREE };
+  // show(name): jump straight to a clip (for scripted reviews)
+  window.__anim = { actors, stage, THREE, show(name) { const i = list.indexOf(name); if (i >= 0) { idx = i; apply(); } return i; } };
   return { actors, stage };
 }

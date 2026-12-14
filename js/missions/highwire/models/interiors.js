@@ -363,22 +363,111 @@ export function buildSkyLounge(space, groups) {
   group.add(new THREE.Mesh(BAG.add(merge(lect)), mat({ colour: '#20201f', roughness: 0.35, metalness: 0.4 })));
   // instruments: violins and a viola (scaled pear bodies) laid on chairs, a cello on its side, music stands
   const wood = mat({ colour: '#7a3a14', roughness: 0.3, metalness: 0.05 }, { physical: true, clearcoat: 1 });
-  const fiddle = (s) => {
-    const b = xform(new THREE.SphereGeometry(0.1, 14, 10).scale(1, 0.22, 1.75), {});
-    const neck = box(0.035, 0.02, 0.28, [0, 0.015, -0.3]), scroll = xform(new THREE.TorusGeometry(0.02, 0.007, 5, 10), { pos: [0, 0.02, -0.46], rot: [0, Math.PI / 2, 0] });
-    return xform(merge([b, neck, scroll]), { scale: [s, s, s] });
+  // a violin-family instrument lying on its back, neck to -z (s: size, a violin's 0.356 m body at 1; d: rib depth): the
+  // waisted body (upper and lower bouts, C-bouts) extruded with rounded edges, f-holes, the neck, fingerboard, pegbox
+  // and scroll, the bridge, tailpiece and pegs (ebony)
+  const outline = new THREE.SplineCurve([[0, 0], [0.07, 0.006], [0.102, 0.045], [0.103, 0.1], [0.085, 0.14], [0.06, 0.168], [0.062, 0.2], [0.082, 0.232],
+    [0.086, 0.282], [0.07, 0.328], [0.032, 0.352], [0, 0.356]].map(([x, y]) => new THREE.Vector2(x, y))).getPoints(36);
+  const bodyShape = new THREE.Shape([...outline, ...outline.slice(1, -1).reverse().map((v) => new THREE.Vector2(-v.x, v.y))]);
+  const fiddle = (s, d = 1) => {
+    const body = new THREE.ExtrudeGeometry(bodyShape, { depth: 0.026 * d, bevelEnabled: true, bevelThickness: 0.009, bevelSize: 0.005, bevelSegments: 2, curveSegments: 4 })
+      .rotateX(-Math.PI / 2).translate(0, -0.013 * d, 0.178);
+    const top = 0.013 * d + 0.009;
+    const w = [body, box(0.03, 0.022, 0.13, [0, top - 0.004, -0.24]), box(0.024, 0.03, 0.07, [0, top + 0.004, -0.34]),
+      xform(new THREE.TorusGeometry(0.016, 0.006, 6, 12, Math.PI * 1.6), { pos: [0, top + 0.012, -0.385], rot: [0, Math.PI / 2, 0] })];
+    const e = [box(0.044, 0.008, 0.27, [0, top + 0.018, -0.17], [-0.04, 0, 0]), box(0.036, 0.006, 0.11, [0, top + 0.006, 0.115]),
+      box(0.04, 0.026, 0.004, [0, top + 0.013, 0.02]), box(0.003, 0.002, 0.06, [-0.042, top + 0.001, 0.02], [0, 0.12, 0]), box(0.003, 0.002, 0.06, [0.042, top + 0.001, 0.02], [0, -0.12, 0])];
+    for (const k of [0, 1]) for (const sx of [-1, 1]) e.push(cyl(0.004, 0.006, 0.06, [sx * 0.03, top + 0.004, -0.325 - k * 0.025], [0, 0, Math.PI / 2], 6));
+    const sc = { scale: [s, s * d, s] };
+    return { wood: xform(merge(w), sc), ebony: xform(merge(e), sc) };
   };
-  const instGeos = [], standGeos = [], chairGeos = [];
+  const instGeos = [], ebonyGeos = [], standGeos = [], chairGeos = [];
+  const lay = (f, o) => { instGeos.push(xform(f.wood, o)); ebonyGeos.push(xform(f.ebony, o)); };
   const seats = [[-3, 9.0, 0.3], [-1, 9.4, 0.1], [1, 9.4, -0.1], [3, 9.0, -0.3]];
   seats.forEach(([x, z, yaw], i) => {
     chairGeos.push(box(0.45, 0.05, 0.45, [x, ST.y + 0.46, z]), box(0.45, 0.5, 0.05, [x, ST.y + 0.73, z + 0.22]));
     for (const [dx, dz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) chairGeos.push(box(0.03, 0.46, 0.03, [x + dx, ST.y + 0.23, z + dz]));
     standGeos.push(cyl(0.01, 0.01, 1.1, [x, ST.y + 0.55, z - 0.6], null, 6), box(0.5, 0.35, 0.02, [x, ST.y + 1.15, z - 0.6], [-0.45, 0, 0]));
-    if (i < 3) instGeos.push(xform(fiddle(i === 2 ? 1.15 : 1), { pos: [x, ST.y + 0.5, z], rot: [0, yaw + 0.4, 0] }));
+    if (i < 3) lay(fiddle(i === 2 ? 1.15 : 1), { pos: [x, ST.y + 0.51, z], rot: [0, yaw + 0.4, 0] });
   });
-  instGeos.push(xform(fiddle(3.4), { pos: [3.6, ST.y + 0.12, 9.9], rot: [0, -0.9, Math.PI / 2 - 0.05] }));
+  // the cello on its side by the fourth chair (its endpin out), the bow beside it
+  lay(fiddle(2.1, 2.2), { pos: [3.6, ST.y + 0.225, 9.9], rot: [0, -0.9, Math.PI / 2] });
+  // its endpin out of the tail (0.374 m from its centre along its length), the bow on the boards beside it
+  ebonyGeos.push(box(0.008, 0.008, 0.12, [3.6 - 0.434 * Math.sin(0.9), ST.y + 0.225, 9.9 + 0.434 * Math.cos(0.9)], [0, -0.9, 0]));
+  ebonyGeos.push(box(0.006, 0.008, 0.72, [3.1, ST.y + 0.006, 10.35], [0, 0.5, 0]));
   group.add(new THREE.Mesh(BAG.add(merge(instGeos)), wood));
+  group.add(new THREE.Mesh(BAG.add(merge(ebonyGeos)), mat({ colour: '#0d0b0a', roughness: 0.35 })));
   group.add(new THREE.Mesh(BAG.add(merge(standGeos.concat(chairGeos))), mat({ colour: '#111111', roughness: 0.4, metalness: 0.6 })));
+
+  // ---------------------------------------------------------------- the backdrop on the core's south face
+  // a pleated midnight velvet drape from the stage to a gilt pelmet (it also closes the core's south entrance, a dead
+  // end on this floor), the gala's banner on it, warm uplighters washing up the folds, and a tall arrangement of white
+  // flowers on a plinth either side, clear of the stage steps
+  const DR = { x: [-6.6, 6.6], y: [ST.y, ST.y + 6.0], z: 8.2 };
+  {
+    const w = DR.x[1] - DR.x[0], h = DR.y[1] - DR.y[0];
+    const dg = new THREE.PlaneGeometry(w, h, 160, 1), dp = dg.attributes.position;
+    for (let i = 0; i < dp.count; i++) { const x = dp.getX(i); dp.setZ(i, Math.sin(x * Math.PI * 2 / 0.34) * 0.045 + Math.sin(x * 1.3) * 0.012); }
+    dg.computeVertexNormals();
+    dg.translate((DR.x[0] + DR.x[1]) / 2, (DR.y[0] + DR.y[1]) / 2, DR.z);
+    group.add(new THREE.Mesh(BAG.add(dg), mat({ colour: '#161b30', roughness: 0.92 }, { physical: true, sheen: 1, sheenRoughness: 0.45, sheenColor: new THREE.Color('#5a6aa8') })));
+    const gilt = mat({ colour: '#c9a352', roughness: 0.3, metalness: 1 });
+    group.add(new THREE.Mesh(BAG.add(merge([
+      roundedBox(w + 0.5, 0.26, 0.16, 0.03, 2).translate(0, DR.y[1] + 0.13, DR.z + 0.02),
+      box(w + 0.5, 0.025, 0.03, [0, DR.y[1] - 0.02, DR.z + 0.1])
+    ])), gilt));
+    // the banner: the foundation's name over the night's title, gold on the velvet
+    const bc = canvas(1024, 320), bg = bc.getContext('2d');
+    bg.textAlign = 'center'; bg.textBaseline = 'middle'; bg.fillStyle = '#e8c97a'; bg.shadowColor = '#ffdf9a'; bg.shadowBlur = 10;
+    bg.font = '300 44px "Helvetica Neue", Arial, sans-serif'; bg.fillText('T H E   H A L C Y O N   F O U N D A T I O N', 512, 62);
+    bg.font = '300 128px Georgia, "Times New Roman", serif'; bg.fillText('Winter Gala', 512, 186);
+    bg.fillRect(212, 112, 600, 2); bg.fillRect(312, 268, 400, 2);
+    bg.beginPath(); bg.arc(512, 268, 7, 0, Math.PI * 2); bg.fill();
+    const banner = new THREE.Mesh(BAG.add(new THREE.PlaneGeometry(4.8, 1.5)), basic(new THREE.Color(1.15, 1.08, 0.95), { map: canvasTex(bc), transparent: true, depthWrite: false, toneMapped: false }));
+    banner.position.set(0, ST.y + 3.9, DR.z + 0.08);
+    group.add(banner); emissive.push(banner.material);
+    // the uplighters on the stage's back edge and the warm fans of light they throw up the folds
+    const wc = canvas(64, 128), wg = wc.getContext('2d'), gr = wg.createRadialGradient(32, 128, 2, 32, 128, 128);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    wg.fillStyle = gr; wg.fillRect(0, 0, 64, 128);
+    const washMat = basic(new THREE.Color(0.2, 0.12, 0.05), { map: canvasTex(wc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const washGeos = [], canGeos = [];
+    for (let x = -5.85; x <= 5.86; x += 1.95) {
+      washGeos.push(new THREE.PlaneGeometry(1.0, 3.0).translate(x, ST.y + 1.5, DR.z + 0.075));
+      canGeos.push(cyl(0.06, 0.07, 0.12, [x, ST.y + 0.06, DR.z + 0.2], [-0.35, 0, 0], 10));
+    }
+    group.add(new THREE.Mesh(BAG.add(merge(washGeos)), washMat)); emissive.push(washMat);
+    group.add(new THREE.Mesh(BAG.add(merge(canGeos)), mat({ colour: '#151515', roughness: 0.5, metalness: 0.7 })));
+    // the flowers: a marble plinth, a gilt urn and a dome of white and blush blooms trailing ivy
+    const plinthGeos = [], urnGeos = [], white = [], blush = [], ivy = [];
+    const urn = latheZ([[0, 0], [0.1, 0], [0.08, 0.06], [0.15, 0.2], [0.19, 0.34], [0.17, 0.38], [0, 0.38]], 18).rotateX(-Math.PI / 2);
+    for (const sx of [-1, 1]) {
+      const px = sx * 6.95, pz = 8.58, top = y0 + 1.1;
+      plinthGeos.push(cyl(0.2, 0.24, 1.0, [px, y0 + 0.5, pz], null, 20), cyl(0.27, 0.27, 0.06, [px, y0 + 1.03, pz], null, 20), cyl(0.28, 0.28, 0.05, [px, y0 + 0.025, pz], null, 20));
+      urnGeos.push(urn.clone().translate(px, top - 0.04, pz));
+      for (let i = 0; i < 70; i++) {
+        const u = rng(), th = rng() * Math.PI * 2, el = Math.acos(1 - u * 1.15), r = 0.42 + rng() * 0.05;
+        const x = px + Math.sin(el) * Math.cos(th) * r, y = top + 0.36 + Math.cos(el) * r * 0.9, z = pz + Math.sin(el) * Math.sin(th) * r;
+        const s = 0.05 + rng() * 0.035, bloom = new THREE.IcosahedronGeometry(s, 1).scale(1, 0.8, 1).translate(x, y, z);
+        (rng() < 0.3 ? blush : white).push(bloom);
+      }
+      for (let i = 0; i < 16; i++) {
+        const th = rng() * Math.PI * 2, len = 0.3 + rng() * 0.45;
+        for (let k = 0; k < 5; k++) {
+          const f = k / 4, r = 0.36 + f * 0.1, y = top + 0.3 - f * len;
+          ivy.push(new THREE.SphereGeometry(0.035, 6, 4).scale(1.4, 0.4, 1).rotateY(th + k).translate(px + Math.cos(th) * r, y, pz + Math.sin(th) * r));
+        }
+      }
+      f60.cells(px - 0.32, px + 0.32, pz - 0.32, pz + 0.32, CELL.WALL);
+    }
+    group.add(new THREE.Mesh(BAG.add(merge(plinthGeos)), mat({ colour: '#ece8e0', roughness: 0.25 }, { physical: true, clearcoat: 0.6 })));
+    group.add(new THREE.Mesh(BAG.add(merge(urnGeos)), gilt));
+    group.add(new THREE.Mesh(BAG.add(merge(white)), mat({ colour: '#f6f3ea', roughness: 0.75 })));
+    group.add(new THREE.Mesh(BAG.add(merge(blush)), mat({ colour: '#e9c3c0', roughness: 0.75 })));
+    group.add(new THREE.Mesh(BAG.add(merge(ivy)), mat({ colour: '#2c4a26', roughness: 0.6 })));
+    // the entrance behind the drape is shut to feet
+    f60.cells(-1, 1, 7.7, DR.z + 0.1, CELL.WALL);
+  }
 
   // ---------------------------------------------------------------- the round tables, chairs and place settings
   const tables = tableLayout(rng);

@@ -234,7 +234,7 @@ export async function buildWorld(progress) {
 
   if (params.get('debug') === 'anim') {
     const { startAnimPreview } = await import('./anim/preview.js');
-    startAnimPreview(params);
+    await startAnimPreview(params);
     G.rig.setMode('debug');
     const p = (params.get('pos') || '0,1.9,-6.2').split(',').map(Number);
     G.rig.localPos.set(p[0], p[1], p[2]);

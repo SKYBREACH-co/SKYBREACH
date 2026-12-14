@@ -7,7 +7,11 @@ export const HIGHWIRE_CLIPS = {
   kneelHandsOnHead: { duration: 3.0, loop: true, rootY: [[0,-0.42]], noise: { amp: 1, hz: 8 }, flatFoot: true, keys: {
     spine:[[0,-5,0,0],[1.5,-6,0,0],[3,-5,0,0]], head:[[0,-10,0,0],[1.4,-12,6,0],[3,-10,0,0]],
     thighL:[[0,0,0,-5]], thighR:[[0,0,0,5]], shinL:[[0,-90,0,0]], shinR:[[0,-90,0,0]],
-    upperArmL:[[0,0,0,-100]], upperArmR:[[0,0,0,100]], foreArmL:[[0,0,0,-125]], foreArmR:[[0,0,0,125]] } },
+    // The spec's arm angles (upper arms Z +-100, forearms Z +-125) put the hands up in the air once the forearm limit
+    // (Z 100) clamps them; these lift the elbows up, out and a little back and fold the forearms in so the fingers
+    // meet on the crown, the same arms as Mission 1's surrenderKneel
+    upperArmL:[[0,30,0,-140],[1.5,32,0,-138],[3,30,0,-140]], upperArmR:[[0,30,0,140],[1.5,32,0,138],[3,30,0,140]],
+    foreArmL:[[0,40,0,-100]], foreArmR:[[0,40,0,100]], handL:[[0,0,0,-10]], handR:[[0,0,0,10]] } },
     // feet from the flat-foot rule (tops of the feet on the floor)
 
   fastRopeSlide: { duration: 1.0, loop: true, keys: {
@@ -163,12 +167,18 @@ export const HIGHWIRE_CLIPS = {
   staffKneel: { duration: 3.4, loop: true, rootY: [[0,-0.42]], flatFoot: true, keys: {
     spine:[[0,-12,0,0],[1.7,-13,0,0],[3.4,-12,0,0]], head:[[0,-28,0,0],[1.7,-26,-5,0],[3.4,-28,0,0]],
     thighL:[[0,0,0,-6]], thighR:[[0,0,0,6]], shinL:[[0,-92,0,0]], shinR:[[0,-92,0,0]],
-    upperArmL:[[0,30,0,-120]], upperArmR:[[0,30,0,120]], foreArmL:[[0,10,0,-135]], foreArmR:[[0,10,0,135]] } },
+    // hands up beside the head, palms out, elbows bent (the forearm limit, Z 100, kept the old Z 135 from folding)
+    upperArmL:[[0,15,0,-96],[1.7,15,0,-99],[3.4,15,0,-96]], upperArmR:[[0,15,0,96],[1.7,15,0,99],[3.4,15,0,96]],
+    foreArmL:[[0,10,0,-86]], foreArmR:[[0,10,0,86]], handL:[[0,-10,0,0]], handR:[[0,-10,0,0]] } },
   // Marsh's toast: a glass raised in the right hand, the left hand open to the room
   marshStage: { duration: 5.0, loop: true, flatFoot: true, keys: {
     spine:[[0,2,0,0]], chest:[[0,3,-6,0],[2.5,3,6,0],[5,3,-6,0]], head:[[0,-2,-12,0],[1.6,0,10,0],[3.4,-2,-4,0],[5,-2,-12,0]],
-    upperArmR:[[0,40,0,22],[1.2,95,0,18],[3.6,95,0,18],[5,40,0,22]], foreArmR:[[0,90,0,0],[1.2,45,0,0],[3.6,45,0,0],[5,90,0,0]], handR:[[0,-10,0,0]],
-    upperArmL:[[0,20,0,-25],[2.5,28,0,-35],[5,20,0,-25]], foreArmL:[[0,40,0,0],[2.5,30,0,0],[5,40,0,0]], handL:[[0,0,0,-20]],
+    // the flute held at the chest, raised to eye height in front of her for the toast, held, then lowered; the left
+    // hand gestures loosely at the waist as she speaks
+    upperArmR:[[0,18,0,14],[1.0,22,0,14],[1.8,74,0,16],[3.4,76,0,16],[4.2,24,0,14],[5,18,0,14]],
+    foreArmR:[[0,105,0,0],[1.0,100,0,0],[1.8,88,0,0],[3.4,90,0,0],[4.2,100,0,0],[5,105,0,0]], handR:[[0,-10,0,0]],
+    upperArmL:[[0,10,0,-10],[1.4,16,0,-14],[2.8,12,0,-11],[4.2,18,0,-15],[5,10,0,-10]],
+    foreArmL:[[0,55,0,0],[1.4,72,0,0],[2.8,60,0,0],[4.2,75,0,0],[5,55,0,0]], handL:[[0,-15,0,-10],[1.4,-25,0,-15],[5,-15,0,-10]],
     thighL:[[0,2,0,-3]], thighR:[[0,-1,0,3]], shinL:[[0,-4,0,0]], shinR:[[0,-2,0,0]] } },
   // a guest standing with a champagne flute at chest height, chatting
   guestChat: { duration: 5.0, loop: true, flatFoot: true, keys: {
@@ -178,13 +188,14 @@ export const HIGHWIRE_CLIPS = {
     thighL:[[0,2,0,-3]], thighR:[[0,-1,0,3]], shinL:[[0,-4,0,0]], shinR:[[0,-2,0,0]] } },
   // raising the glass for the toast
   guestToast: { duration: 2.0, loop: false, layer: 'upper', events: [[0.9,'toast']], keys: {
-    upperArmR:[[0,25,0,14],[0.8,100,0,16],[1.4,100,0,16],[2,25,0,14]], foreArmR:[[0,105,0,0],[0.8,40,0,0],[1.4,40,0,0],[2,105,0,0]],
+    upperArmR:[[0,25,0,14],[0.8,74,0,16],[1.4,76,0,16],[2,25,0,14]], foreArmR:[[0,105,0,0],[0.8,90,0,0],[1.4,88,0,0],[2,105,0,0]],
     head:[[0,-4,0,0],[0.9,4,0,0],[2,-4,0,0]] } },
-  // the waiter's tray carry: left arm under the tray at shoulder height
+  // the waiter's tray carry: the left forearm level in front of the ribs, palm up under the tray (a prop on the
+  // chest joint, see cutscenes.js), the right arm relaxed at the side
   staffTray: { duration: 4.0, loop: true, flatFoot: true, keys: {
-    spine:[[0,1,0,0]], head:[[0,-6,0,0],[2,-4,12,0],[4,-6,0,0]],
-    upperArmL:[[0,50,0,-40]], foreArmL:[[0,100,-50,0]], handL:[[0,0,0,-80]],
-    upperArmR:[[0,4,0,8]], foreArmR:[[0,14,0,0]],
+    spine:[[0,1,0,0]], chest:[[0,2,0,0],[2,2,-3,0],[4,2,0,0]], head:[[0,-6,0,0],[2,-4,12,0],[4,-6,0,0]],
+    upperArmL:[[0,12,0,-14],[2,13,0,-15],[4,12,0,-14]], foreArmL:[[0,92,0,0],[2,94,0,0],[4,92,0,0]], handL:[[0,0,-80,0]],
+    upperArmR:[[0,4,0,8],[2,6,0,9],[4,4,0,8]], foreArmR:[[0,16,0,0]],
     thighL:[[0,2,0,-3]], thighR:[[0,-1,0,3]], shinL:[[0,-4,0,0]], shinR:[[0,-2,0,0]] } },
   // a couple dancing (both partners play it, one mirrored): a slow box step in 3/4
   waltzStep: { duration: 1.96, loop: true, speed: 0.4, events: [[0,'stepL'],[0.65,'stepR'],[1.31,'stepL']], flatFoot: true, keys: {

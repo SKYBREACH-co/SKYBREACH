@@ -1,24 +1,32 @@
 #!/usr/bin/env python3
-"""SKYBREACH voice pack generator: every line in audio/voice/script.csv, spoken by a neural voice.
+"""SKYBREACH voice pack generator: every line in audio/voice/script.csv, performed by a neural voice.
 
-Uses Kokoro-82M (Apache 2.0) through kokoro-onnx, on the CPU. Each speaker has their own voice (the squad and the
-hijackers share a few, so their callouts sound like different people); each line's delivery note sets its pace and
-level (shouted, quiet, calm, brisk). The lines are cleaned up, levelled, encoded as small mono MP3s and listed in
-audio/voice/manifest.json, which the game reads at start.
+Chatterbox (Resemble AI, MIT licence) speaks each line in the voice of a short recording of a real person, with an
+emotion control that runs from flat to wild: each line's delivery note sets it (a shouted order, a whisper, a cold
+threat). The cast's voices are real speakers from the CSTR VCTK Corpus (CC BY 4.0), fetched by references.py. The
+cockpit's warning voice is meant to sound synthetic, so it alone is spoken by Kokoro-82M (Apache 2.0), which is also
+kept as a faster engine for the whole pack (--engine kokoro). The lines are cleaned up, levelled, encoded as small
+mono MP3s and listed in audio/voice/manifest.json, which the game reads at start.
 
 With --asr-dir (a sherpa-onnx Whisper model), every line is checked by ear, as in a recording session: a take whose
-transcript does not match the script is rendered again (another pace, or another of the speaker's voices), and the
-take that matches best is kept.
+transcript does not match the script is performed again (another take, a calmer read, or another of the speaker's
+voices), and the take that matches best is kept.
 
-Setup (once):
-    python3 -m venv venv && . venv/bin/activate && pip install kokoro-onnx soundfile scipy
+Setup (once, Python 3.11 or later):
+    python3 -m venv venv && . venv/bin/activate
+    pip install chatterbox-tts "setuptools<81" kokoro-onnx soundfile scipy huggingface_hub pyarrow
+    huggingface-cli download ResembleAI/chatterbox ve.safetensors t3_cfg.safetensors s3gen.safetensors \
+        tokenizer.json conds.pt --local-dir chatterbox
     curl -LO https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx
     curl -LO https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
+    python tools/voices/references.py --out references
 For the takes check (optional): pip install sherpa-onnx num2words, and unpack
     https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2
 Run from the repository root (ffmpeg must be on the path):
-    python tools/voices/generate.py --model-dir <folder with the two model files> [--asr-dir <whisper folder>]
-        [--only id1,id2]
+    python tools/voices/generate.py --model-dir <folder with the two Kokoro files> --chatterbox-dir chatterbox \
+        --refs-dir references [--asr-dir <whisper folder>] [--only id1,id2]
+A line takes Chatterbox about ten times its own length on a four-core CPU, so the whole pack takes a few hours;
+--only renders just the lines given.
 """
 import argparse
 import csv
@@ -36,29 +44,30 @@ from scipy.signal import butter, sosfilt
 
 SR = 24000
 
-# speaker -> (voices, language, base speed). Several voices: a line's voice is picked by its id, so a speaker that is
-# really many people (the squad, the hijackers) is heard as several.
+# Each speaker: Kokoro voices, language and base speed (the Kokoro engine), and VCTK speakers (Chatterbox). Several
+# voices: a line's voice is picked by its id, so a speaker that is really many people (the squad, the hijackers) is
+# heard as several. The hijackers are mercenaries from everywhere: Australian, South African, Canadian, Scottish.
 CAST = {
-    'mercer':    (['bm_george'], 'en-gb', 0.95),
-    'voss':      (['bm_lewis'], 'en-gb', 0.88),
-    'overlord':  (['am_michael'], 'en-us', 1.04),
-    'atc':       (['bf_isabella'], 'en-gb', 1.0),
-    'squad':     (['am_puck', 'am_liam', 'am_fenrir'], 'en-us', 1.04),
-    'hijacker':  (['am_onyx', 'am_eric', 'am_echo'], 'en-us', 1.04),
-    'passenger': (['af_bella', 'af_sarah'], 'en-us', 1.05),
-    'pilot':     (['bm_daniel'], 'en-gb', 0.97),
-    'attendant': (['af_heart'], 'en-us', 1.0),
-    'gpws':      (['am_echo'], 'en-us', 0.98),
+    'mercer':    dict(kokoro=['bm_george'], lang='en-gb', speed=0.95, refs=['p254']),
+    'voss':      dict(kokoro=['bm_lewis'], lang='en-gb', speed=0.88, refs=['p281']),
+    'overlord':  dict(kokoro=['am_michael'], lang='en-us', speed=1.04, refs=['p311']),
+    'atc':       dict(kokoro=['bf_isabella'], lang='en-gb', speed=1.0, refs=['p225']),
+    'squad':     dict(kokoro=['am_puck', 'am_liam', 'am_fenrir'], lang='en-us', speed=1.04, refs=['p334', 'p360', 'p302', 'p363']),
+    'hijacker':  dict(kokoro=['am_onyx', 'am_eric', 'am_echo'], lang='en-us', speed=1.04, refs=['p326', 'p347', 'p374', 'p316', 'p237']),
+    'passenger': dict(kokoro=['af_bella', 'af_sarah'], lang='en-us', speed=1.05, refs=['p299', 'p306']),
+    'pilot':     dict(kokoro=['bm_daniel'], lang='en-gb', speed=0.97, refs=['p227']),
+    'attendant': dict(kokoro=['af_heart'], lang='en-us', speed=1.0, refs=['p318']),
+    'gpws':      dict(kokoro=['am_echo'], lang='en-us', speed=0.98, refs=[]),     # synthetic on purpose
     # Mission 2
-    'marsh':     (['bf_emma'], 'en-gb', 0.97),
-    'rook':      (['bm_fable'], 'en-gb', 0.9),
-    'rookPA':    (['bm_fable'], 'en-gb', 0.9),
-    'news':      (['af_sarah'], 'en-us', 1.06),
-    'hawk':      (['am_fenrir'], 'en-us', 1.0),
-    'crew':      (['am_michael'], 'en-us', 1.02),
+    'marsh':     dict(kokoro=['bf_emma'], lang='en-gb', speed=0.97, refs=['p268']),
+    'rook':      dict(kokoro=['bm_fable'], lang='en-gb', speed=0.9, refs=['p258']),
+    'rookPA':    dict(kokoro=['bm_fable'], lang='en-gb', speed=0.9, refs=['p258']),
+    'news':      dict(kokoro=['af_sarah'], lang='en-us', speed=1.06, refs=['p341']),
+    'hawk':      dict(kokoro=['am_fenrir'], lang='en-us', speed=1.0, refs=['p345']),
+    'crew':      dict(kokoro=['am_michael'], lang='en-us', speed=1.02, refs=['p311']),
 }
 # the whole squad at once ("Hooah!"): these voices together, a few milliseconds apart
-GROUP = {'brief_squad_01': ['am_puck', 'am_liam', 'am_fenrir', 'bm_george']}
+GROUP = {'brief_squad_01': dict(kokoro=['am_puck', 'am_liam', 'am_fenrir', 'bm_george'], refs=['p334', 'p360', 'p302', 'p254'])}
 
 SHOUT = re.compile(r'shout|loud|full-throated|panick|exasperat|angry|desperate|terrified|over the (wind|hydraulics|rotors)|fist on the table')
 URGENT = re.compile(r'urgent|sharp warning|alarmed')    # shouted only when the line itself is an exclamation
@@ -66,6 +75,7 @@ QUIET = re.compile(r'whisper|\bquiet\b|\blow\b|lower|conspirat|hushed|a breath')
 FIRM = re.compile(r'cutting through')
 CALM = re.compile(r'calm|slow|measured|cold|unhurried|bored|level|serious|each word|lets it land|velvet|courteous|poised')
 QUICK = re.compile(r'quick|brisk|clipped|sharp\b|crisp|breathless')
+HEATED = re.compile(r'terrified|panick|desperate|angry|furious|exasperat|strained|gritted|urgent|shaken|breathless|alarmed|triumph|fist')
 
 # levels (dBFS, the loudness of the voiced part) by delivery
 LEVEL = {'shout': -16.5, 'normal': -19.5, 'quiet': -23.5}
@@ -89,6 +99,20 @@ def delivery(note, text):
     if QUICK.search(n):
         speed *= 1.05
     return style, speed
+
+
+def expression(note, style):
+    """Chatterbox's emotion (exaggeration) and pacing (cfg weight: lower is slower and more deliberate) for a line."""
+    n = note.lower()
+    ex, cfg = {'shout': (0.85, 0.3), 'normal': (0.5, 0.5), 'quiet': (0.4, 0.5)}[style]
+    if HEATED.search(n):
+        ex += 0.15
+    if CALM.search(n):
+        ex -= 0.1
+        cfg -= 0.1
+    if QUICK.search(n):
+        cfg += 0.1
+    return float(np.clip(ex, 0.25, 1.0)), float(np.clip(cfg, 0.2, 0.6))
 
 
 def prepare(text):
@@ -117,14 +141,14 @@ def level(x, target_db):
     return x * 10 ** ((target_db - cur) / 20)
 
 
-def finish(x, style, speaker):
+def finish(x, style, speaker, drive=True):
     x = sosfilt(butter(2, 75, 'highpass', fs=SR, output='sos'), x.astype(np.float64))
     if speaker == 'gpws':
         # the cockpit's synthetic warning voice: a narrow band and a slightly coarse sample
         x = sosfilt(butter(2, [300, 3800], 'bandpass', fs=SR, output='sos'), x)
         x = x / (np.abs(x).max() + 1e-9)
         x = np.round(x * 96) / 96
-    if style == 'shout':
+    if style == 'shout' and drive:
         # a little grit: drive into a soft clipper, as a strained voice does
         x = x / (np.abs(x).max() + 1e-9)
         x = np.tanh(1.5 * x) / np.tanh(1.5)
@@ -145,8 +169,59 @@ def speak(k, text, voice, lang, speed):
     return np.asarray(samples, dtype=np.float64)
 
 
-def group(k, text, voices, speed):
-    parts = [speak(k, text, v, 'en-gb' if v.startswith('b') else 'en-us', speed * (0.97 + 0.03 * i)) for i, v in enumerate(voices)]
+class Chatterbox:
+    """Chatterbox on the CPU, in the voice of a reference recording (references/<speaker>.wav)."""
+
+    def __init__(self, model_dir, refs_dir):
+        import torch
+        from chatterbox.tts import ChatterboxTTS
+        self.torch = torch
+        self.m = ChatterboxTTS.from_local(model_dir, 'cpu')
+        assert self.m.sr == SR, self.m.sr
+        self.refs_dir = refs_dir
+        self.conds = {}
+
+    def speak(self, text, ref, ex, cfg, seed):
+        if ref not in self.conds:
+            path = os.path.join(self.refs_dir, ref + '.wav')
+            if not os.path.exists(path):
+                sys.exit(f'no reference voice {path}: run tools/voices/references.py --out {self.refs_dir}')
+            self.m.prepare_conditionals(path, exaggeration=ex)
+            self.conds[ref] = self.m.conds
+        self.m.conds = self.conds[ref]
+        self.torch.manual_seed(seed)
+        x = self.m.generate(text, exaggeration=ex, cfg_weight=cfg).squeeze().numpy()
+        return trim(np.asarray(x, dtype=np.float64))
+
+
+def frames_db(x, ms=10):
+    f = SR * ms // 1000
+    n = len(x) // f
+    return 20 * np.log10(np.sqrt(np.mean(x[:n * f].reshape(n, f) ** 2, axis=1)) + 1e-9), f
+
+
+def trim(x, floor=45):
+    """Cut the silence (and the faint room tone) before and after the voice."""
+    db, f = frames_db(x)
+    on = np.nonzero(db > db.max() - floor)[0]
+    if len(on) == 0:
+        return x
+    return x[max(0, on[0] * f - int(0.03 * SR)):min(len(x), (on[-1] + 1) * f + int(0.08 * SR))]
+
+
+def longest_pause(x):
+    """The longest silence inside a take, in seconds: a take that stalls mid-line has gone wrong."""
+    db, f = frames_db(x, 20)
+    on = db > db.max() - 35
+    idx = np.nonzero(on)[0]
+    if len(idx) < 2:
+        return 0.0
+    gaps = np.diff(idx) - 1
+    return float(gaps.max() * f / SR)
+
+
+def group(parts):
+    """Several voices on one line, a few milliseconds apart."""
     n = max(len(p) for p in parts) + int(0.08 * SR)
     mix = np.zeros(n)
     for i, p in enumerate(parts):
@@ -206,13 +281,26 @@ def wer(a, b):
 
 
 def takes(lid, voices, speed, style):
-    """The takes to try, best guess first: the line's own voice at its pace, then other paces and voices, and for a
-    shouted line, the same voices unshouted (the drive can blur a hard consonant)."""
+    """Kokoro: the takes to try, best guess first: the line's own voice at its pace, then other paces and voices, and
+    for a shouted line, the same voices unshouted (the drive can blur a hard consonant)."""
     own = pick(voices, lid)
     out = [(own, speed, style), (own, speed * 0.93, style), (own, speed * 1.07, style)]
     out += [(v, speed, style) for v in voices if v != own]
     if style == 'shout':
         out += [(v, speed / 1.05, 'normal') for v in [own] + [v for v in voices if v != own]]
+    return out
+
+
+def cb_takes(lid, refs, ex, cfg, style):
+    """Chatterbox: the takes to try: three performances in the line's own voice, then (for a shout) two a little less
+    wild, so a hard consonant survives, then the speaker's other voices, then two plainer reads."""
+    own = pick(refs, lid)
+    seed = zlib.crc32(lid.encode()) % 100000
+    out = [(own, ex, cfg, seed + i) for i in range(3)]
+    if style == 'shout':
+        out += [(own, ex - 0.2, min(0.5, cfg + 0.15), seed + 10 + i) for i in range(2)]
+    out += [(r, ex, cfg, seed) for r in refs if r != own]
+    out += [(own, max(0.3, ex - 0.2), 0.5, seed + 20 + i) for i in range(2)]
     return out
 
 
@@ -237,17 +325,21 @@ def as_shipped(x, bitrate):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--model-dir', required=True)
+    ap.add_argument('--model-dir', required=True, help='folder with the two Kokoro model files')
+    ap.add_argument('--engine', choices=['chatterbox', 'kokoro'], default='chatterbox')
+    ap.add_argument('--chatterbox-dir', default='chatterbox', help='folder with the Chatterbox model files')
+    ap.add_argument('--refs-dir', default='references', help='reference voices from references.py')
     ap.add_argument('--script', default='audio/voice/script.csv')
     ap.add_argument('--out', default='audio/voice')
     ap.add_argument('--only', default='', help='comma-separated line ids (default: every line)')
     ap.add_argument('--bitrate', default='56k')
     ap.add_argument('--asr-dir', default='', help='sherpa-onnx Whisper base.en folder: check every take by ear')
-    ap.add_argument('--max-takes', type=int, default=8)
+    ap.add_argument('--max-takes', type=int, default=6)
     a = ap.parse_args()
 
     from kokoro_onnx import Kokoro
     k = Kokoro(os.path.join(a.model_dir, 'kokoro-v1.0.onnx'), os.path.join(a.model_dir, 'voices-v1.0.bin'))
+    cb = Chatterbox(a.chatterbox_dir, a.refs_dir) if a.engine == 'chatterbox' else None
     ear = Ear(a.asr_dir) if a.asr_dir else None
     report = []
     rows = list(csv.DictReader(open(a.script, newline='', encoding='utf-8')))
@@ -260,20 +352,39 @@ def main():
         if only and lid not in only:
             done.append(lid)
             continue
-        voices, lang, base = CAST[speaker]
+        cast = CAST[speaker]
         style, speed = delivery(note, text)
+        ex, cfg = expression(note, style)
         said = prepare(text)
+        neural = cb is not None and bool(cast['refs'])
+        if neural:
+            plan = cb_takes(lid, cast['refs'], ex, cfg, style)
+
+            def render(t):
+                return finish(cb.speak(said, *t), style, speaker, drive=False)
+        else:
+            plan = takes(lid, cast['kokoro'], cast['speed'] * speed, style)
+
+            def render(t):
+                return finish(speak(k, said, t[0], cast['lang'], t[1]), t[2], speaker)
         if lid in GROUP:
-            best, heard, err, n = finish(group(k, said, GROUP[lid], base * speed), style, speaker), '', None, 1
+            if neural:
+                parts = [cb.speak(said, ref, ex, cfg, 1 + i) for i, ref in enumerate(GROUP[lid]['refs'])]
+            else:
+                parts = [speak(k, said, v, 'en-gb' if v.startswith('b') else 'en-us', cast['speed'] * speed * (0.97 + 0.03 * i))
+                         for i, v in enumerate(GROUP[lid]['kokoro'])]
+            best, heard, err, n = finish(group(parts), style, speaker, drive=not neural), '', None, 1
         else:
             best, err, heard, n = None, 9.0, '', 0
-            for voice, sp, how in takes(lid, voices, base * speed, style)[:a.max_takes]:
-                x = finish(speak(k, said, voice, lang, sp), how, speaker)
+            for t in plan[:a.max_takes]:
+                x = render(t)
                 n += 1
                 if not ear:
                     best = x
                     break
                 e, h = ear.score(as_shipped(x, a.bitrate), text)
+                if neural and longest_pause(x) > 1.2:
+                    e += 0.3        # stalled mid-line: keep it only if nothing better comes
                 if e < err:
                     best, err, heard = x, e, h
                 if err == 0:
@@ -282,7 +393,7 @@ def main():
         done.append(lid)
         report.append((err, lid))
         mark = '' if err is None else f' takes {n} heard {err:.2f} "{heard}"'
-        print(f'{lid:24s} {speaker:9s} {style:6s} {len(best) / SR:5.2f}s  {said}{mark}')
+        print(f'{lid:24s} {speaker:9s} {style:6s} {len(best) / SR:5.2f}s  {said}{mark}', flush=True)
 
     man_path = os.path.join(a.out, 'manifest.json')
     man = json.load(open(man_path)) if os.path.exists(man_path) else {}

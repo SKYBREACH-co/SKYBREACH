@@ -6,8 +6,12 @@
 //  - per-phase beds: the Overwatch pulse, plant-room machinery, the lift shaft's drone and cable creaks, the vault's
 //    ticking clock, the crash's rain and heartbeat;
 //  - the ending strings: a slow E major resolution in the timbre of Mission 1's sunrise strings.
+// When the rendered orchestral score is there (audio/music, see js/score.js), its Highwire stems, the recorded gala
+// quartet, the ending and the hits replace the synthesised music; the sound-design beds (machinery, rain, the clock,
+// the heartbeat, cable creaks, the Overwatch pulse) stay procedural. Until the stems are decoded the synth covers.
 // Nodes are built the first time a mode is set once the audio context exists.
 import { HW } from './config.js';
+import { hasSet, StemSet, Hits, mixAt, preloadScore } from '../../score.js';
 
 const M = HW.music;
 const N = (name) => {
@@ -36,6 +40,26 @@ function setP(p, v, t, tc = 0.05) { if (!p) return; try { p.cancelScheduledValue
 
 const MODES = ['gala', 'hwLobby', 'hwBriefing', 'hwOverwatch', 'hwDrums', 'hwStorm', 'hwMachinery', 'hwRiser', 'hwCombat', 'hwStealth',
   'hwShaft', 'hwVault', 'hwSting', 'hwFinale', 'hwCrash', 'hwEnding', 'hwQuiet'];
+// the rendered score's layers per mode (see SCORE_MODES in audio.js): Highwire's four stems, the gala, the ending
+const SCORE_MODES = {
+  gala: { set: 'gala', mix: { v1: 1, lower: 1 } },
+  hwBriefing: { set: 'm2', lo: { bed: 0.6, pulse: 0.25 }, hi: { bed: 0.85, pulse: 0.8, perc: 0.8, power: 0.5 } },
+  hwOverwatch: { set: 'm2', mix: { bed: 0.5, pulse: 0.45 } },
+  hwDrums: { set: 'm2', mix: { bed: 0.4, pulse: 0.6, perc: 1 } },
+  hwStorm: { set: 'm2', lo: { bed: 0.6, pulse: 0.6, perc: 0.5 }, hi: { bed: 0.7, pulse: 0.8, perc: 0.9, power: 0.5 } },
+  hwMachinery: { set: 'm2', mix: { bed: 0.22 } },
+  hwRiser: { set: 'm2', mix: { bed: 0.6, pulse: 0.3 } },
+  hwCombat: { set: 'm2', lo: { bed: 0.6, pulse: 0.9, perc: 0.8, power: 0.5 }, hi: { bed: 0.8, pulse: 1, perc: 1, power: 1 } },
+  hwVault: { set: 'm2', lo: { bed: 0.6, pulse: 0.9, perc: 0.7, power: 0.4 }, hi: { bed: 0.8, pulse: 1, perc: 1, power: 0.9 } },
+  hwFinale: { set: 'm2', mix: { bed: 0.9, pulse: 1, perc: 1, power: 1 } },
+  hwStealth: { set: 'm2', lo: { bed: 0.55 }, hi: { bed: 0.8, pulse: 1, perc: 1, power: 0.8 } },
+  hwShaft: { set: 'm2', mix: { bed: 0.3 } },
+  hwEnding: { set: 'hw_ending', mix: { main: 1 } },
+  hwQuiet: { set: 'hw_ending', mix: { main: 0.45 } }
+};
+const HW_HITS = ['hit_big_e', 'hit_slam', 'hit_drum', 'hit_breach_e', 'riser', 'sting_e'];
+const SYNTH_LAYERS = ['gala', 'pad', 'choir', 'drone', 'bass', 'drums', 'stabs'];
+
 // Mission 1 mode names the shared code may set during Highwire, and what they mean here
 const ALIAS = { stealth: 'hwStealth', alarm: 'hwCombat', lobby: 'hwLobby', silence: 'off', sunrise: 'hwEnding', briefing: 'hwBriefing' };
 
@@ -53,7 +77,35 @@ export class HighwireMusic {
     this.overwatch = { on: false, next: 0, beat: 0 };
     this.prog = null; this.progIdx = 0; this.nextBar = 0; this.barLen = 4;
     this.file = null;
+    this.sets = {}; this.hits = null; this.cueMix = null; this.cueBoost = null; this.scoring = false;
   }
+  /** Decode the rendered score while the tower loads (the cold open starts on the gala). */
+  preload() { preloadScore(this.a, ['m2', 'gala'], HW_HITS); }
+  // ---- the rendered score
+  scoreSet(id) {
+    if (!hasSet(id) || !this.built) return null;
+    let set = this.sets[id];
+    if (!set) set = this.sets[id] = new StemSet(this.a, id, id === 'gala' ? this.galaLP : this.out);   // the gala can be muffled
+    if (!set.ready && !set.loading) set.load().then((ok) => { if (ok) this.applyScore(1.2); });
+    return set;
+  }
+  /** Play this mode's stems (or a cue's override) and silence the synthesised music; false if none are ready. */
+  applyScore(tc = 1.2, restart = false) {
+    if (!this.built) return false;
+    const want = this.file ? null : SCORE_MODES[this.mode];
+    const set = want ? this.scoreSet(want.set) : null;
+    const active = set && set.ready ? set : null;
+    for (const k of Object.keys(this.sets)) if (this.sets[k] !== active) this.sets[k].mix(null, tc);
+    this.scoring = !!active;
+    if (!active) return false;
+    const mix = { ...(this.cueMix || mixAt(want, this.intensity)) };
+    if (this.cueBoost) for (const k in this.cueBoost) mix[k] = Math.max(mix[k] || 0, this.cueBoost[k]);   // a swell: at least this loud
+    active.mix(mix, tc, restart);
+    for (const k of SYNTH_LAYERS) this.layer(k, 0, Math.min(tc, 1.2));
+    this.theme.on = false; this.gala.on = false; this.prog = null;
+    return true;
+  }
+  hit(name, gain = 1, offset = 0) { return !!(this.hits && this.hits.play(name, gain, offset)); }
   get ctx() { return this.a.ctx; }
   get now() { return this.a.now; }
 
@@ -115,17 +167,21 @@ export class HighwireMusic {
     mk('bass'); mk('drums'); mk('stabs'); mk('clock'); mk('beds');
     mk('hits'); this.layers.hits.gain.value = 1;
     this.bassLP = this.ctx.createBiquadFilter(); this.bassLP.type = 'lowpass'; this.bassLP.frequency.value = 900; this.bassLP.Q.value = 4; this.bassLP.connect(this.layers.bass);
+    // the rendered score, if there is one: the stems the mission opens with, and the hits
+    if (hasSet('m2')) { this.scoreSet('m2'); this.scoreSet('gala'); this.hits = new Hits(this.a, this.layers.hits); this.hits.load(HW_HITS); }
   }
   layer(name, g, tc = 1.2) { if (this.layers[name]) setP(this.layers[name].gain, g, this.now, tc); }
 
   /** A mode this score plays: returns false for anything it doesn't know (the base score takes it). */
   setMode(mode) {
     if (!this.ctx) return false;
-    if (mode === 'off') { if (this.built) this.allOff(1.0); this.mode = 'off'; return true; }
+    if (mode === 'off') { if (this.built) this.allOff(1.0); this.mode = 'off'; this.applyScore(1.0); return true; }
     const m = ALIAS[mode] || mode;
-    if (m === 'off') { if (this.built) this.allOff(1.2); this.mode = 'off'; return true; }
+    if (m === 'off') { if (this.built) this.allOff(1.2); this.mode = 'off'; this.applyScore(1.2); return true; }
     if (!MODES.includes(m)) return false;
     this.build();
+    this.cueMix = null; this.cueBoost = null;
+    if (m === 'hwFinale' || m === 'hwCrash') this.scoreSet('hw_ending');      // ready for the end
     const t = this.now;
     if (this.file && m !== 'hwBriefing') { try { this.file.stop(); } catch (e) { /* stopped */ } this.file = null; }
     this.mode = m;
@@ -168,13 +224,14 @@ export class HighwireMusic {
         break;
       case 'hwStealth': L({ drone: 0.45, pad: 0.08, tc: 1.5 }); theme(false, false, 0, false); setP(this.padLP.frequency, 500, t, 1); this.prog = THEME; this.barLen = 1.875 * 2; this.applyIntensity(); break;
       case 'hwShaft': L({ drone: 0.5, beds: 0.7, tc: 2 }); setP(this.droneLP.frequency, 260, t, 2); this.creak.on = true; this.creak.next = t + 1.5; break;
-      case 'hwSting': L({ tc: 0.15 }); this.sting(t); break;
+      case 'hwSting': L({ tc: 0.15 }); if (!this.hit('sting_e')) this.sting(t); break;
       case 'hwCrash': L({ rain: 0.3, beds: 0.8, tc: 0.15 }); this.heart.on = true; this.heart.next = t + 0.3; break;
       case 'hwEnding': L({ pad: 0.6, choir: 0.3, rain: 0.04, tc: 3 }); this.prog = M.ENDING_PROG; this.barLen = 4; this.progIdx = 0; this.nextBar = t; setP(this.padLP.frequency, 2200, t, 3); break;
       case 'hwQuiet': L({ pad: 0.25, choir: 0.1, tc: 3 }); this.prog = M.ENDING_PROG; this.barLen = 5; setP(this.padLP.frequency, 1400, t, 3); break;
       default: break;
     }
     if (this.prog && m !== 'hwBriefing' && m !== 'hwEnding') { this.nextBar = t; }
+    this.applyScore(m === 'gala' ? 0.4 : m === 'hwEnding' || m === 'hwQuiet' ? 3 : m === 'hwSting' ? 0.15 : 1.2);
     return true;
   }
   allOff(tc) {
@@ -207,6 +264,7 @@ export class HighwireMusic {
         break;
       default: break;
     }
+    if (this.scoring && !this.cueMix) this.applyScore(0.8);
   }
   setPad(name, tc = 0.35) {
     const ch = CH[name]; if (!ch || !this.built) return;
@@ -234,27 +292,40 @@ export class HighwireMusic {
     if (!known.includes(name)) return false;
     if (this.mode === 'off' && !['slam', 'drum', 'bigHit', 'riser', 'sting', 'breach', 'braam'].includes(name)) return false;
     this.build();
-    const t = this.now, H = this.layers.hits, fileOn = !!this.file;
+    const t = this.now, H = this.layers.hits, fileOn = !!this.file, S = this.scoring;
+    const over = (mix, tc, restart = false) => { this.cueMix = mix; this.applyScore(tc, restart); };
     switch (name) {
-      case 'slam': this.taiko(H, t, 1.0); this.subDrop(H, t); this.braam(H, t, 1.0); this.a.burst(H, t, { dur: 2.0, filter: 'highpass', freq: 5000, gain: 0.2 }); break;
-      case 'drum': this.taiko(H, t, opts.gain ?? 0.8); break;
+      case 'slam': if (!this.hit('hit_slam')) { this.taiko(H, t, 1.0); this.subDrop(H, t); this.braam(H, t, 1.0); this.a.burst(H, t, { dur: 2.0, filter: 'highpass', freq: 5000, gain: 0.2 }); } break;
+      case 'drum': if (!this.hit('hit_drum', opts.gain ?? 0.9)) this.taiko(H, t, opts.gain ?? 0.8); break;
       case 'bigHit':
-        this.braam(H, t, 1.2); this.taiko(H, t, 1.0); this.taiko(H, t + 0.25, 0.7); this.subDrop(H, t);
-        this.a.burst(H, t, { dur: 2.5, filter: 'highpass', freq: 5000, gain: 0.25 });
-        if (!fileOn) { this.layer('pad', 0.55, 0.05); setP(this.padLP.frequency, 4000, t, 0.05); this.setPad('Em', 0.05); }
+        if (!this.hit('hit_big_e')) {
+          this.braam(H, t, 1.2); this.taiko(H, t, 1.0); this.taiko(H, t + 0.25, 0.7); this.subDrop(H, t);
+          this.a.burst(H, t, { dur: 2.5, filter: 'highpass', freq: 5000, gain: 0.25 });
+        }
+        if (S && SCORE_MODES[this.mode] && SCORE_MODES[this.mode].set === 'm2') over({ bed: 1, pulse: 1, perc: 1, power: 1 }, 0, true);
+        else if (!fileOn) { this.layer('pad', 0.55, 0.05); setP(this.padLP.frequency, 4000, t, 0.05); this.setPad('Em', 0.05); }
         break;
-      case 'riser': this.riser(t, opts.dur || 6); break;
-      case 'sting': this.sting(t); break;
+      case 'riser': { const d = Math.min(8, opts.dur || 6); if (!this.hit('riser', 1, 8 - d)) this.riser(t, opts.dur || 6); break; }
+      case 'sting': if (!this.hit('sting_e')) this.sting(t); break;
       case 'braam': this.braam(H, t, 1.0); break;
-      case 'breach': this.timpani(H, t, 1.0); this.timpani(H, t + 0.18, 0.6); break;
-      case 'thin': if (this.gala.on) { this.gala.thin = true; setP(this.lower.gain, 0, t, 0.6); } break;
-      case 'cut': if (this.gala.on || this.mode === 'gala') { this.gala.on = false; for (const v of this.voices) { try { v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(0, t + 0.01); } catch (e) { /* ended */ } } this.layer('gala', 0, 0.01); } break;
+      case 'breach': if (!this.hit('hit_breach_e')) { this.timpani(H, t, 1.0); this.timpani(H, t + 0.18, 0.6); } break;
+      case 'thin':
+        if (S && this.mode === 'gala') over({ v1: 1, lower: 0 }, 0.6);
+        else if (this.gala.on) { this.gala.thin = true; setP(this.lower.gain, 0, t, 0.6); }
+        break;
+      case 'cut':
+        if (this.sets.gala) { this.sets.gala.cut(); this.cueMix = { v1: 0, lower: 0 }; }
+        if (this.gala.on || this.mode === 'gala') { this.gala.on = false; for (const v of this.voices) { try { v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(0, t + 0.01); } catch (e) { /* ended */ } } this.layer('gala', 0, 0.01); }
+        break;
       case 'muffle': setP(this.galaLP.frequency, opts.freq || 320, t, opts.tc ?? 0.5); break;
       case 'unmuffle': setP(this.galaLP.frequency, 18000, t, opts.tc ?? 0.8); break;
-      case 'build': if (!fileOn) { this.intensity = 0.6; this.applyIntensity(); this.layer('pad', 0.45, 4); } break;
-      case 'drop': if (!fileOn) { for (const k of ['pad', 'bass', 'drums', 'stabs']) this.layer(k, 0, 0.3); this.layer('drone', 0.4, 0.5); } break;
-      case 'swell': if (!fileOn) this.layer('pad', 0.4, 4); break;
-      case 'drone': if (!fileOn) this.layer('drone', 0.4, 3); break;
+      case 'build':
+        if (S) { this.intensity = 0.6; over({ bed: 0.85, pulse: 0.8, perc: 0.6, power: 0.3 }, 4); }
+        else if (!fileOn) { this.intensity = 0.6; this.applyIntensity(); this.layer('pad', 0.45, 4); }
+        break;
+      case 'drop': if (S) { this.cueBoost = null; over({ bed: 0.45 }, 0.3); } else if (!fileOn) { for (const k of ['pad', 'bass', 'drums', 'stabs']) this.layer(k, 0, 0.3); this.layer('drone', 0.4, 0.5); } break;
+      case 'swell': if (S) { this.cueBoost = { bed: 0.9, main: 1 }; this.applyScore(4); } else if (!fileOn) this.layer('pad', 0.4, 4); break;
+      case 'drone': if (S) over({ bed: 0.55 }, 3); else if (!fileOn) this.layer('drone', 0.4, 3); break;
       case 'clock': this.clock.on = true; this.clock.next = t; this.layer('clock', 0.5, 0.4); break;
       case 'clockOff': this.clock.on = false; this.layer('clock', 0, 0.4); break;
       case 'tick': this.clickTick(this.layers.clock, t, 0); break;
@@ -367,6 +438,7 @@ export class HighwireMusic {
 
   tick(now) {
     if (!this.built) return;
+    for (const k in this.sets) this.sets[k].tick(now);
     const ahead = now + 0.15;
     if (this.prog && this.nextBar <= ahead && !this.file) {
       if (this.prog.length > 1 || this.theme.chord !== this.prog[0]) { this.setPad(this.prog[this.progIdx % this.prog.length], this.mode === 'hwEnding' || this.mode === 'hwQuiet' ? 1.2 : 0.3); this.progIdx++; }
@@ -387,6 +459,9 @@ export class HighwireMusic {
   dispose() {
     if (!this.built) return;
     this.allOff(0.05);
+    for (const k of Object.keys(this.sets)) this.sets[k].dispose();
+    this.sets = {}; this.scoring = false;
+    if (this.hits) this.hits.release();
     const stopAll = () => {
       for (const o of [...this.droneOsc, ...this.padOsc.map((p) => p.o), ...this.choirOsc.map((c) => c.o), this.vib]) { try { o.stop(); } catch (e) { /* stopped */ } try { o.disconnect(); } catch (e) { /* gone */ } }
       try { this.out.disconnect(); } catch (e) { /* gone */ }

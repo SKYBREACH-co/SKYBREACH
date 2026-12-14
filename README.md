@@ -487,29 +487,59 @@ rooms/{CODE}/meta             host, createdAt, version, phase, phaseAt, seed, we
 - **Authority.** The host runs the hijackers and the mission. Everyone else plays their own operator, and their shots and
   actions travel as events. If the host leaves, the oldest remaining player takes over.
 
-## Optional voice pack and music
+## Voices and music
 
-The game speaks every line with the browser's speech synthesis, with subtitles. You can swap in recorded or AI-generated
-voices instead:
+### Voices
 
-1. [`audio/voice/script.csv`](audio/voice/script.csv) lists every voice line. Its columns are `lineId`, `speaker`, a
-   `delivery note` for the performance, and the `text`.
-2. Generate each line with any text-to-speech tool and save it as `audio/voice/<lineId>.mp3`.
-3. List the files you have in `audio/voice/manifest.json`:
+Every line is voiced: [`audio/voice/`](audio/voice/) holds a recording of each of the 153 lines in
+[`audio/voice/script.csv`](audio/voice/script.csv) (columns `lineId`, `speaker`, `delivery note`, `text`), listed in
+`audio/voice/manifest.json`:
 
-   ```json
-   { "lines": ["brief_mercer_01", "brief_mercer_02"], "music": ["briefing"] }
-   ```
+```json
+{ "lines": ["brief_mercer_01", "brief_mercer_02"], "music": [] }
+```
+
+The lines were made with [`tools/voices/generate.py`](tools/voices/generate.py). It uses the Kokoro neural text-to-speech
+model, runs offline, and is free. Each speaker has a cast voice (Mercer and Voss British, OVERLORD American, and so on).
+The delivery note sets the performance: shouted lines are driven harder and quiet ones pulled back, and the pace follows
+the note. Every take is then checked by ear with the Whisper speech-recogniser. A take whose transcript doesn't match the
+script is redone at another pace or in another of the speaker's voices, and the closest match is kept. To regenerate, or
+to voice a changed line, see the instructions at the top of the script.
 
 Mission 2's lines start with `hw_` and add five speakers: `marsh` (Elena Marsh), `rook` and `rookPA` (Silas Rook, in the
 room and over the building's PA), `news` (the news anchor), `hawk` (the Overwatch sniper, on the radio) and `crew` (the
 crew chief).
 
-Listed lines play through Web Audio with the right space: cargo-bay reverb, or a radio filter for radio voices. Any line not
-listed falls back to speech synthesis, and nothing that isn't listed is ever requested.
+Lines play through Web Audio with the right space: cargo-bay reverb, the tower's PA, or a radio filter for radio voices.
+The music dips under them, and they drive the characters' lip-sync. You can replace any file with your own recording
+under the same name. A line missing from the manifest falls back to the browser's speech synthesis, and a file that isn't
+listed is never requested.
 
-Put `"briefing"` in `music` and add `audio/music/briefing.mp3` to replace the procedural briefing score. The shipped
-manifest is empty, so the game runs entirely on its generated audio.
+### Music
+
+The score is orchestral, rendered by [`tools/music/score.py`](tools/music/score.py) into
+[`audio/music/`](audio/music/). The music is original, written out as notes in the script and played with the GeneralUser
+GS SoundFont through FluidSynth, then mixed with a hall reverb and some cinematic sound design: sub hits, braams and
+reversed cymbals.
+
+- **Mission 1, "Skybreach":** D minor, 120 bpm, with a horn theme over spiccato strings and taiko.
+- **Mission 2, "Highwire":** E minor, 128 bpm, around a synth-bass ostinato and low brass.
+
+Each mission's music comes as four layers that loop in sync: the bed (low strings, basses and choir), the pulse
+(ostinato strings and synth bass), the percussion, and the power (brass theme, choir and high strings). The game fades the
+layers by situation and intensity. In stealth only the bed plays. As the alert rises the pulse comes in, then the drums,
+then the brass, so an alarm brings in the full orchestra.
+
+The briefings' timeline cues move the same layers, and the big moments use recorded hits: the green-light braam, slams,
+breach timpani and the riser. There are also a string quartet for the gala (which thins, cuts out and muffles with the
+story), the sunrise and the Highwire ending, a slow major-key resolution of each theme.
+
+`audio/music/score.json` describes the loops. Without it, or while a mission's music is still loading, the procedural
+synth score plays instead. Each file carries a second of overlap either side of its loop points, so the loops stay
+seamless whatever an MP3 decoder does at the file's start.
+
+To change the music, edit the notes in the script and run it:
+`python tools/music/score.py --sf2 GeneralUser-GS.sf2` (setup at the top of the script).
 
 ## Credits
 
@@ -522,6 +552,15 @@ manifest is empty, so the game runs entirely on its generated audio.
 
 The adapted files are shared under the same licence; see [`assets/soldier/LICENCE.txt`](assets/soldier/LICENCE.txt). If the
 model can't load, the game falls back to its procedural characters.
+
+**Voices** ([`audio/voice/`](audio/voice/)): generated with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
+(Apache 2.0) through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT); takes were checked with Whisper
+(MIT) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0).
+
+**Music** ([`audio/music/`](audio/music/)): composed for SKYBREACH and rendered with the
+[GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) SoundFont by S. Christian Collins, which may be used
+"without restriction for your own music creation, private or commercial", played by
+[FluidSynth](https://www.fluidsynth.org/) (LGPL; used only to render, and not shipped).
 
 Three.js © the three.js authors (MIT). Firebase © Google (Apache 2.0).
 

@@ -1,0 +1,94 @@
+{
+ "sets": {
+  "m1": {
+   "stems": [
+    "bed",
+    "pulse",
+    "perc",
+    "power"
+   ],
+   "files": [
+    "m1_bed",
+    "m1_pulse",
+    "m1_perc",
+    "m1_power"
+   ],
+   "bpm": 120,
+   "bars": 16,
+   "beatsPerBar": 4,
+   "loopStart": 1.0,
+   "loopEnd": 33.0
+  },
+  "m2": {
+   "stems": [
+    "bed",
+    "pulse",
+    "perc",
+    "power"
+   ],
+   "files": [
+    "m2_bed",
+    "m2_pulse",
+    "m2_perc",
+    "m2_power"
+   ],
+   "bpm": 128,
+   "bars": 16,
+   "beatsPerBar": 4,
+   "loopStart": 1.0,
+   "loopEnd": 31.0
+  },
+  "gala": {
+   "stems": [
+    "v1",
+    "lower"
+   ],
+   "files": [
+    "gala_v1",
+    "gala_lower"
+   ],
+   "bpm": 90,
+   "bars": 16,
+   "beatsPerBar": 3,
+   "loopStart": 1.0,
+   "loopEnd": 33.0
+  },
+  "sunrise": {
+   "stems": [
+    "main"
+   ],
+   "files": [
+    "sunrise"
+   ],
+   "bpm": 64,
+   "bars": 8,
+   "beatsPerBar": 4,
+   "loopStart": 1.0,
+   "loopEnd": 31.0
+  },
+  "hw_ending": {
+   "stems": [
+    "main"
+   ],
+   "files": [
+    "hw_ending"
+   ],
+   "bpm": 64,
+   "bars": 8,
+   "beatsPerBar": 4,
+   "loopStart": 1.0,
+   "loopEnd": 31.0
+  }
+ },
+ "hits": {
+  "hit_braam": 7.5,
+  "hit_big": 8.5,
+  "hit_big_e": 8.5,
+  "hit_slam": 7.0,
+  "hit_drum": 6.0,
+  "hit_breach": 6.5,
+  "hit_breach_e": 6.5,
+  "riser": 8.6,
+  "sting_e": 7.0
+ }
+}

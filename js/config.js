@@ -409,6 +409,11 @@ export const CONFIG = {
       gpws: { pitch: 0.6, rate: 1.05, colour: '#FFD24A', name: 'GPWS' }
     },
     VOICE_QUEUE: 3,          // pending radio lines kept before the oldest low-priority one is dropped
+    VOICE_DECODED: 12,       // voice-pack lines kept decoded (the compressed files are all kept)
+    SCORE_RATE: 32000,       // the rendered score is decoded at this sample rate where the browser allows (memory)
+    SCORE_GAIN: 0.75,        // the rendered score's level into the music bus (it is mastered to full scale)
+    SCORE_IDLE_STOP: 4,      // seconds a silent stem set keeps playing before it stops (it restarts at bar one)
+    VOICE_DUCK: 0.6,         // the music's level while someone speaks
     CHARS_PER_SEC: 14,       // speech-length estimate when no voice can be played
     WIND_REF: 90,            // airspeed (m/s) at which the wind reaches full level
     LOOP_IDLE_STOP: 3        // seconds at zero gain before a loop's oscillators are stopped
@@ -529,7 +534,7 @@ export const KEYMAP_PRESETS = {
 // Comms wheel: hold Z, press a key around K, release Z to send.
 export const COMMS = [
   { code: 'KeyU', id: 'stack', text: 'Stack up!' },
-  { code: 'KeyI', id: 'breach', text: 'Breaching!' },
+  { code: 'KeyI', id: 'breach', text: 'Breaching now!' },
   { code: 'KeyO', id: 'go', text: 'Go, go, go!' },
   { code: 'KeyJ', id: 'hold', text: 'Hold position.' },
   { code: 'KeyL', id: 'contact', text: 'Contact!' },

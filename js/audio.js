@@ -181,6 +181,8 @@ function makeIR(ctx, secs, metallic) {
   }
   return b;
 }
+// the events that count as a user gesture for starting audio (iPad Safari: the end of a tap, not its start)
+const GESTURE_EVENTS = ['touchend', 'pointerup', 'click', 'keydown', 'mousedown', 'pointerdown'];
 function setParam(p, v, t, tc = 0.05) { if (!p) return; try { p.cancelScheduledValues(t); p.setTargetAtTime(v, t, tc); } catch (e) { p.value = v; } }
 
 // ---------------------------------------------------------------- the system
@@ -243,18 +245,39 @@ class AudioSystem {
     this.setSpace(this.space);
     this.music = new Music(this);
     this.loadManifest();
-    this.primeSpeech();
     this.sched = setInterval(() => this.tick(), 50);
-    const res = () => this.resume();
-    window.addEventListener('pointerdown', res, true);
-    window.addEventListener('keydown', res, true);
+    // iPad Safari starts and resumes audio only inside a completed tap or a key press: not the pointerdown that
+    // dismissed the splash. Every gesture until then (and after an interruption: a call, the app switcher) unlocks.
+    this.gesture = (e) => this.unlockGesture(e);
+    for (const t of GESTURE_EVENTS) window.addEventListener(t, this.gesture, true);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.resume(); });
     this.ready = true;
+    this.loadVoices();
     this.resume();
   }
 
-  // A looping silent HTML audio element moves iOS into the playback session so the mute switch doesn't silence Web Audio.
+  /**
+   * Each user gesture: resume the context (it can also be interrupted later: a call, the app switcher). The first
+   * real gesture (a touch's pointerdown is not one on iPad) also starts a one-sample sound, which older iOS needs, the
+   * silent element and a silent utterance, which speech synthesis needs before it will speak.
+   */
+  unlockGesture(e) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.resume();
+    if (!e || (e.type === 'pointerdown' && e.pointerType !== 'mouse')) return;
+    if (!this.kicked) {
+      try { const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0); this.kicked = true; } catch (err) { /* closed */ }
+    }
+    if (this.silentEl && this.silentEl.paused) { const p = this.silentEl.play(); if (p && p.catch) p.catch(() => {}); }
+    if (!this.speechPrimed) { this.speechPrimed = true; this.primeSpeech(); }
+  }
+
+  // The iPad's mute setting silences Web Audio unless the page plays as media: Safari 16.4 and later take the audio
+  // session type; older versions are moved into the playback session by a looping silent HTML audio element.
   unlockSession() {
+    try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; } } catch (e) { /* read-only */ }
+    if (!/iPad|iPhone|iPod/.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
     try {
       const sr = 8000, n = 800;
       const buf = new ArrayBuffer(44 + n * 2); const v = new DataView(buf);
@@ -264,9 +287,8 @@ class AudioSystem {
       const el = document.createElement('audio');
       el.src = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
       el.loop = true; el.setAttribute('playsinline', ''); el.volume = 0.01;
-      const p = el.play(); if (p && p.catch) p.catch(() => {});
       this.silentEl = el;
-    } catch (e) { /* not needed outside iOS */ }
+    } catch (e) { /* not available */ }
   }
 
   resume() { if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') { const p = this.ctx.resume(); if (p && p.catch) p.catch(() => {}); } }
@@ -455,12 +477,16 @@ class AudioSystem {
   }
 
   // ---------------------------------------------------------------- voice
-  primeSpeech() {
+  loadVoices() {
     const ss = window.speechSynthesis;
     if (!ss) return;
     const pick = () => { this.ttsVoices = ss.getVoices() || []; };
     pick();
     if (ss.addEventListener) ss.addEventListener('voiceschanged', pick);
+  }
+  primeSpeech() {
+    const ss = window.speechSynthesis;
+    if (!ss) return;
     try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; ss.speak(u); } catch (e) { /* unsupported */ }
   }
   pickVoice(speaker) {

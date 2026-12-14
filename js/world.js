@@ -411,7 +411,9 @@ export function showSplash() {
     splash.removeEventListener('pointerdown', go);
     splash.classList.add('hidden');
     if (e && e.type === 'pointerdown' && e.pointerType === 'touch') G.input.setMode('touch');
-    requestFullscreen();
+    // full screen (and the audio, in audio.js) need a gesture: on a touch screen that is the end of the tap
+    if (e && e.type === 'pointerdown' && e.pointerType !== 'mouse') window.addEventListener('pointerup', requestFullscreen, { once: true, capture: true });
+    else requestFullscreen();
     G.bus.emit('splash:done');
   };
   window.addEventListener('keydown', go, true);

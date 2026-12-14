@@ -75,7 +75,8 @@ QUIET = re.compile(r'whisper|\bquiet\b|\blow\b|lower|conspirat|hushed|a breath')
 FIRM = re.compile(r'cutting through')
 CALM = re.compile(r'calm|slow|measured|cold|unhurried|bored|level|serious|each word|lets it land|velvet|courteous|poised')
 QUICK = re.compile(r'quick|brisk|clipped|sharp\b|crisp|breathless')
-HEATED = re.compile(r'terrified|panick|desperate|angry|furious|exasperat|strained|gritted|urgent|shaken|breathless|alarmed|triumph|fist')
+HEATED = re.compile(r'terrified|frightened|pleading|tearful|scared|panick|desperate|angry|furious|exasperat|strained|gritted|urgent|shaken|'
+                    r'breathless|alarmed|triumph|fist')
 
 # levels (dBFS, the loudness of the voiced part) by delivery
 LEVEL = {'shout': -16.5, 'normal': -19.5, 'quiet': -23.5}
@@ -194,6 +195,16 @@ class Chatterbox:
         return trim(np.asarray(x, dtype=np.float64))
 
 
+def tempo(x, factor):
+    """Speed a take up without changing its pitch (Rubber Band, through ffmpeg): Chatterbox has no pace control."""
+    with tempfile.TemporaryDirectory() as d:
+        sf.write(os.path.join(d, 'in.wav'), x, SR, subtype='FLOAT')
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', os.path.join(d, 'in.wav'), '-af', f'rubberband=tempo={factor}',
+                        '-c:a', 'pcm_f32le', os.path.join(d, 'out.wav')], check=True)
+        y, _ = sf.read(os.path.join(d, 'out.wav'))
+    return np.asarray(y, dtype=np.float64)
+
+
 def frames_db(x, ms=10):
     f = SR * ms // 1000
     n = len(x) // f
@@ -233,7 +244,8 @@ def group(parts):
 # ---------------------------------------------------------------- takes, checked by ear (optional)
 class Ear:
     """Whisper (sherpa-onnx) transcribes a take; the score is the word error rate against the script."""
-    SAME = {'whiskey': 'whisky', 'century': 'sentry', 'ii': 'two', 'iii': 'three', 'iv': 'four', 'ok': 'okay', 'sync': 'sink'}
+    SAME = {'whiskey': 'whisky', 'century': 'sentry', 'centuries': 'sentries', 'ii': 'two', 'iii': 'three', 'iv': 'four',
+            'ok': 'okay', 'sync': 'sink', 'anker': 'anchor'}
 
     def __init__(self, folder):
         import sherpa_onnx
@@ -242,7 +254,8 @@ class Ear:
                                                               tokens=m + 'tokens.txt', language='en', task='transcribe', num_threads=4)
 
     def readings(self, text):
-        """Every way the text can be read aloud: each number as a whole ('one hundred sixty-five') or digit by digit."""
+        """Every way the text can be read aloud: each number as a whole ('one hundred sixty-five'), digit by digit, or
+        (four digits) as a clock time ('zero zero thirty'); '60th' as 'sixtieth'."""
         from itertools import product
         from num2words import num2words
         t = text.lower().replace('\u2019', "'")
@@ -250,13 +263,20 @@ class Ear:
                      ("'m", ' am'), ("'d", ' would')):
             t = t.replace(a, b)
         t = re.sub(r'(\d),(\d)', r'\1\2', t.replace("'", ''))
+        t = re.sub(r'(\d+)(st|nd|rd|th)\b', lambda m: num2words(int(m.group(1)), to='ordinal'), t)
         parts = re.split(r'(\d+)', t)
         nums = parts[1::2][:4]
+
+        def ways(num):
+            out = [num2words(int(num)), ' '.join(num2words(int(c)) for c in num)]
+            if len(num) == 4:
+                out.append(' '.join(' '.join(num2words(int(c)) for c in h) if h[0] == '0' else num2words(int(h)) for h in (num[:2], num[2:])))
+            return out
         out = []
-        for pick_ in product((False, True), repeat=len(nums)):
+        for said in product(*(ways(n) for n in nums)):
             q = list(parts)
-            for n, (num, digits) in enumerate(zip(nums, pick_)):
-                q[2 * n + 1] = ' '.join(num2words(int(c)) for c in num) if digits else num2words(int(num))
+            for n, w in enumerate(said):
+                q[2 * n + 1] = w
             w = re.sub(r'[^a-z ]', ' ', ' '.join(q)).split()
             out.append([self.SAME.get(x, x) for x in w if x != 'and'])
         return out
@@ -267,7 +287,10 @@ class Ear:
         s.accept_waveform(16000, resample_poly(x, 2, 3).astype(np.float32))
         self.rec.decode_stream(s)
         heard = s.result.text
-        return min(wer(r, h) for r in self.readings(script) for h in self.readings(heard)), heard.strip()
+        pairs = [(r, h) for r in self.readings(script) for h in self.readings(heard)]
+        if any(''.join(r) == ''.join(h) for r, h in pairs):
+            return 0.0, heard.strip()       # the same words, only joined or split differently ('flash bang', 'rehook')
+        return min(wer(r, h) for r, h in pairs), heard.strip()
 
 
 def wer(a, b):
@@ -293,7 +316,7 @@ def takes(lid, voices, speed, style):
 
 def cb_takes(lid, refs, ex, cfg, style):
     """Chatterbox: the takes to try: three performances in the line's own voice, then (for a shout) two a little less
-    wild, so a hard consonant survives, then the speaker's other voices, then two plainer reads."""
+    wild, so a hard consonant survives, then the speaker's other voices, then two plainer reads, then more."""
     own = pick(refs, lid)
     seed = zlib.crc32(lid.encode()) % 100000
     out = [(own, ex, cfg, seed + i) for i in range(3)]
@@ -301,6 +324,7 @@ def cb_takes(lid, refs, ex, cfg, style):
         out += [(own, ex - 0.2, min(0.5, cfg + 0.15), seed + 10 + i) for i in range(2)]
     out += [(r, ex, cfg, seed) for r in refs if r != own]
     out += [(own, max(0.3, ex - 0.2), 0.5, seed + 20 + i) for i in range(2)]
+    out += [(own, ex, cfg, seed + 30 + i) for i in range(8)]       # and, if still needed, more of the same
     return out
 
 
@@ -360,8 +384,11 @@ def main():
         if neural:
             plan = cb_takes(lid, cast['refs'], ex, cfg, style)
 
+            pace = 1.12 if QUICK.search(note.lower()) else 1.0
+
             def render(t):
-                return finish(cb.speak(said, *t), style, speaker, drive=False)
+                x = cb.speak(said, *t)
+                return finish(tempo(x, pace) if pace != 1.0 else x, style, speaker, drive=False)
         else:
             plan = takes(lid, cast['kokoro'], cast['speed'] * speed, style)
 

@@ -499,12 +499,16 @@ Every line is voiced: [`audio/voice/`](audio/voice/) holds a recording of each o
 { "lines": ["brief_mercer_01", "brief_mercer_02"], "music": [] }
 ```
 
-The lines were made with [`tools/voices/generate.py`](tools/voices/generate.py). It uses the Kokoro neural text-to-speech
-model, runs offline, and is free. Each speaker has a cast voice (Mercer and Voss British, OVERLORD American, and so on).
-The delivery note sets the performance: shouted lines are driven harder and quiet ones pulled back, and the pace follows
-the note. Every take is then checked by ear with the Whisper speech-recogniser. A take whose transcript doesn't match the
-script is redone at another pace or in another of the speaker's voices, and the closest match is kept. To regenerate, or
-to voice a changed line, see the instructions at the top of the script.
+The lines were made with [`tools/voices/generate.py`](tools/voices/generate.py). It uses
+[Chatterbox](https://github.com/resemble-ai/chatterbox), an open-source neural voice model with an emotion control,
+which runs offline and is free. Each character is played by a real person's voice from the CSTR VCTK Corpus, a set of
+recordings released for voice research: a deep Surrey voice for Captain Mercer, an Edinburgh voice for Voss, American
+voices for OVERLORD and the squad, and Australian, South African, Canadian and Scottish voices for the hijackers. Those
+are fetched by [`tools/voices/references.py`](tools/voices/references.py). The delivery note sets the performance:
+shouted and frightened lines get more emotion, calm and cold ones less and slower, quick ones faster. The cockpit's
+warning voice is meant to sound synthetic, so it alone uses the Kokoro voice model. Every take is checked by ear with
+the Whisper speech-recogniser. A take whose transcript doesn't match the script is performed again, and the closest
+match is kept. To regenerate, or to voice a changed line, see the instructions at the top of the script.
 
 Mission 2's lines start with `hw_` and add five speakers: `marsh` (Elena Marsh), `rook` and `rookPA` (Silas Rook, in the
 room and over the building's PA), `news` (the news anchor), `hawk` (the Overwatch sniper, on the radio) and `crew` (the
@@ -553,8 +557,11 @@ To change the music, edit the notes in the script and run it:
 The adapted files are shared under the same licence; see [`assets/soldier/LICENCE.txt`](assets/soldier/LICENCE.txt). If the
 model can't load, the game falls back to its procedural characters.
 
-**Voices** ([`audio/voice/`](audio/voice/)): generated with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
-(Apache 2.0) through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT); takes were checked with Whisper
+**Voices** ([`audio/voice/`](audio/voice/)): performed by [Chatterbox](https://github.com/resemble-ai/chatterbox)
+(MIT, by Resemble AI, whose inaudible watermark the files carry), in voices from the
+[CSTR VCTK Corpus](https://doi.org/10.7488/ds/2645) by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald,
+University of Edinburgh (CC BY 4.0); the cockpit warnings by [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
+(Apache 2.0) through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT). Takes were checked with Whisper
 (MIT) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0).
 
 **Music** ([`audio/music/`](audio/music/)): composed for SKYBREACH and rendered with the

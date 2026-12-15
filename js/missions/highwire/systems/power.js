@@ -52,7 +52,7 @@ export class PowerSystem {
     this.chand = w.lounge.chandeliers.map((c) => { const l = c.light, at = l.position.clone(); l.removeFromParent(); return { c, l, at, s: { pos: [0, 0, 0], colour: l.color, i: 0, d: l.distance, raw: true }, d2: 0 }; });
     this.pick = [];
     this.rigs = { f63: w.plant.rig, f62: w.exec.rig, f59: w.vault.rig, shaft: w.shaft.rig };
-    this.interiors = [w.plant, w.exec, w.shaft, w.vault];
+    this.interiors = [w.plant, w.exec, w.shaft, w.vault, w.furniture].filter(Boolean);
     this.loungeK = 0;
     this.zone = 'out';
     this.reset();

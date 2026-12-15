@@ -138,7 +138,8 @@ export class CameraRig {
       case 'first': {
         _e.set(this.pitch + this.kickPitch, this.yaw + this.kickYaw, this.roll, 'YXZ');
         this.localQuat.setFromEuler(_e);
-        this.localPos.copy(this.target).add(this.offsetLocal).add(this.bob);
+        // the head bob follows the camera-shake setting (off with the shake for those who need a still view)
+        this.localPos.copy(this.target).add(this.offsetLocal).addScaledVector(this.bob, G.settings.shake !== undefined ? G.settings.shake : 1);
         break;
       }
       case 'cine': {

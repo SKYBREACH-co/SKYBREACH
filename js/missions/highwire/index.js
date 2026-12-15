@@ -20,6 +20,7 @@ import { Fleet } from './systems/fleet.js';
 import { resetHeliTextures } from './models/helicopter.js';
 import { buildAirStation } from './models/airstation.js';
 import { buildSkyLounge, buildPlant, buildExec, buildShaft, buildVault } from './models/interiors.js';
+import { furnishTower } from './models/furnish.js';
 import { hwOn } from './hwbus.js';
 import { lazyMatrices } from '../../scenepass.js';
 import { GlassSystem } from './systems/glass.js';
@@ -99,6 +100,8 @@ async function buildTowerWorld(root, quality, renderer, progress = () => {}, opt
   const exec = opts.hero ? null : buildExec(space, floors);
   const shaft = opts.hero ? null : buildShaft(space, root);
   const vault = opts.hero ? null : buildVault(space, floors);
+  // every room's furniture (before finish(): the pathfinders and the cover take in its footprints)
+  const furniture = opts.hero ? null : furnishTower(space, floors, { exec });
   space.finish();
   // the breakable glass: the curtain wall's panes and the interior panes the floors registered
   if (!opts.hero) space.glass = new GlassSystem(space, exterior, root, renderer, quality);
@@ -110,7 +113,7 @@ async function buildTowerWorld(root, quality, renderer, progress = () => {}, opt
     station.group.visible = false;          // shown for the lobby and the briefing's lift-off
     root.add(station.group);
   }
-  const w = { space, storm, city, exterior, roof, floors, lounge, plant, exec, shaft, vault, fleet, station, power: null, cctv: null, lights: null };
+  const w = { space, storm, city, exterior, roof, floors, lounge, plant, exec, shaft, vault, furniture, fleet, station, power: null, cctv: null, lights: null };
   if (!opts.hero) {
     // the mains (the plant room's breaker, every floor's lights and the emergency red) and the security cameras
     w.power = new PowerSystem(w, root);

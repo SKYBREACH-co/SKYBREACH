@@ -32,6 +32,7 @@ import { FinaleSystem } from './systems/finale.js';
 import { tally } from './scoring.js';
 import { HighwireDebrief } from './debrief.js';
 import { spawnAll } from './spawns.js';
+import { Guide } from './systems/guide.js';
 
 const PM = PhaseMachine.prototype;
 
@@ -77,6 +78,7 @@ export class HighwirePhases {
     this.hawk = new HawkCall(this.overwatch);
     this.finale = new FinaleSystem(mission);
     this.debrief = new HighwireDebrief();
+    this.guide = new Guide(mission);
     this.revealDue = false;
     this.snaps = {};
     this.restarters.orbit = () => this.restartOrbit();

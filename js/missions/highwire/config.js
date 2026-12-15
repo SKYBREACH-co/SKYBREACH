@@ -263,10 +263,26 @@ export const HW = {
     BREATH_DEG: 0.4, BREATH_HZ: 0.25, BREATH_Y: 0.2, BREATH_YHZ: 0.5, HELI_K: 0.6,
     HEART_EVERY: 0.8, HEART_FAST: 0.55, HEART_FAST_T: 4, HEART_BUMP: 0.08, HEART_DEG: 0.15,
     BOLT: 1.2, MAG: 5, RELOAD: 3.0, DAMAGE: 150, SPARE: 4,
-    TURN_MULT: 0.25,
     SPOT_RANGE: 250, SPOT_TIME: 3, SPOT_FOV: 100, LIGHTNING_SPOT: 4, LIGHTNING_T: 0.3,
     NEAR_SUSPICIOUS: 4, NEAR_ALARM: 2, DOT_RANGE: 450,
-    ECHOES: [0.3, 0.7]
+    ECHOES: [0.3, 0.7],
+    // A stabilised sight: the reticle holds the world point under it while Wraith 1 orbits, turns and heaves, so the
+    // player aims at the roof, not against the helicopter. LOCK_R: the range held when nothing is under the reticle.
+    LOCK_R: 130,
+    // the scope gathers light: the exposure while it is up, as a factor (a dark figure on a dark roof reads at 120 m)
+    SCOPE_EXPOSURE: 1.9,
+    // Assists by difficulty. sway: on the breathing and heartbeat part of the sway; heli: on HELI_K (the airframe's
+    // part); inherit: how much of the helicopter's velocity a round carries; turn: the scoped turn-rate factor (the
+    // keys ramp to 220 deg/s unscoped); cone: degrees round a sentry where the assists act; friction: the turn-rate
+    // factor inside the cone; follow: how much of a walking sentry's motion the reticle follows inside the cone;
+    // pull: the rate (1/s) the reticle drifts to his chest inside the cone; bend: degrees within which a round
+    // fired goes to his head or chest (the sway's last fraction forgiven); hull: on each hit Wraith 1 takes;
+    // spot: on the rate a sentry's spot meter fills.
+    ASSIST: {
+      recruit: { sway: 0.25, heli: 0.12, inherit: 0, turn: 0.12, cone: 2.2, friction: 0.4, follow: 1, pull: 1.6, bend: 0.6, hull: 0.35, spot: 0.4 },
+      operator: { sway: 0.5, heli: 0.4, inherit: 0, turn: 0.14, cone: 1.6, friction: 0.55, follow: 0.8, pull: 0.6, bend: 0.3, hull: 0.6, spot: 0.6 },
+      tierOne: { sway: 1, heli: 1, inherit: 1, turn: 0.18, cone: 1.0, friction: 0.8, follow: 0, pull: 0, bend: 0, hull: 1, spot: 1 }
+    }
   },
 
   // ---------------------------------------------------------------- the rooftop sentries (OVERWATCH)
@@ -353,9 +369,10 @@ export const HW = {
     HV1: { pos: [15, -16.8, -2], kind: 'heavy', face: Math.PI, diff: ['operator', 'tierOne'] },
     G8: { pos: [18.5, -12.6, 5], kind: 'patrol', route: [[18.5, -8], [18.5, 18]], diff: ['operator', 'tierOne'] },
     G9: { pos: [-18.5, -12.6, 5], kind: 'patrol', route: [[-18.5, -8], [-18.5, 18]], diff: ['tierOne'] },
-    G10: { pos: [0, -16.8, -14], kind: 'kitchen', face: Math.PI, delay: 20, diff: ['tierOne'] },
+    // (0, -14) is the pass counter itself: he waits in the aisle west of it, watching the guests
+    G10: { pos: [-3.5, -16.8, -14.5], kind: 'kitchen', face: Math.PI / 2, delay: 20, diff: ['tierOne'] },
     E1: { pos: [0, -8.4, 11], kind: 'guard', face: 0, diff: ['recruit', 'operator', 'tierOne'] },
-    E2: { pos: [-14, -8.4, 4], kind: 'patrol', route: [[-18, -10], [-18, 8], [-11, 8], [-11, -10]], loop: true, diff: ['recruit', 'operator', 'tierOne'] },
+    E2: { pos: [-11, -8.4, 4], kind: 'patrol', route: [[-18, -10], [-18, 8], [-11, 8], [-11, -10]], loop: true, diff: ['recruit', 'operator', 'tierOne'] },
     E3: { pos: [-7, -8.4, -18], kind: 'guard', face: 0, diff: ['recruit', 'operator', 'tierOne'] },
     E4: { pos: [12.5, -8.4, 14], kind: 'guard', face: Math.PI / 2, diff: ['recruit', 'operator', 'tierOne'] },
     E5: { pos: [8.5, -8.4, -3], kind: 'guard', face: -Math.PI / 2, diff: ['operator', 'tierOne'] },
@@ -367,7 +384,7 @@ export const HW = {
     V5: { pos: [16, -21.0, 0], kind: 'patrol', route: [[16, -16], [16, 16], [12, 16], [12, -16]], loop: true, diff: ['recruit', 'operator', 'tierOne'] },
     V6: { pos: [0, -21.0, 13], kind: 'guard', face: Math.PI, diff: ['recruit', 'operator', 'tierOne'] },
     V7: { pos: [3, -21.0, -3], kind: 'guard', face: Math.PI / 2 + 0.6, diff: ['operator', 'tierOne'] },
-    HV2: { pos: [0, -21.0, -8], kind: 'heavy', face: Math.PI, diff: ['tierOne'] },
+    HV2: { pos: [0, -21.0, -9.3], kind: 'heavy', face: Math.PI, diff: ['tierOne'] },
     F1: { pos: [15, 0, -12], kind: 'guard', face: Math.PI, diff: ['recruit', 'operator', 'tierOne'] },
     F2: { pos: [-10, 0, 8], kind: 'guard', face: -Math.PI / 2, diff: ['recruit', 'operator', 'tierOne'] },
     F3: { pos: [0, 6, -8], kind: 'guard', face: 0, diff: ['recruit', 'operator', 'tierOne'] },

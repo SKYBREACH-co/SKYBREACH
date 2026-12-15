@@ -228,7 +228,9 @@ registerStates({
       b.chest.copy(R.feet).y += 1.3;
       const v = R.free ? R.free.v : sl.v;
       p.ui.info.rope = { speed: v, height: Math.max(0, R.toDeck), heat: sl.heat, hot: sl.heat > FR.HEAT_RED, smoking: R.out.smoking, brake: R.out.brakeForce / FR.BRAKE_MAX };
-      p.ui.info.hint = R.limp ? 'YOU HAVE LOST YOUR GRIP' : 'W SLIDE · SHIFT BRAKE · A / D TURN ROUND THE ROPE';
+      // the deck coming up too fast: say so while there is still rope to brake on
+      const fast = !R.free && !R.limp && R.toDeck < 6 && v > FR.GRADE.clean && !G.input.held('run');
+      p.ui.info.hint = R.limp ? 'YOU HAVE LOST YOUR GRIP' : fast ? 'TOO FAST FOR THE DECK — HOLD SHIFT TO BRAKE' : 'W SLIDE · SHIFT BRAKE · A / D TURN ROUND THE ROPE';
     },
     /** Boots on the deck at v m/s: the grade, the landing, then on the roof (or down). */
     touchdown(p, v) {

@@ -72,8 +72,10 @@ function dressGown(c, o) {
   const pool = new THREE.Mesh(skirtGeometry('pool'), mat);
   for (const m of [stand, pool]) { m.castShadow = true; pelvis.add(m); (c.wear || (c.wear = [])).push(m); }
   pool.visible = false;
-  // kneeling sinks the pelvis 0.42 m: the pooled skirt rests on the floor round the knees
+  // kneeling sinks the pelvis 0.42 m: the pooled skirt rests on the floor round the knees. The animator picks it
+  // from the pose's root drop every frame (any kneel or crouch); setSkirt is for a rig the animator no longer drives
   c.setSkirt = (mode) => { stand.visible = mode !== 'pool'; pool.visible = mode === 'pool'; };
+  c.afterPose = (P) => c.setSkirt(P.rootY < -0.3 ? 'pool' : 'stand');
   if (o.shawl) wear(c, 'chest', [CYL(0.17, 0.21, 0.12, [0, 0.2, 0.0], null, o.shawl, 16, true)], gearMat(), 'shawl');
 }
 function lookFor(base, o) { return Object.assign(base, o); }
@@ -155,15 +157,17 @@ EXTRA_KINDS.marsh = {
 // ---------------------------------------------------------------- Silas Rook and his raincoat
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _p = new THREE.Vector3(), _m = new THREE.Matrix4();
 /**
- * Rook's coat: three cloth panels (the back and two front halves), each a 4 x 6 grid of Verlet points. The top row
- * is pinned to the shoulder line in chest-joint space; the panels collide with the thigh and shin capsules and the
- * torso, feel gravity, the storm's wind and the rain, and rest on the floor. Each panel's BufferGeometry positions are
- * rebuilt every frame in the space of the character's parent.
+ * Rook's coat: three cloth panels (the back and two front halves), each a 6 x 6 grid of Verlet points. The coat's
+ * shoulders and sleeves are the body's own outer layer; the cloth is its skirt, pinned round the waist on an ellipse
+ * in chest-joint space (so it wraps the body rather than hanging as flat sheets), open at the front and cut wider at
+ * the hem. The panels collide with the thigh and shin capsules and the hips, feel gravity, the storm's wind and the
+ * rain, and rest on the floor. Each panel's BufferGeometry positions are rebuilt every frame in the space of the
+ * character's parent.
  */
 export class Coat {
-  constructor(c, { colour = HW_MATERIALS.coat.colour, length = 1.12 } = {}) {
+  constructor(c, { colour = HW_MATERIALS.coat.colour, length = 0.8 } = {}) {
     this.c = c;
-    this.cols = 4; this.rows = 6;
+    this.cols = 6; this.rows = 6;
     this.mat = new THREE.MeshStandardMaterial({ color: colour, roughness: HW_MATERIALS.coat.roughness, metalness: 0.02, side: THREE.DoubleSide });
     this.wind = new THREE.Vector3();
     this.wet = 0;
@@ -171,35 +175,37 @@ export class Coat {
     this.parent = null;
     const sc = c.spec ? c.spec.scale : 1;
     this.scale = sc;
-    const L = length / (this.rows - 1);
-    // shoulder lines (chest-joint space): x from, x to, z
-    const lines = [[-0.23, 0.23, 0.15], [-0.23, -0.035, -0.15], [0.035, 0.23, -0.15]];
-    this.panels = lines.map(([x0, x1, z]) => {
-      const n = this.cols * this.rows;
+    const L = length / (this.rows - 1), C = this.cols, R = this.rows;
+    // the waist (chest-joint space): an ellipse round the body; angles from the front centre (-Z) towards +X
+    const WAIST_Y = -0.15, RX = 0.18, RZ = 0.15, HEM = 1.35;
+    const at = (deg) => { const t = deg * Math.PI / 180; return new THREE.Vector3(RX * Math.sin(t), WAIST_Y, -RZ * Math.cos(t)); };
+    const spans = [[96, 264], [18, 100], [260, 342]];          // the back, the right front, the left front
+    this.panels = spans.map(([d0, d1]) => {
+      const n = C * R;
       const pin = [], pos = new Float32Array(n * 3), prev = new Float32Array(n * 3);
-      for (let i = 0; i < this.cols; i++) pin.push(new THREE.Vector3(x0 + (x1 - x0) * i / (this.cols - 1), 0.26, z));
+      for (let i = 0; i < C; i++) pin.push(at(d0 + (d1 - d0) * i / (C - 1)));
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
       const idx = [];
-      for (let r = 0; r < this.rows - 1; r++) for (let i = 0; i < this.cols - 1; i++) {
-        const a = r * this.cols + i, b = a + 1, d = a + this.cols, e = d + 1;
+      for (let r = 0; r < R - 1; r++) for (let i = 0; i < C - 1; i++) {
+        const a = r * C + i, b = a + 1, d = a + C, e = d + 1;
         idx.push(a, d, b, b, d, e);
       }
       geo.setIndex(idx);
       const mesh = new THREE.Mesh(geo, this.mat);
       mesh.castShadow = true; mesh.frustumCulled = false;
-      // constraints: structural (horizontal, vertical) and shear (both diagonals)
+      // constraints: structural (horizontal, vertical) and shear (both diagonals); each row is a little wider than
+      // the one above, so the skirt flares to HEM x the waist at the hem
       const cons = [];
-      const W = Math.abs(x1 - x0) / (this.cols - 1);
-      for (let r = 0; r < this.rows; r++) for (let i = 0; i < this.cols; i++) {
-        const a = r * this.cols + i;
-        if (i < this.cols - 1) cons.push([a, a + 1, W]);
-        if (r < this.rows - 1) cons.push([a, a + this.cols, L]);
-        if (i < this.cols - 1 && r < this.rows - 1) { const dl = Math.hypot(W, L); cons.push([a, a + this.cols + 1, dl]); cons.push([a + 1, a + this.cols, dl]); }
+      for (let r = 0; r < R; r++) for (let i = 0; i < C; i++) {
+        const a = r * C + i, W = pin[i].distanceTo(pin[Math.min(i + 1, C - 1)]) * (1 + (HEM - 1) * r / (R - 1));
+        if (i < C - 1) cons.push([a, a + 1, W]);
+        if (r < R - 1) cons.push([a, a + C, L]);
+        if (i < C - 1 && r < R - 1) { const dl = Math.hypot(W, L); cons.push([a, a + C + 1, dl]); cons.push([a + 1, a + C, dl]); }
       }
-      return { pin, pos, prev, geo, mesh, cons, flare: z, init: false, L };
+      return { pin, pos, prev, geo, mesh, cons, init: false, L };
     });
-    this.caps = [['thighL', 'shinL', 0.11], ['thighR', 'shinR', 0.11], ['shinL', 'footL', 0.085], ['shinR', 'footR', 0.085], ['pelvis', 'chest', 0.2]];
+    this.caps = [['thighL', 'shinL', 0.11], ['thighR', 'shinR', 0.11], ['shinL', 'footL', 0.085], ['shinR', 'footR', 0.085], ['pelvis', 'chest', 0.16]];
     this.acc = 0;
   }
   /** Put every point back under its pin (after a teleport). */
@@ -233,11 +239,14 @@ export class Coat {
     // pins follow the shoulders
     for (let i = 0; i < C; i++) { _p.copy(P.pin[i]).applyMatrix4(chest.matrixWorld); pos.set([_p.x, _p.y, _p.z], i * 3); prev.set([_p.x, _p.y, _p.z], i * 3); }
     if (!P.init) {
-      for (let r = 1; r < R; r++) for (let i = 0; i < C; i++) {
-        const k = (r * C + i) * 3;
-        // hanging straight down from the pin, flaring out a little with the hem
-        pos[k] = pos[i * 3] + (P.pin[i].x) * 0.15 * r / R; pos[k + 1] = pos[i * 3 + 1] - r * P.L * this.scale; pos[k + 2] = pos[i * 3 + 2];
-        prev[k] = pos[k]; prev[k + 1] = pos[k + 1]; prev[k + 2] = pos[k + 2];
+      for (let i = 0; i < C; i++) {
+        // hanging straight down from the pin, flaring out a little towards the hem
+        _a.set(P.pin[i].x, 0, P.pin[i].z).normalize().transformDirection(chest.matrixWorld);
+        for (let r = 1; r < R; r++) {
+          const k = (r * C + i) * 3, out = 0.12 * r / (R - 1);
+          pos[k] = pos[i * 3] + _a.x * out; pos[k + 1] = pos[i * 3 + 1] - r * P.L * this.scale; pos[k + 2] = pos[i * 3 + 2] + _a.z * out;
+          prev[k] = pos[k]; prev[k + 1] = pos[k + 1]; prev[k + 2] = pos[k + 2];
+        }
       }
       P.init = true;
     }
@@ -311,9 +320,12 @@ EXTRA_KINDS.rook = {
     return { look, scale: HW.hostiles.rook.height / 1.8 };
   },
   dress(c) {
-    // body armour under the open coat, gloves
-    wear(c, 'chest', [RB(0.33, 0.3, 0.06, 0.02, [0, 0.12, -0.12], null, '#141518'), RB(0.33, 0.3, 0.06, 0.02, [0, 0.12, 0.12], null, '#141518'),
-      RB(0.1, 0.05, 0.25, 0.015, [-0.16, 0.23, 0], null, '#141518'), RB(0.1, 0.05, 0.25, 0.015, [0.16, 0.23, 0], null, '#141518')]);
+    // a low-profile armour vest under the open coat: soft-cornered front and back plates, a cummerbund round the
+    // ribs and straps over the shoulders; gloves
+    const v = '#141518', vest = [RB(0.28, 0.27, 0.045, 0.03, [0, 0.13, -0.122], null, v), RB(0.29, 0.29, 0.045, 0.03, [0, 0.12, 0.122], null, v),
+      tint(xform(new THREE.CylinderGeometry(0.158, 0.156, 0.13, 20, 1, true), { pos: [0, 0.035, 0], scale: [1, 1, 0.82] }), v)];
+    for (const sx of [-1, 1]) vest.push(RB(0.055, 0.03, 0.25, 0.012, [sx * 0.085, 0.27, 0], null, v));
+    wear(c, 'chest', vest);
     for (const s of ['L', 'R']) wear(c, 'hand' + s, [RB(0.048, 0.12, 0.1, 0.014, [0, -0.06, 0], null, '#101012'), RB(0.04, 0.075, 0.088, 0.012, [0, -0.135, 0], null, '#101012')]);
     c.coat = new Coat(c);
     chainDispose(c);
@@ -321,61 +333,86 @@ EXTRA_KINDS.rook = {
 };
 
 // ---------------------------------------------------------------- Kestrel mercenaries
+// On the soldier model the mercenaries wear its plate carrier and pouches (the hijacker atlas: dark grey kit, black
+// balaclava) and its helmet, repainted in Kestrel's dark greys; the sentries' hoods replace the helmet.
+const KESTREL_PAINT = { id: 'kestrel', colours: ['#1E2125', '#2A2E33', '#15171A'], tiles: [2] };
+const mercSkin = (helmet = true) => ({ soldierParts: helmet ? ['core', 'helmet'] : ['core'], soldierPaint: KESTREL_PAINT });
+/** A visor or a face shield: a band of a sphere across the front of the head (-Z), half-width `half` radians. */
+function visorGeo(r, pos, half, theta0, theta1, scale = [1, 1, 1]) {
+  return xform(new THREE.SphereGeometry(r, 18, 8, -Math.PI / 2 - half, half * 2, theta0, theta1 - theta0), { pos, scale });
+}
 function mercKit(c, o) {
-  const M = HW_MATERIALS, kit = M.merc.colour, black = '#141516';
-  // helmet with a rail and a strap, the balaclava's eye slit under it
-  const head = [SPH(0.14, [0, 0.128, 0.004], [1, 0.86, 1.08], kit), RB(0.03, 0.035, 0.18, 0.008, [-0.135, 0.11, 0], null, black), RB(0.03, 0.035, 0.18, 0.008, [0.135, 0.11, 0], null, black),
-    RB(0.06, 0.04, 0.03, 0.01, [0, 0.2, -0.115], null, black)];
-  if (o.visor) head.push(tint(xform(new THREE.SphereGeometry(0.15, 16, 10, -Math.PI * 0.42, Math.PI * 0.84, Math.PI * 0.35, Math.PI * 0.34), { pos: [0, 0.1, 0.0] }), '#0C0D0F'));
+  const M = HW_MATERIALS, kit = M.merc.colour, black = '#141516', armour = '#1C1E20';
+  const head = [], chest = [];
+  if (!c.skin) {
+    // the built-in character (the soldier model did not load): a helmet with rails, the plate carrier and pouches
+    if (!o.poncho) head.push(SPH(0.14, [0, 0.128, 0.004], [1, 0.86, 1.08], kit), RB(0.03, 0.035, 0.18, 0.008, [-0.135, 0.11, 0], null, black),
+      RB(0.03, 0.035, 0.18, 0.008, [0.135, 0.11, 0], null, black), RB(0.06, 0.04, 0.03, 0.01, [0, 0.2, -0.115], null, black));
+    chest.push(RB(0.34, 0.36, 0.07, 0.03, [0, 0.12, -0.15], null, kit), RB(0.34, 0.36, 0.07, 0.03, [0, 0.12, 0.15], null, kit));
+    for (let i = 0; i < 3; i++) chest.push(RB(0.075, 0.12, 0.045, 0.012, [-0.1 + i * 0.1, 0.02, -0.205], null, black));
+  }
+  // the Heavy's smoked face shield, hinged under the helmet's brim
+  if (o.visor) head.push(tint(visorGeo(0.142, [0, 0.105, -0.005], Math.PI * 0.36, Math.PI * 0.3, Math.PI * 0.66, [1, 1, 1.06]), '#0C0D0F'));
   wear(c, 'head', head);
-  // plate carrier: front and back plates, magazine pouches, the radio
-  const chest = [RB(0.34, 0.36, 0.07, 0.02, [0, 0.12, -0.15], null, kit), RB(0.34, 0.36, 0.07, 0.02, [0, 0.12, 0.15], null, kit)];
-  for (let i = 0; i < 3; i++) chest.push(RB(0.075, 0.12, 0.045, 0.01, [-0.1 + i * 0.1, 0.02, -0.205], null, black));
-  chest.push(RB(0.07, 0.1, 0.05, 0.01, [0.14, 0.22, 0.2], null, black));
   if (o.heavy) {
-    chest.push(RB(0.42, 0.42, 0.1, 0.03, [0, 0.12, -0.18], null, '#1C1E20'), RB(0.42, 0.42, 0.1, 0.03, [0, 0.12, 0.18], null, '#1C1E20'));
-    chest.push(RB(0.26, 0.08, 0.14, 0.03, [0, 0.33, -0.1], null, '#1C1E20'));     // neck guard
+    // the Heavy's armour: thick front and back plates over the carrier, side plates, a neck guard, shoulder and
+    // thigh plates (all softly rounded)
+    chest.push(RB(0.4, 0.4, 0.09, 0.04, [0, 0.12, -0.185], null, armour), RB(0.4, 0.4, 0.09, 0.04, [0, 0.12, 0.185], null, armour));
+    for (const sx of [-1, 1]) chest.push(RB(0.07, 0.26, 0.3, 0.03, [sx * 0.19, 0.06, 0], null, armour));
+    chest.push(RB(0.28, 0.07, 0.12, 0.03, [0, 0.33, -0.12], [0.35, 0, 0], armour));
   }
   wear(c, 'chest', chest);
   // the orange armband with the kestrel patch on the left upper arm
   wear(c, 'upperArmL', [CYL(0.068, 0.065, 0.06, [0, -0.11, 0], null, M.armband, 14), RB(0.004, 0.035, 0.035, 0.006, [-0.068, -0.11, 0], null, '#1A1A1A')]);
   if (o.heavy) for (const s of ['L', 'R']) {
-    wear(c, 'shoulder' + s, [SPH(0.11, [s === 'L' ? -0.12 : 0.12, 0.02, 0], [1, 0.7, 1.1], '#1C1E20')]);
-    wear(c, 'thigh' + s, [RB(0.18, 0.26, 0.06, 0.02, [0, -0.17, -0.09], null, '#1C1E20')]);
+    wear(c, 'shoulder' + s, [SPH(0.11, [s === 'L' ? -0.12 : 0.12, 0.02, 0], [1, 0.7, 1.1], armour)]);
+    wear(c, 'thigh' + s, [RB(0.17, 0.25, 0.06, 0.025, [0, -0.17, -0.095], null, armour)]);
   }
   if (o.poncho) {
-    // a rain poncho: a cone of wet olive cloth from the shoulders to mid-thigh, a hood up over the helmet
+    // a rain poncho: wet olive cloth with a hole for the head (a cone over the shoulders), worn short and rolled up
+    // to the upper arms so the arms and the rifle are free; its corners hang lower at the front, back and sides, and
+    // the cloth is crinkled. The hood is up over the balaclava.
     const pm = new THREE.MeshStandardMaterial({ color: '#2E3329', roughness: 0.32, metalness: 0.05, side: THREE.DoubleSide });
-    const g = new THREE.CylinderGeometry(0.2, 0.56, 0.9, 20, 4, true);
+    const prof = [[0.075, 0.345], [0.15, 0.325], [0.225, 0.28], [0.275, 0.2], [0.3, 0.12], [0.31, 0.06]];
+    const g = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 32);
     const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < 0) p.setX(i, p.getX(i) * (1 + Math.sin(Math.atan2(p.getZ(i), p.getX(i)) * 5) * 0.04)); }
-    g.computeVertexNormals(); g.translate(0, -0.18, 0);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x);
+      const w = Math.max(0, (0.28 - y) / 0.22);                       // 0 at the shoulders, 1 at the hem
+      const corner = Math.cos(2 * a) ** 2;                            // the square's corners: sides, front and back
+      const fold = 1 + Math.sin(a * 9 + 0.7) * 0.03 * w;
+      p.setXYZ(i, x * fold, y - corner * 0.07 * w * w, z * fold * 0.88);
+    }
+    g.computeVertexNormals();
     const poncho = new THREE.Mesh(g, pm); poncho.castShadow = true;
     c.joints.chest.add(poncho);
-    const hood = new THREE.Mesh(xform(new THREE.SphereGeometry(0.17, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), { pos: [0, 0.13, 0.03], scale: [1, 1, 1.15] }), pm);
+    // the hood: a crown over the head and the sides and back below it, open round the face
+    const hoodGeo = merge([xform(new THREE.SphereGeometry(0.16, 18, 4, 0, Math.PI * 2, 0, Math.PI * 0.3), { pos: [0, 0.12, 0.025], scale: [1, 1.02, 1.12] }),
+      xform(new THREE.SphereGeometry(0.16, 18, 8, Math.PI / 2 - Math.PI * 0.68, Math.PI * 1.36, Math.PI * 0.3, Math.PI * 0.34), { pos: [0, 0.12, 0.025], scale: [1, 1.02, 1.12] })]);
+    const hood = new THREE.Mesh(hoodGeo, pm);
     c.joints.head.add(hood);
     (c.wear || (c.wear = [])).push(poncho, hood);
     const base = c.dispose; c.dispose = () => { pm.dispose(); base(); };
-    // the flashlight on the left shoulder strap
-    wear(c, 'chest', [CYL(0.018, 0.022, 0.12, [-0.12, 0.24, -0.2], [Math.PI / 2, 0, 0], '#1A1A1A', 10)], gearMat(), 'flashlight');
+    // the flashlight clipped to the poncho's front, over the left shoulder
+    wear(c, 'chest', [CYL(0.018, 0.022, 0.12, [-0.12, 0.2, -0.29], [Math.PI / 2, 0, 0], '#1A1A1A', 10)], gearMat(), 'flashlight');
   }
 }
 /** merc: the hijacker rig in dark grey and black kit, helmet, plate carrier, balaclava, orange armband. */
 EXTRA_KINDS.merc = {
   base: 'hijacker',
-  opts() { return { top: HW_MATERIALS.merc.colour }; },
+  opts() { return { top: HW_MATERIALS.merc.colour, ...mercSkin() }; },
   dress(c, o) { mercKit(c, o); c.weaponLight = true; chainDispose(c); }
 };
 /** heavy: a merc at 1.12x with heavy armour plates and a full helmet with a visor. */
 EXTRA_KINDS.heavy = {
   base: 'hijacker',
-  opts() { return { top: '#1C1E20', scale: HW.hostiles.heavy.scale, heavy: true, visor: true }; },
+  opts() { return { top: '#1C1E20', scale: HW.hostiles.heavy.scale, heavy: true, visor: true, ...mercSkin() }; },
   dress(c, o) { mercKit(c, o); c.weaponLight = true; chainDispose(c); }
 };
 /** sentry: a merc in a rain poncho with a flashlight. */
 EXTRA_KINDS.sentry = {
   base: 'hijacker',
-  opts() { return { top: HW_MATERIALS.merc.colour, poncho: true }; },
+  opts() { return { top: '#2A2F26', poncho: true, ...mercSkin(false) }; },
   dress(c, o) { mercKit(c, o); c.weaponLight = true; chainDispose(c); }
 };
 
@@ -384,7 +421,7 @@ function flightHelmet(c, visorDown = true) {
   const parts = [SPH(0.145, [0, 0.13, 0.01], [1, 0.95, 1.08], '#3A3F3A'),
     RB(0.05, 0.03, 0.06, 0.01, [0, 0.235, -0.07], null, '#2A2C2E'),
     RB(0.012, 0.012, 0.11, 0.004, [-0.09, 0.04, -0.09], [0, 0.6, 0], '#1B1D1F')];
-  if (visorDown) parts.push(tint(xform(new THREE.SphereGeometry(0.155, 16, 10, -Math.PI * 0.4, Math.PI * 0.8, Math.PI * 0.3, Math.PI * 0.26), { pos: [0, 0.12, 0.0] }), '#121A20'));
+  if (visorDown) parts.push(tint(visorGeo(0.155, [0, 0.12, 0.0], Math.PI * 0.4, Math.PI * 0.3, Math.PI * 0.56), '#121A20'));
   wear(c, 'head', parts);
 }
 /** pilot: a helicopter pilot in a flight suit, helmet and dark visor. */

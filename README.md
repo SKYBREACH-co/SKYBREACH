@@ -96,19 +96,34 @@ door, F again in the cabin to start the mission, C to climb out, and Tab for the
 
 | Key | Action |
 | --- | --- |
-| I J K L | Aim (a quarter of the speed while scoped) |
+| I J K L | Aim (an eighth to a sixth of the speed while scoped, slower still over a sentry) |
 | U | Scope (6x; hold, or toggle in Settings) |
 | Space | Fire (bolt action: 1.2 s between shots, 5 rounds, 4 spare magazines) |
 | Shift | Hold your breath while scoped: sway drops to a fifth for up to 4 s, then the shakes for 2 s |
 | R | Reload (3 s) |
 | M | Tag the sentry under the reticle for the squad (Hawk calls its side of the roof) |
 
-The rounds are real projectiles: they start with the helicopter's own 8.5 m/s, so lead your shots against its motion
-(about 10 mils at 130 m), and the wind drifts them a little. On Recruit and Operator a red dot in the scope shows where a
-round fired now would land at the range under the reticle; Tier One has none. A sentry who keeps Wraith 1 in view for
-about 6 s at 120 m (much quicker in a lightning flash), or a miss landing within 2 m of one, sends the tower to Alarm; a
-miss within 4 m makes him suspicious. After an Alarm the sentries fire on Wraith 1: its hull (top centre) losing all 100
-points fails the mission and restarts the orbit. The phase ends when every sentry is down or the second lap is flown.
+The sight is stabilised: whatever is under the reticle stays there while Wraith 1 circles, turns and heaves, so you aim
+at the roof, not against the helicopter. The scope also gathers light (the roof reads brighter through it).
+
+The rounds are real projectiles, and the wind drifts them a little. How much help the door gives depends on the
+difficulty:
+
+| | Recruit | Operator | Tier One |
+| --- | --- | --- | --- |
+| Sway from the helicopter and your breathing | very little | half | full |
+| Round carries Wraith 1's 8.5 m/s (lead about 10 mils at 130 m) | no | no | yes |
+| Red dot where a round fired now would land | yes | yes | no |
+| Reticle slows over a sentry (blue brackets) | yes | yes | a little |
+| Reticle follows a walking sentry and drifts to his chest | yes | partly | no |
+| A round within this of his head or chest goes to it | 0.6° | 0.3° | none |
+| Sentries' spotting speed | 0.4× | 0.6× | 1× |
+| Damage to Wraith 1 per hit | 0.35× | 0.6× | 1× |
+
+A sentry who keeps Wraith 1 in view long enough (about 6 s at 120 m on Tier One, much quicker in a lightning flash), or a
+miss landing within 2 m of one, sends the tower to Alarm; a miss within 4 m makes him suspicious. After an Alarm the
+sentries fire on Wraith 1: its hull (top centre) losing all 100 points fails the mission and restarts the orbit. The
+phase ends when every sentry is down or the second lap is flown.
 
 **Fast-rope (from Wraith 1's side doors to the helipad):**
 
@@ -125,8 +140,8 @@ rope, and a rider cannot close to within 3 m of the one below. With neither key 
 speed slowly; W lets you drop almost freely. Braking heats the gloves: past 100 they smoke and only grip half as hard
 (the bar on the right turns red above 80), and they cool while you ease off. The speed on the right is coloured by the
 landing it would earn: **Clean** at 4 m/s or less (+150), **Hard** up to 6 m/s (10 damage), **Heavy** up to 9 m/s (30
-damage and a 1.5 s stagger), and faster than that you are down. On Recruit the gloves bring you to 3 m/s over the last 3 m
-by themselves. The rope swings with the helicopter and the rotor wash, and if the roof is not clear, surviving sentries
+damage and a 1.5 s stagger), and faster than that you are down. In the last 6 m the hint line says when you are too fast
+for a Clean landing and not braking. On Recruit the gloves bring you to 3 m/s over the last 3 m by themselves. The rope swings with the helicopter and the rotor wash, and if the roof is not clear, surviving sentries
 fire at the riders (at half their usual accuracy). The first touchdown sets the roof checkpoint; once everyone is down the
 crew chief lets the ropes fall and Wraith 1 pulls off to its holding orbit.
 
@@ -224,6 +239,33 @@ Mercer calls the Sky Lounge secure and the EXEC phase begins (the stealth layer 
 not). Up stair A to floor 62: four glass meeting rooms along the north side, open-plan desks east and west, reception,
 and Rook's corner office in the south-east. Rook greets the squad on the PA when it reaches the floor.
 
+**The furnishings.** Every room in the tower is fitted out, and no two alike (all procedural, merged per material so a
+floor's furniture costs about a dozen draw calls; it dims with the lights in the power cut):
+
+- **Floor 62.** The four meeting rooms: the boardroom (a walnut table for eight, leather chairs, a screen at its head,
+  a drinks credenza), the video-conference room (round table, the screen with its camera bar), the huddle room (two
+  sofas face to face, a whiteboard, a standing table) and the model room (the tower's model in a glass case, a plan
+  chest, an easel with the elevation). Between them a coffee point (counter, coffee machine, island with stools,
+  fridge, bins); north of the core a breakout lounge with art on the core wall and the print corner; a task chair and
+  clutter on every desk; low credenzas and plants along the windows; the partners' lounge in the south-west (a
+  double-sided library wall, a chesterfield and club chairs, a billiard table under green pendants, a drinks cabinet);
+  the visitors' lounge behind reception facing a print on the HALCYON wall; and in Rook's office visitors' chairs, a
+  credenza, a globe and a floor lamp.
+- **Floor 63.** A workshop (bench and pegboard, tool chest, racking, gas cylinder cage, drums on a spill pallet), the
+  sectional water tank and the sprinkler pumps, an air handler ducted out through the facade, the house transformer in
+  its cage with the UPS strings, and the engineers' corner between the chillers (desk with the BMS on screen, rota
+  board, lockers, a brew counter, a tired sofa).
+- **Floor 61.** The VIP gallery over the kitchen (balustrades of breakable glass, a table laid for ten with
+  candelabras, a champagne counter, two lounge corners), window benches along the wings, planters on the balcony.
+- **The kitchen.** Quarry tiles, the cook line (burners, pans and stock pots, ovens, the canopy hood), the prep line
+  (boards, sinks, a plate gantry), the pass with its heat lamps and tickets, two-door fridges and stock shelving.
+- **Floor 59.** CRAC units, the gas suppression bank, boxed servers, a crash cart, the UPS string and a battery rack,
+  spares shelving and an engineers' bench; in the security office lockers, a brew counter and fridge, the guards' rota,
+  a table and a coat stand.
+- **Both stair wells.** Handrails on every flight, the floor number on each landing, a hose cabinet by each door.
+
+In dev builds (`?dev`) a piece whose footprint lands on a wall, glass or another piece is reported in the console.
+
 - **Rook's access card.** Behind his desk, hold F for 1 s: the top drawer runs out and you take the card (+200).
 - **The CCTV wall.** Twelve screens on the office's west wall show the four security cameras on floor 59 (the vault,
   the hall's west and east aisles, and the lift lobby), live at low resolution and 5 frames a second (2 on Low), with
@@ -265,6 +307,13 @@ low fog, the vault room north of the core with its round door and the drill rig 
 pedestal behind the door, and the security office in the south with six monitors (the four cameras, then stair B and the
 roof, which show static for now). Both stair doors are welded shut and rigged.
 
+**The objective marker.** Indoors and on the roof a cyan diamond marks the way on, with its name and distance: the
+rappel anchor once the roof is secure, the main breaker in the plant room, Rook's office and then the express lift
+doors on floor 62, the drill on floor 59 and Rook after the crash. When the goal is on another floor the diamond sits
+on the stairs to take (stair A where it can), with an arrow up or down; out of view it is held to the screen's edge.
+When only one or two hostiles are left on your floor (the roof, the Sky Lounge's two levels, 62 or 59) a red marker
+hangs over each. Settings → Objective marker turns it all off.
+
 **The fight inside.** The Sky Lounge, the executive floor and floor 59 are fought with Mission 1's rules: the same
 detection, cover, bursts, morale, surrender and hostage shields, points (+200 a hostile, +50 headshot, +100 knife or
 takedown, +500 zip-tied, −500 a civilian hit) and civilian-hit limit, on each floor's own walkable grid.
@@ -295,7 +344,21 @@ takedown, +500 zip-tied, −500 a civilian hit) and civilian-hit limit, on each 
   who fires in the dark is marked with an orange ring for 1.5 s. Up to six weapon lights are real
   lights at once (the nearest casts shadows on High and Ultra). In the plant room the noise halves everyone's hearing.
 
-**The gala's hostages.** 96 guests and waiting staff kneel in rows in front of the stage, hands on heads. The squad's
+**What they look like.** The mercenaries wear the soldier model's plate carrier, pouches and black balaclava, with
+its helmet repainted in Kestrel's dark greys and an orange armband on the left arm. The Heavy adds rounded front, back
+and side plates, a neck guard, shoulder and thigh plates and a smoked face shield. The roof sentries wear a short olive
+rain poncho over the shoulders, its corners hanging lower, with the hood up and open round the face; their arms and
+rifles stay free. Rook's long charcoal raincoat is cloth: three Verlet panels pinned round his waist (the back and two
+open front halves, wider at the hem) that swing with his stride, catch the wind and drag on his legs, over a
+low-profile armour vest. At the gala the guests hold champagne flutes, the waiters carry trays of them, and Marsh
+raises hers to eye height for the toast. When the shooting starts the glasses go; guests kneel with their fingers
+laced on their heads and the waiters with their hands up; a gown's skirt pools round the knees whenever its wearer
+kneels or crouches. Behind the stage a pleated midnight velvet drape hangs from a gilt pelmet with the Winter Gala
+banner, warm uplighters washing up its folds and white flowers on marble plinths either side, and while the gala is
+still a party none of the mission's hostiles are in the room. The animation viewer shows all of this with
+`?debug=anim&mission=highwire` (N and B step through the mission's clips on its people).
+
+**The gala's hostages.** 96 guests and waiting staff kneel in rows in front of the stage, hands on heads or raised. The squad's
 rounds that hit them are civilian hits, and 100 damage kills one. Shots and hits nearby make them cower. Shout **GET
 DOWN** (H) and everyone within 10 m lies flat for 2.5 s, out of the line of fire and below a blast. A guest let go by a
 shield walks back to their place. Once the Sky Lounge is
@@ -418,8 +481,8 @@ Solo, you carry the lance and the drone whatever your role.
 - **Photo mode.** Solo pause menu → **PHOTO MODE**. A free camera over the frozen moment, with the same picture options.
 - **Locker** (title menu). Pick your role and cosmetics: helmet stripe, grapple line, freefall smoke trail and camo. These
   unlock through medals and ratings, and a Golden Grapple goes to an S rank on Tier One.
-- **Settings.** Aim assist, gore (Full, Reduced, Off), quality (Low to Ultra, or Auto), field of view, camera shake,
-  speed streaks, subtitles, colour-blind-friendly markers, look sensitivity and more. Everything is saved on the device.
+- **Settings.** Aim assist, gore (Full, Reduced, Off), quality (Low to Ultra, or Auto), field of view, camera shake
+  (which also scales the first-person head bob, so 0% gives a still view), speed streaks, subtitles, colour-blind-friendly markers, look sensitivity and more. Everything is saved on the device.
 
 ## Deploy on GitHub Pages
 
@@ -578,7 +641,8 @@ These URL parameters are for development:
 - `&difficulty=` and `&seed=` set the difficulty and seed.
 - `&spawn=N` adds test hijackers.
 - `?dev` exposes test helpers on `G.dev`.
-- `?debug=anim|audio|fly` opens the animation viewer, the sound board or a free camera.
+- `?debug=anim|audio|fly` opens the animation viewer, the sound board or a free camera (`?debug=anim&mission=highwire`
+  shows Mission 2's people and clips).
 - `?mission=highwire&solo` starts Mission 2 at the air station lobby (skipping the cold open), and
   `&phase=COLD_OPEN|LOBBY|BRIEFING|OVERWATCH|FASTROPE|ROOF|PLANT|RAPPEL|SKYLOUNGE|EXEC|SHAFT|VAULT|ROOK_REVEAL|FINALE|CRASH|EXTRACTION|DEBRIEF`
   jumps to that point (PLANT: down the stair A bulkhead in the plant room; RAPPEL: on your rope with the roof taken;

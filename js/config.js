@@ -564,6 +564,7 @@ export const DEFAULT_SETTINGS = {
   invertY: false,
   aimAssist: 'high',
   towAssist: true,
+  guide: true,
   briefing: 'full',
   gore: 'full',
   keyPreset: 'ijkl',

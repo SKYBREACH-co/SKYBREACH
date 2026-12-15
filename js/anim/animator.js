@@ -283,6 +283,8 @@ export class Animator {
     const pelvis = j[J.pelvis];
     if (P.hasRot) { _qa.fromArray(P.rot, 0); pelvis.quaternion.premultiply(_qa); }
     pelvis.position.set(BIND.pelvis[0], BIND.pelvis[1] + P.rootY, BIND.pelvis[2] + P.rootZ);
+    if (c.afterPose) c.afterPose(P);
+    c.root.updateMatrixWorld(true);
     this._jointMatrices();
 
     // ---- weapon placement and hand IK

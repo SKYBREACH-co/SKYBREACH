@@ -1,10 +1,11 @@
 // The tower's interior light and the plant room power cut (Mission flow: PLANT; Power cut).
-//  - The light rig: one HemisphereLight and four PointLights under the tower's root carry the working floors' light.
-//    They are never shown or hidden, so the number of lights the shaders are built for never changes as floors come
-//    and go with the camera (no recompiles mid-mission); each frame they take the profile of the floor the camera is
-//    on (each interior's rig: hemisphere colours and level, up to four lamps), or the shaft's (the nearest work lamp).
-//    The Sky Lounge keeps its own hall light and chandeliers, faded out while the camera is on another floor so they
-//    do not wash the floors round it.
+//  - The light rig: one HemisphereLight and a few PointLights (the quality's towerLamps, up to five) under the tower's
+//    root carry the floors' light. They are never shown or hidden in play, so the number of lights the shaders are
+//    built for never changes as floors come and go with the camera (no recompiles mid-mission); each frame they take
+//    the profile of the floor the camera is on (each interior's rig: hemisphere colours and level, its lamps nearest
+//    the camera first), the shaft's (the nearest work lamp), or the Sky Lounge's chandeliers (their lights are only
+//    descriptions the lounge dims; the pool does the lighting). The lounge keeps its own hall light, faded out while
+//    the camera is on another floor so it does not wash the floors round it.
 //  - The cut: the main breaker on floor 63 (hold F for 3 s within 1.2 m of its handle; the switchPull clip, the handle
 //    coming down with the hold). A heavy clunk and a spin-down whine, a flicker, then floors 59 to 63 drop to 10% red
 //    emergency light over 1.2 s: panels, LED strips, screens and chandeliers dark, the red emergency lamps lit, the
@@ -21,7 +22,9 @@ import { inFootprint } from '../space.js';
 const P = HW.power, PL = HW.plant, SH = HW.shaft, LEV = HW.levels;
 const RED_SKY = new THREE.Color(P.RED_SKY), RED_GROUND = new THREE.Color(P.RED_GROUND);
 const EMERGENCY = P.EMERGENCY * 2.6;               // the red hemisphere's level: about a tenth of a lit floor's light
-const N_POINTS = 4;
+const N_POINTS = 5;                                // the pool's size; the quality's towerLamps of them are lit
+const _wp = new THREE.Vector3();
+const _byDist = (a, b) => a.d2 - b.d2;
 const FLOOR_IDS = ['f63', 'f62', 'f61', 'f60', 'f59'];
 const _c = new THREE.Color(), _g = new THREE.Color(), _v = new THREE.Vector3();
 
@@ -43,6 +46,11 @@ export class PowerSystem {
     this.points = [];
     for (let i = 0; i < N_POINTS; i++) { const l = new THREE.PointLight('#ffffff', 0, 10, 1.4); l.position.set(0, -60, 0); this.points.push(l); }
     root.add(this.hemi, ...this.points);
+    this.root = root;
+    this.lamps = -1;
+    // the chandeliers light the hall through the pool: their own lights leave the scene and become descriptions
+    this.chand = w.lounge.chandeliers.map((c) => { const l = c.light, at = l.position.clone(); l.removeFromParent(); return { c, l, at, s: { pos: [0, 0, 0], colour: l.color, i: 0, d: l.distance, raw: true }, d2: 0 }; });
+    this.pick = [];
     this.rigs = { f63: w.plant.rig, f62: w.exec.rig, f59: w.vault.rig, shaft: w.shaft.rig };
     this.interiors = [w.plant, w.exec, w.shaft, w.vault, w.furniture].filter(Boolean);
     this.loungeK = 0;
@@ -175,14 +183,39 @@ export class PowerSystem {
       let best = null, bd = 1e9;
       for (const l of w.shaft.lamps) { const d = Math.abs(l.y - cam.y); if (d < bd) { bd = d; best = l; } }
       list = best ? [{ pos: [best.x + 0.25, best.y, best.z + 0.1], colour: '#ffb466', i: 5, d: 8 }] : [];
+    } else if (zone === 'f60' || zone === 'f61') {
+      // the chandeliers, where they swing now, at the level the lounge set them to
+      list = this.chand.map((e) => {
+        e.c.root.updateWorldMatrix(true, false);
+        e.c.root.localToWorld(_wp.copy(e.at));
+        this.root.worldToLocal(_wp);
+        e.s.pos[0] = _wp.x; e.s.pos[1] = _wp.y; e.s.pos[2] = _wp.z; e.s.i = e.l.intensity;
+        return e.s;
+      });
     }
-    for (let i = 0; i < N_POINTS; i++) {
-      const l = this.points[i], s = list[i];
+    // the quality's share of the pool, the lamps nearest the camera first (a floor's list is in world space)
+    const n = this.lampCount();
+    let use = list;
+    if (list.length > n) {
+      const pick = this.pick; pick.length = 0;
+      for (const s of list) pick.push({ s, d2: (s.pos[0] - cam.x) ** 2 + (s.pos[1] - cam.y) ** 2 + (s.pos[2] - cam.z) ** 2 });
+      pick.sort(_byDist);
+      use = pick.slice(0, n).map((e) => e.s);
+    }
+    for (let i = 0; i < n; i++) {
+      const l = this.points[i], s = use[i];
       if (!s) { l.intensity = 0; continue; }
       l.position.set(s.pos[0], s.pos[1], s.pos[2]);
-      l.color.set(s.colour); l.distance = s.d;
-      l.intensity = s.i * (s.gen ? 1 : k);
+      if (s.raw) l.color.copy(s.colour); else l.color.set(s.colour);
+      l.distance = s.d;
+      l.intensity = s.raw ? s.i : s.i * (s.gen ? 1 : k);
     }
+  }
+  /** How many of the pool's lamps the quality lights (the rest stay hidden, so the count only changes with quality). */
+  lampCount() {
+    const q = G.qualityCfg || {}, n = Math.max(1, Math.min(N_POINTS, q.towerLamps || N_POINTS));
+    if (n !== this.lamps) { this.lamps = n; this.points.forEach((l, i) => { l.visible = i < n; if (i >= n) l.intensity = 0; }); }
+    return n;
   }
   /** The plant room's drone, the servers' fans and the shaft's draught, by where the camera is. */
   sound(zone, cam) {

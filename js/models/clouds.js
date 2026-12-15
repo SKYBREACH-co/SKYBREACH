@@ -284,7 +284,7 @@ export function buildCloudDeck({ slab, cityTex, cityTile, storm, quality }) {
   const group = new THREE.Group();
   group.add(mesh, composite);
   const _size = new THREE.Vector2(), _clear = new THREE.Color();
-  let scale = 0.5, direct = false, frame = 0;
+  let scale = 0.5, maxPix = Infinity, effScale = 0.5, direct = false, frame = 0;
   const deck = {
     mesh: group, material, uniforms: u, noise,
     setQuality(q) {
@@ -292,6 +292,7 @@ export function buildCloudDeck({ slab, cityTex, cityTile, storm, quality }) {
       u.uShadow.value = q.cloudShadow ? 1 : 0;
       u.uDetail.value = q.cloudDetail ? 1 : 0.35;
       scale = q.cloudScale || 0.5;
+      maxPix = q.cloudPix || Infinity;
     },
     /** Direct mode for interiors, where the depth test leaves only the windows to march. */
     setDirect(on) { direct = on; mesh.visible = on; composite.visible = !on; },
@@ -300,7 +301,7 @@ export function buildCloudDeck({ slab, cityTex, cityTile, storm, quality }) {
       const f = (s) => -((offset / s) % 1);
       u.uOffs.value.set(f(CLOUD_SCALES.SHAPE), f(CLOUD_SCALES.DETAIL), f(CLOUD_SCALES.COV_A), f(CLOUD_SCALES.COV_B));
       u.uCityUV.value.set(0, -((cityOffset / cityTile) % 1));
-      if (camera && heightPx) u.uPix.value = 2 * Math.tan(camera.fov * Math.PI / 360) / (heightPx * (direct ? 1 : scale));
+      if (camera && heightPx) u.uPix.value = 2 * Math.tan(camera.fov * Math.PI / 360) / (heightPx * (direct ? 1 : effScale));
       u.uFrame.value = (frame = (frame + 1) % 997);
     },
     /** Called just before the frame is drawn: march the offscreen target with the main camera. */
@@ -309,7 +310,10 @@ export function buildCloudDeck({ slab, cityTex, cityTile, storm, quality }) {
       let o = group.parent;
       while (o) { if (!o.visible) return; o = o.parent; }
       renderer.getDrawingBufferSize(_size);
-      const w = Math.max(1, Math.ceil(_size.x * scale)), h = Math.max(1, Math.ceil(_size.y * scale));
+      // the march's cost is per pixel: its share of the frame, capped by the preset's pixel budget
+      const full = _size.x * _size.y * scale * scale;
+      effScale = full > maxPix ? scale * Math.sqrt(maxPix / full) : scale;
+      const w = Math.max(1, Math.ceil(_size.x * effScale)), h = Math.max(1, Math.ceil(_size.y * effScale));
       if (rt.width !== w || rt.height !== h) { rt.setSize(w, h); compMat.uniforms.uTexel.value.set(1 / w, 1 / h); }
       compMat.uniforms.uInvRes.value.set(1 / _size.x, 1 / _size.y);
       camera.updateMatrixWorld();

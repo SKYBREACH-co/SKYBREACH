@@ -1,8 +1,10 @@
-// All sound: procedural Web Audio effects, ambience loops, the procedural score, and voice lines
-// (optional AI voice pack from audio/voice/manifest.json, otherwise speechSynthesis), with subtitles.
-// Buses: SFX, Ambience, Music, Voice -> master -> muffle/slow-mo lowpass -> compressor -> output.
+// All sound: procedural Web Audio effects, ambience loops, the score, and voice lines with subtitles.
+// The score is the rendered orchestral one (audio/music, see score.js) when it is there, otherwise procedural; voice
+// lines come from the voice pack (audio/voice/manifest.json), otherwise speechSynthesis.
+// Buses: SFX, Ambience, Music (ducked under speech), Voice -> master -> muffle/slow-mo lowpass -> compressor -> output.
 import { G } from './state.js';
 import { CONFIG } from './config.js';
+import { loadScoreMeta, warmScore, hasSet, StemSet, Hits, mixAt } from './score.js';
 
 const A = CONFIG.audio;
 const VOICES = A.VOICES;
@@ -53,7 +55,7 @@ export const LINES = {
   tow_mercer_cut: ['mercer', 'Radio. Urgent.', "Line's cut! Pull your reserve!"],
   // Roof
   roof_mercer_01: ['mercer', 'Radio. Firm.', 'Stay flat. Stand up and that wind takes you.'],
-  roof_mercer_gust: ['mercer', 'Radio. Short.', 'Gust! Grip!'],
+  roof_mercer_gust: ['mercer', 'Radio. Short.', 'Gust! Hold your grip!'],
   roof_mercer_peek: ['mercer', 'Radio.', 'Window check. Tag what you see.'],
   roof_mercer_hatch: ['mercer', 'Radio.', 'Hatch is yours. Get it open.'],
   roof_mercer_anchor: ['mercer', 'Radio.', "Anchor line's up. Clip in."],
@@ -89,7 +91,7 @@ export const LINES = {
   voss_alarm: ['voss', 'Cabin PA. Icy.', 'You should not have come. Six minutes, and this aircraft goes into the sea.'],
   voss_cockpit: ['voss', 'Through the door. Calm.', 'Come in and the captain dies first.'],
   voss_hostage: ['voss', 'Shouting.', "Back off! I'll do it!"],
-  voss_down: ['voss', 'A breath.', 'No.'],
+  voss_down: ['voss', 'A breath.', 'No... no.'],
   // Hijackers
   hj_who: ['hijacker', 'Suspicious, half to himself.', "Who's there?"],
   hj_checkback: ['hijacker', 'Calling to a mate.', 'Check the back!'],
@@ -122,7 +124,7 @@ export const LINES = {
   sq_contact: ['squad', 'Sharp.', 'Contact!'],
   sq_hostile_down: ['squad', 'Clipped.', 'Hostile down.'],
   sq_stacked: ['squad', 'Quiet.', 'Stacked up.'],
-  sq_breaching: ['squad', 'Loud.', 'Breaching!'],
+  sq_breaching: ['squad', 'Loud.', 'Breaching now!'],
   sq_stack: ['squad', 'Quiet command.', 'Stack up!'],
   sq_go: ['squad', 'Loud.', 'Go, go, go!'],
   sq_hold: ['squad', 'Calm.', 'Hold position.'],
@@ -135,7 +137,7 @@ export const LINES = {
   sq_dropit: ['squad', 'Commanding shout.', 'Drop it! Drop the weapon!'],
   sq_calm: ['squad', 'Firm, reassuring.', "Stay calm. Stay in your seats. We're here to help."],
   sq_spoof: ['squad', 'Radio. Imitating a bored hijacker.', 'All quiet.'],
-  sq_hooked: ['squad', 'Radio. Breathless.', 'Hooked!'],
+  sq_hooked: ['squad', 'Radio. Breathless.', 'Hooked in!'],
   sq_onroof: ['squad', 'Radio.', 'On the roof.'],
   sq_hatch: ['squad', 'Radio.', 'At the hatch.']
 };
@@ -181,6 +183,8 @@ function makeIR(ctx, secs, metallic) {
   }
   return b;
 }
+// the events that count as a user gesture for starting audio (iPad Safari: the end of a tap, not its start)
+const GESTURE_EVENTS = ['touchend', 'pointerup', 'click', 'keydown', 'mousedown', 'pointerdown'];
 function setParam(p, v, t, tc = 0.05) { if (!p) return; try { p.cancelScheduledValues(t); p.setTargetAtTime(v, t, tc); } catch (e) { p.value = v; } }
 
 // ---------------------------------------------------------------- the system
@@ -190,6 +194,7 @@ class AudioSystem {
     this.ready = false;
     this.manifest = { lines: new Set(), music: new Set() };
     this.buffers = new Map();
+    this.vbytes = new Map(); this.vdecoded = new Map(); this.vwarm = null;   // voice pack: compressed bytes, a few decoded lines
     this.loops = {};
     this.vq = []; this.speaking = null; this.voiceLevel = 0; this.lipPulse = 0;
     this.space = 'outside';
@@ -217,6 +222,8 @@ class AudioSystem {
     this.post = ctx.createGain(); this.post.connect(this.comp); // unfiltered path (flashbang ring)
     this.bus = {};
     for (const k of ['sfx', 'amb', 'music', 'voice']) { this.bus[k] = ctx.createGain(); this.bus[k].connect(this.master); }
+    // the music dips while someone speaks
+    this.duck = ctx.createGain(); this.bus.music.disconnect(); this.bus.music.connect(this.duck); this.duck.connect(this.master);
     // reverbs
     this.noise = { white: makeNoise(ctx, 'white'), pink: makeNoise(ctx, 'pink'), brown: makeNoise(ctx, 'brown', 4) };
     this.verb = {};
@@ -243,18 +250,40 @@ class AudioSystem {
     this.setSpace(this.space);
     this.music = new Music(this);
     this.loadManifest();
-    this.primeSpeech();
+    loadScoreMeta().then((meta) => { if (!meta || !this.music) return; this.music.scoreReady(); setTimeout(warmScore, 8000); });
     this.sched = setInterval(() => this.tick(), 50);
-    const res = () => this.resume();
-    window.addEventListener('pointerdown', res, true);
-    window.addEventListener('keydown', res, true);
+    // iPad Safari starts and resumes audio only inside a completed tap or a key press: not the pointerdown that
+    // dismissed the splash. Every gesture until then (and after an interruption: a call, the app switcher) unlocks.
+    this.gesture = (e) => this.unlockGesture(e);
+    for (const t of GESTURE_EVENTS) window.addEventListener(t, this.gesture, true);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.resume(); });
     this.ready = true;
+    this.loadVoices();
     this.resume();
   }
 
-  // A looping silent HTML audio element moves iOS into the playback session so the mute switch doesn't silence Web Audio.
+  /**
+   * Each user gesture: resume the context (it can also be interrupted later: a call, the app switcher). The first
+   * real gesture (a touch's pointerdown is not one on iPad) also starts a one-sample sound, which older iOS needs, the
+   * silent element and a silent utterance, which speech synthesis needs before it will speak.
+   */
+  unlockGesture(e) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.resume();
+    if (!e || (e.type === 'pointerdown' && e.pointerType !== 'mouse')) return;
+    if (!this.kicked) {
+      try { const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0); this.kicked = true; } catch (err) { /* closed */ }
+    }
+    if (this.silentEl && this.silentEl.paused) { const p = this.silentEl.play(); if (p && p.catch) p.catch(() => {}); }
+    if (!this.speechPrimed) { this.speechPrimed = true; this.primeSpeech(); }
+  }
+
+  // The iPad's mute setting silences Web Audio unless the page plays as media: Safari 16.4 and later take the audio
+  // session type; older versions are moved into the playback session by a looping silent HTML audio element.
   unlockSession() {
+    try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; } } catch (e) { /* read-only */ }
+    if (!/iPad|iPhone|iPod/.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
     try {
       const sr = 8000, n = 800;
       const buf = new ArrayBuffer(44 + n * 2); const v = new DataView(buf);
@@ -264,9 +293,8 @@ class AudioSystem {
       const el = document.createElement('audio');
       el.src = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
       el.loop = true; el.setAttribute('playsinline', ''); el.volume = 0.01;
-      const p = el.play(); if (p && p.catch) p.catch(() => {});
       this.silentEl = el;
-    } catch (e) { /* not needed outside iOS */ }
+    } catch (e) { /* not available */ }
   }
 
   resume() { if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') { const p = this.ctx.resume(); if (p && p.catch) p.catch(() => {}); } }
@@ -298,6 +326,38 @@ class AudioSystem {
       this.manifest.lines = new Set(Array.isArray(j.lines) ? j.lines : []);
       this.manifest.music = new Set(Array.isArray(j.music) ? j.music : []);
     } catch (e) { /* no manifest: everything is procedural */ }
+    this.warmVoices();
+  }
+  /** Fetch the voice pack's small compressed files in the background, a few at a time, so a line starts at once. */
+  warmVoices() {
+    if (this.vwarm || !this.manifest.lines.size) return;
+    const ids = [...this.manifest.lines];
+    let i = 0;
+    const next = () => {
+      while (i < ids.length && this.vbytes.has(ids[i])) i++;
+      if (i >= ids.length) return Promise.resolve();
+      return this.voiceBytes(ids[i++]).catch(() => null).then(next);
+    };
+    this.vwarm = new Promise((res) => setTimeout(res, 4000)).then(() => Promise.all([next(), next(), next()]));
+  }
+  voiceBytes(id) {
+    let p = this.vbytes.get(id);
+    if (!p) {
+      p = fetch(`audio/voice/${id}.mp3`).then((r) => { if (!r.ok) throw new Error('missing voice ' + id); return r.arrayBuffer(); });
+      p.catch(() => this.vbytes.delete(id));
+      this.vbytes.set(id, p);
+    }
+    return p;
+  }
+  /** A decoded voice line. Only the most recent few stay decoded (they are large); the compressed bytes are kept. */
+  voiceBuffer(id) {
+    let p = this.vdecoded.get(id);
+    if (p) { this.vdecoded.delete(id); this.vdecoded.set(id, p); return p; }
+    p = this.voiceBytes(id).then((ab) => new Promise((res, rej) => this.ctx.decodeAudioData(ab.slice(0), res, rej)));
+    p.catch(() => this.vdecoded.delete(id));
+    this.vdecoded.set(id, p);
+    while (this.vdecoded.size > A.VOICE_DECODED) this.vdecoded.delete(this.vdecoded.keys().next().value);
+    return p;
   }
   async buffer(url) {
     if (this.buffers.has(url)) return this.buffers.get(url);
@@ -409,7 +469,12 @@ class AudioSystem {
   }
   cue(name, opts) { if (this.extMusic && this.ctx && this.extMusic.cue(name, opts)) return; if (this.music) this.music.cue(name, opts); }
   /** Plug in (or with null, unplug) a mission's score: { setMode(mode) → handled, cue(name) → handled, setIntensity(x), tick(now) }. */
-  setExtMusic(m) { if (this.extMusic && this.extMusic !== m && this.extMusic.dispose) this.extMusic.dispose(); this.extMusic = m; }
+  setExtMusic(m) {
+    if (this.extMusic && this.extMusic !== m && this.extMusic.dispose) this.extMusic.dispose();
+    this.extMusic = m;
+    if (m && this.music) this.music.releaseScore();          // a mission with its own score: free Mission 1's stems
+    if (m && m.preload) m.preload();
+  }
 
   setSlowMo(on) {
     if (!this.ctx || on === this.slowmo) return;
@@ -455,12 +520,16 @@ class AudioSystem {
   }
 
   // ---------------------------------------------------------------- voice
-  primeSpeech() {
+  loadVoices() {
     const ss = window.speechSynthesis;
     if (!ss) return;
     const pick = () => { this.ttsVoices = ss.getVoices() || []; };
     pick();
     if (ss.addEventListener) ss.addEventListener('voiceschanged', pick);
+  }
+  primeSpeech() {
+    const ss = window.speechSynthesis;
+    if (!ss) return;
     try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; ss.speak(u); } catch (e) { /* unsupported */ }
   }
   pickVoice(speaker) {
@@ -489,6 +558,7 @@ class AudioSystem {
     if (!L) return Promise.resolve();
     return new Promise((resolve) => {
       const item = { id, L, opts, resolve };
+      if (this.ctx && this.manifest.lines.has(id)) this.voiceBuffer(id).catch(() => null);   // decode while it waits its turn
       if (opts.now) {
         for (const q of this.vq) q.resolve();
         this.vq.length = 0;
@@ -519,12 +589,14 @@ class AudioSystem {
     const sub = this.subtitle(cfg, text, speaker);
     if (G.bus) G.bus.emit('voice:line', { id: item.id, speaker, text, name: cfg.name, colour: cfg.colour, radio, estimate: est });
     if (radio) this.sfx('radioIn', { bus: 'voice' });
+    if (this.duck) setParam(this.duck.gain, A.VOICE_DUCK, this.now, 0.08);
     let timer = 0;
     const finish = () => {
       if (state.done) return;
       state.done = true;
       clearTimeout(timer);
       if (radio) this.sfx('radioOut', { bus: 'voice' });
+      if (this.duck && !this.vq.length) setParam(this.duck.gain, 1, this.now + 0.2, 0.5);
       setTimeout(() => this.clearSubtitle(sub), 450);
       item.resolve();
       this.speaking = null;
@@ -535,7 +607,7 @@ class AudioSystem {
     // 1) recorded line from the voice pack
     if (this.ctx && this.manifest.lines.has(item.id)) {
       try {
-        const buf = await this.buffer(`audio/voice/${item.id}.mp3`);
+        const buf = await this.voiceBuffer(item.id);
         if (state.done) return;
         const s = this.ctx.createBufferSource(); s.buffer = buf;
         const g = this.ctx.createGain(); g.gain.value = 1.0;
@@ -805,7 +877,24 @@ const LOOPS = {
   }
 };
 
-// ---------------------------------------------------------------- procedural score
+// ---------------------------------------------------------------- Mission 1's score
+// The rendered score's layers per mode (score.js): Mission 1's four stems (bed, pulse, perc, power) or the sunrise.
+// lo/hi: the mix at intensity 0 and 1 (each stem fades in over its own part of the range); mix: fixed.
+const SCORE_MODES = {
+  menu: { set: 'm1', mix: { bed: 0.85, pulse: 0.55, perc: 0.5, power: 0.9 } },
+  briefing: { set: 'm1', lo: { bed: 0.6 }, hi: { bed: 0.9, pulse: 0.8, perc: 0.6, power: 0.4 } },
+  ramp: { set: 'm1', mix: { bed: 1, pulse: 1, perc: 1, power: 1 } },
+  freefall: { set: 'm1', mix: { bed: 0.75, pulse: 1, perc: 0.9, power: 0.55 } },
+  tow: { set: 'm1', lo: { bed: 0.6, pulse: 0.85 }, hi: { bed: 0.8, pulse: 1, perc: 1, power: 0.85 } },
+  traverse: { set: 'm1', mix: { bed: 0.75, pulse: 0.3 } },
+  stealth: { set: 'm1', lo: { bed: 0.55 }, hi: { bed: 0.8, pulse: 1, perc: 1, power: 0.9 } },
+  alarm: { set: 'm1', mix: { bed: 0.8, pulse: 1, perc: 1, power: 0.9 } },
+  recovery: { set: 'm1', mix: { bed: 1, pulse: 1, perc: 0.75, power: 1 } },
+  sunrise: { set: 'sunrise', mix: { main: 1 } }
+};
+const M1_HITS = ['hit_braam', 'hit_big', 'hit_slam', 'hit_drum', 'hit_breach', 'riser'];
+const SYNTH_LAYERS = ['drone', 'strings', 'choir', 'pulse', 'arp'];
+
 class Music {
   constructor(audio) {
     this.a = audio; const ctx = audio.ctx;
@@ -816,6 +905,42 @@ class Music {
     this.clockOn = false; this.nextClock = 0; this.clockBeat = 0;
     this.arpOn = false; this.nextArp = 0; this.arpStep = 0;
     this.file = null;
+    this.sets = {}; this.hits = null; this.cueMix = null; this.cueBoost = null; this.scoring = false;
+  }
+  // ---- the rendered score
+  /** score.json has arrived: load Mission 1's stems and hits, and take over from the synth once they are decoded. */
+  scoreReady() { this.build(); this.scoreSet('m1'); this.loadHits(); }
+  loadHits() { if (!this.hits) this.hits = new Hits(this.a, this.layers.hits); this.hits.load(M1_HITS); }
+  scoreSet(id) {
+    if (!hasSet(id) || !this.a.ctx) return null;
+    this.build();
+    let set = this.sets[id];
+    if (!set) set = this.sets[id] = new StemSet(this.a, id, this.out);
+    if (!set.ready && !set.loading) set.load().then((ok) => { if (ok) this.applyScore(1.5); });
+    return set;
+  }
+  /** Play the mode's stems (or the cue's override of them) and silence the synth; false if this mode has none ready. */
+  applyScore(tc = 1.2, restart = false) {
+    const want = this.file ? null : SCORE_MODES[this.mode];
+    const set = want ? this.scoreSet(want.set) : null;
+    const active = set && set.ready ? set : null;
+    for (const k of Object.keys(this.sets)) if (this.sets[k] !== active) this.sets[k].mix(null, tc);
+    this.scoring = !!active;
+    if (!active) return false;
+    const mix = { ...(this.cueMix || mixAt(want, this.intensity)) };
+    if (this.cueBoost) for (const k in this.cueBoost) mix[k] = Math.max(mix[k] || 0, this.cueBoost[k]);   // a swell: at least this loud
+    active.mix(mix, tc, restart);
+    for (const k of SYNTH_LAYERS) this.layer(k, 0, Math.min(tc, 1.5));
+    this.arpOn = false;
+    return true;
+  }
+  /** A rendered hit if it is loaded (offset skips into it); false means play the synth's version. */
+  hit(name, gain = 1, offset = 0) { return !!(this.hits && this.hits.play(name, gain, offset)); }
+  /** Free the decoded stems and hits (a mission with its own score is running); they reload when next needed. */
+  releaseScore() {
+    for (const k of Object.keys(this.sets)) this.sets[k].release();
+    if (this.hits) this.hits.release();
+    this.hits = null; this.scoring = false;
   }
   build() {
     if (this.built) return;
@@ -866,6 +991,9 @@ class Music {
     if (!this.a.ctx) return;
     this.build();
     this.mode = mode;
+    this.cueMix = null; this.cueBoost = null;
+    if (!this.hits && hasSet('m1') && mode !== 'off') this.loadHits();
+    if (mode === 'recovery') this.scoreSet('sunrise');            // ready for the debrief
     if (this.file && mode !== 'briefing') { try { this.file.stop(); } catch (e) { /* stopped */ } this.file = null; }
     this.clockOn = false; this.arpOn = false;
     const L = (o) => { for (const k of ['drone', 'strings', 'choir', 'pulse', 'arp', 'clock']) this.layer(k, o[k] || 0, o.tc || 1.5); };
@@ -882,6 +1010,7 @@ class Music {
       case 'silence': case 'lobby': case 'off': default: L({ tc: 1.2 });
     }
     this.nextBar = this.a.now;
+    this.applyScore(mode === 'sunrise' ? 3 : mode === 'recovery' ? 0.6 : 1.5);
   }
   setIntensity(x) { this.intensity = Math.max(0, Math.min(1, x)); this.applyIntensity(); }
   applyIntensity() {
@@ -897,6 +1026,7 @@ class Music {
       setParam(this.strLP.frequency, 600 + x * 3000, this.a.now, 2);
       setParam(this.droneLP.frequency, 500 + x * 500, this.a.now, 2);
     }
+    if (this.scoring && !this.cueMix) this.applyScore(0.8);
   }
   async startBriefingFile() {
     if (!this.a.manifest.music.has('briefing')) return;
@@ -912,29 +1042,46 @@ class Music {
     if (!this.a.ctx) return;
     this.build();
     const a = this.a, t = a.now, H = this.layers.hits;
-    const fileOn = !!this.file;
+    const fileOn = !!this.file, S = this.scoring;
+    // with the rendered score: the timeline's cues move its layers, and the hits are recorded ones
+    const over = (mix, tc, restart = false) => { this.cueMix = mix; this.applyScore(tc, restart); };
     switch (name) {
-      case 'drone': if (!fileOn) this.layer('drone', 0.45, 3); break;
-      case 'swell': if (!fileOn) { this.layer('strings', 0.3, 4); this.setChord('Dm', 2); } break;
+      case 'drone': if (S) over({ bed: 0.55 }, 3); else if (!fileOn) this.layer('drone', 0.45, 3); break;
+      case 'swell':
+        if (S) { this.cueBoost = { bed: 0.95 }; this.applyScore(4); }
+        else if (!fileOn) { this.layer('strings', 0.3, 4); this.setChord('Dm', 2); }
+        break;
       case 'clock': if (!fileOn) { this.clockOn = true; this.layer('clock', 0.5, 0.5); this.nextClock = t; } break;
       case 'clockOff': this.clockOn = false; this.layer('clock', 0, 0.5); break;
-      case 'build': if (!fileOn) { this.layer('strings', 0.5, 4); this.layer('choir', 0.22, 6); this.layer('pulse', 0.18, 4); this.pulseLFO.frequency.value = 3.33; this.intensity = 0.6; this.applyIntensity(); } break;
-      case 'drop': if (!fileOn) { for (const k of ['strings', 'choir', 'pulse', 'arp', 'clock']) this.layer(k, 0, 0.3); this.clockOn = false; this.prog = PROG.hold; this.setChord('Dm'); this.layer('drone', 0.4, 0.5); } break;
-      case 'riser': if (!fileOn) this.riser(t, 8); break;
-      case 'braam': if (!fileOn) this.braam(H, t, 1.0); break;
-      case 'drum': if (!fileOn) this.taiko(H, t, 0.8); break;
-      case 'slam': if (!fileOn) { this.taiko(H, t, 1.0); this.subDrop(H, t); this.braam(H, t, 0.8); } break;
+      case 'build':
+        if (S) { this.intensity = 0.6; over({ bed: 0.9, pulse: 0.8, perc: 0.5, power: 0.3 }, 4); }
+        else if (!fileOn) { this.layer('strings', 0.5, 4); this.layer('choir', 0.22, 6); this.layer('pulse', 0.18, 4); this.pulseLFO.frequency.value = 3.33; this.intensity = 0.6; this.applyIntensity(); }
+        break;
+      case 'drop':
+        this.clockOn = false;
+        if (S) { this.layer('clock', 0, 0.3); this.intensity = 0.3; this.cueBoost = null; over({ bed: 0.45 }, 0.25); }
+        else if (!fileOn) { for (const k of ['strings', 'choir', 'pulse', 'arp', 'clock']) this.layer(k, 0, 0.3); this.prog = PROG.hold; this.setChord('Dm'); this.layer('drone', 0.4, 0.5); }
+        break;
+      case 'riser': if (!fileOn && !this.hit('riser')) this.riser(t, 8); break;
+      case 'braam': if (!fileOn && !this.hit('hit_braam')) this.braam(H, t, 1.0); break;
+      case 'drum': if (!fileOn && !this.hit('hit_drum', 0.9)) this.taiko(H, t, 0.8); break;
+      case 'slam': if (!fileOn && !this.hit('hit_slam')) { this.taiko(H, t, 1.0); this.subDrop(H, t); this.braam(H, t, 0.8); } break;
       case 'bigHit': case 'greenLight':
         if (!fileOn) {
-          this.braam(H, t, 1.2); this.taiko(H, t, 1.0); this.taiko(H, t + 0.25, 0.7); this.subDrop(H, t);
-          a.burst(H, t, { dur: 2.5, filter: 'highpass', freq: 5000, gain: 0.25 }); // cymbal wash
-          this.prog = PROG.minor; this.setChord('Dm', 0.05); this.layer('strings', 0.7, 0.05); this.layer('choir', 0.45, 0.05);
-          setParam(this.strLP.frequency, 4000, t, 0.05);
+          if (!this.hit('hit_big')) {
+            this.braam(H, t, 1.2); this.taiko(H, t, 1.0); this.taiko(H, t + 0.25, 0.7); this.subDrop(H, t);
+            a.burst(H, t, { dur: 2.5, filter: 'highpass', freq: 5000, gain: 0.25 }); // cymbal wash
+          }
+          if (S) { this.mode = 'ramp'; over({ bed: 1, pulse: 1, perc: 1, power: 1 }, 0, true); }   // the whole orchestra, from bar one
+          else {
+            this.prog = PROG.minor; this.setChord('Dm', 0.05); this.layer('strings', 0.7, 0.05); this.layer('choir', 0.45, 0.05);
+            setParam(this.strLP.frequency, 4000, t, 0.05);
+          }
         }
         setTimeout(() => { if (this.mode === 'briefing' || this.mode === 'ramp') this.setMode('freefall'); }, 2600);
         this.mode = 'ramp';
         break;
-      case 'breach': this.timpani(H, t, 1.0); this.timpani(H, t + 0.18, 0.6); break;
+      case 'breach': if (!this.hit('hit_breach')) { this.timpani(H, t, 1.0); this.timpani(H, t + 0.18, 0.6); } break;
       case 'tick': this.clickTick(this.layers.clock, t, 0); break;
       default: break;
     }
@@ -970,8 +1117,9 @@ class Music {
   }
   tick(now) {
     if (!this.built) return;
+    for (const k in this.sets) this.sets[k].tick(now);
     const ahead = now + 0.15;
-    if (this.nextBar <= ahead && this.mode !== 'off') {
+    if (this.nextBar <= ahead && this.mode !== 'off' && !this.scoring) {
       if (this.prog.length > 1) { this.setChord(this.prog[this.chordIdx % this.prog.length], 0.6); this.chordIdx++; }
       this.nextBar = Math.max(this.nextBar, now) + this.barLen;
     }

@@ -4,15 +4,19 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { G } from './state.js';
 import { CONFIG, QUALITY } from './config.js';
 import { clamp } from './utils.js';
-import { updateSoldiers } from './models/soldier.js';
+import { updateSoldiers, SKIN_LOD } from './models/soldier.js';
+import { scenePass } from './scenepass.js';
 
 const R = CONFIG.render;
+
+// prewarm's six views: yaw and pitch (a cube round the camera)
+const WARM_VIEWS = [[0, 0], [Math.PI / 2, 0], [Math.PI, 0], [-Math.PI / 2, 0], [0, Math.PI / 2], [0, -Math.PI / 2]];
+const _vpWarm = new THREE.Vector4(), _scWarm = new THREE.Vector4();
 
 const NVGShader = {
   uniforms: {
@@ -49,6 +53,7 @@ const LensShader = {
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
+    #include <tonemapping_pars_fragment>
     uniform sampler2D tDiffuse; uniform float time, vignette, grain, chroma, flash, damage, pulse, rain, aspect, red, blur, streak, blood, bloodRun, suppress;
     uniform vec4 drops[12];
     varying vec2 vUv;
@@ -123,22 +128,46 @@ const LensShader = {
       col = mix(col, vec3(0.35, 0.0, 0.0) * (0.6 + 0.4 * pulse), (damage * 0.55 + red) * edge * (0.5 + 0.5 * pulse));
       col += (hash(gl_FragCoord.xy + fract(time * 3.1) * 517.0) - 0.5) * grain;
       col = mix(col, vec3(6.0), clamp(flash, 0.0, 1.0));
-      gl_FragColor = vec4(max(col, 0.0), 1.0);
+      // the old output pass, folded in: ACES tone mapping and the sRGB transfer (one full-screen pass fewer)
+      gl_FragColor = sRGBTransferOETF(vec4(ACESFilmicToneMapping(max(col, 0.0)), 1.0));
     }`
 };
+LensShader.uniforms.toneMappingExposure = { value: 1 };
+
+/** The lens effects, tone mapping and sRGB in one pass; FXAA (when on) runs after it, on the display-ready image. */
+class FinalPass extends ShaderPass {
+  constructor() { super(LensShader); this.material.toneMapped = false; }
+  render(renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
+    this.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
+    super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+  }
+}
+
+/** Bloom at a quarter of the frame's resolution instead of half: it is a blur, so the saving costs nothing visible. */
+class LightBloomPass extends UnrealBloomPass {
+  setSize(w, h) { super.setSize(Math.max(2, Math.round(w / 2)), Math.max(2, Math.round(h / 2))); }
+}
 
 export class Renderer {
   init(canvas) {
     this.canvas = canvas;
     const r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, alpha: false });
+    // three's shader error check asks the driver for each program's logs on its first use, which waits for that
+    // program's compile to finish: a stall wherever a shader is first drawn. Kept for testing (?dev) only.
+    r.debug.checkShaderErrors = new URLSearchParams(location.search).has('dev');
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = R.EXPOSURE_NIGHT;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.autoUpdate = false; // render() asks for a redraw at the preset's rate
+    this.frameNo = 0;
+    this.shadowEvery = 1;
     r.info.autoReset = false;
     this.r = r;
     this.scene = new THREE.Scene();
+    // the world's matrices are brought up to date once per frame in render(), not once per pass (bokeh draws it twice)
+    this.scene.matrixWorldAutoUpdate = false;
     this.vmScene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(75, 1, R.NEAR, R.FAR);
     this.vmCamera = new THREE.PerspectiveCamera(CONFIG.camera.VM_FOV, 1, 0.01, 10);
@@ -151,23 +180,22 @@ export class Renderer {
     this.vmPass = new RenderPass(this.vmScene, this.vmCamera);
     this.vmPass.clear = false;
     this.vmPass.clearDepth = true;
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), R.BLOOM.strength, R.BLOOM.radius, R.BLOOM.threshold);
+    this.bloomPass = new LightBloomPass(new THREE.Vector2(256, 256), R.BLOOM.strength, R.BLOOM.radius, R.BLOOM.threshold);
     this.bokehPass = new BokehPass(this.scene, this.camera, { focus: 10, aperture: 0.002, maxblur: 0.008 });
     this.bokehPass.enabled = false;
     this.nvgPass = new ShaderPass(NVGShader);
     this.nvgPass.enabled = false;
-    this.lensPass = new ShaderPass(LensShader);
+    this.lensPass = new FinalPass();
     this.fxaaPass = new ShaderPass(FXAAShader);
-    this.outputPass = new OutputPass();
-    for (const p of [this.worldPass, this.vmPass, this.bokehPass, this.bloomPass, this.nvgPass, this.lensPass, this.fxaaPass, this.outputPass]) this.composer.addPass(p);
-    this.passes = { world: this.worldPass, viewModel: this.vmPass, bloom: this.bloomPass, nvg: this.nvgPass, lens: this.lensPass, fxaa: this.fxaaPass, output: this.outputPass, bokeh: this.bokehPass };
+    for (const p of [this.worldPass, this.vmPass, this.bokehPass, this.bloomPass, this.nvgPass, this.lensPass, this.fxaaPass]) this.composer.addPass(p);
+    this.passes = { world: this.worldPass, viewModel: this.vmPass, bloom: this.bloomPass, nvg: this.nvgPass, lens: this.lensPass, fxaa: this.fxaaPass, bokeh: this.bokehPass };
     this.lens = this.lensPass.uniforms;
     this.nvg = this.nvgPass.uniforms;
 
     this.pixelRatio = 1;
     this.prCap = 1.5;
     this.preRender = []; // (renderer, camera) => void, run before the composer each frame (offscreen passes)
-    this.dyn = { acc: 0, frames: 0, highTime: 0 };
+    this.dyn = { acc: 0, frames: 0, highTime: 0, js: 0 };
     this.letterbox = false;
     this.vmEnabled = false;
     this.vmPass.enabled = false;
@@ -188,16 +216,35 @@ export class Renderer {
     G.quality = name;
     G.qualityCfg = q;
     this.prCap = q.pixelRatio;
-    this.pixelRatio = Math.min(q.pixelRatio, window.devicePixelRatio || 1);
+    this.pixelRatio = this.maxRatio();
     this.r.shadowMap.enabled = q.shadows > 0;
+    // soft shadow filtering on High and Ultra; plain PCF (a quarter of the taps) below
+    const st = q.shadows >= 2048 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    if (this.r.shadowMap.type !== st) {
+      this.r.shadowMap.type = st;
+      // compiled shaders keep their old filter until rebuilt (only on a settings change)
+      this.scene.traverse((o) => { const m = o.material; if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true; });
+    }
+    // shadow maps are redrawn every frame on High and Ultra, every other frame below
+    this.shadowEvery = q.shadows >= 2048 ? 1 : 2;
     this.bloomPass.enabled = q.bloom;
+    // soldiers keep their full meshes half as far again on High and Ultra
+    SKIN_LOD.scale = q.rigLod >= 2 ? 1.5 : 1;
     this.dyn.highTime = 0;
     this.resize();
     if (G.bus) G.bus.emit('quality:change', name);
   }
 
+  /** The highest pixel ratio the preset allows here: its cap, the display's, and its pixel budget for this window. */
+  maxRatio() {
+    const q = G.qualityCfg || {}, w = window.innerWidth || 1, h = window.innerHeight || 1;
+    const budget = q.maxPixels ? Math.sqrt(q.maxPixels / (w * h)) : Infinity;
+    return Math.max(R.DYN_RES_MIN, Math.min(this.prCap, window.devicePixelRatio || 1, budget));
+  }
+
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
+    if (this.width && (w !== this.width || h !== this.height)) this.pixelRatio = Math.min(this.pixelRatio, this.maxRatio());
     this.width = w; this.height = h;
     this.r.setPixelRatio(this.pixelRatio);
     this.r.setSize(w, h, false);
@@ -210,9 +257,70 @@ export class Renderer {
     this.vmCamera.aspect = w / h;
     this.vmCamera.updateProjectionMatrix();
     this.fxaaPass.material.uniforms.resolution.value.set(1 / (w * this.pixelRatio), 1 / (h * this.pixelRatio));
+    // at Retina density the edges are already fine: FXAA would only cost a full-screen pass
+    this.fxaaPass.enabled = this.pixelRatio < 1.6;
     this.lens.aspect.value = w / h;
     this.nvg.aspect.value = w / h;
     this.applyLetterbox();
+  }
+
+  /** Compile a scene's shaders as they will be drawn: into the composer's linear target (not for the screen). */
+  compileTarget(scene, camera) {
+    const prev = this.r.getRenderTarget();
+    this.r.setRenderTarget(this.composer.renderTarget1);
+    this.r.compile(scene, camera);
+    this.r.setRenderTarget(prev);
+  }
+
+  /**
+   * Draw a scene once with its present lights, through a 1-pixel viewport into the composer's target, looking six ways
+   * from the camera (everything in reach, on screen or not, every body shown, the shadow maps redrawn). compileTarget
+   * builds the shader programs, but Metal and Vulkan drivers build each material's pipeline only at its first draw, a
+   * stall of its own: this pays for those while loading instead of in play.
+   */
+  prewarm(scene, camera) {
+    const r = this.r, rt = this.composer.renderTarget1;
+    const cam = this.warmCam || (this.warmCam = new THREE.PerspectiveCamera(90, 1, 0.1, 100));
+    cam.near = camera.near; cam.far = camera.far; cam.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    cam.position.setFromMatrixPosition(camera.matrixWorld);
+    updateSoldiers(null);                  // every skin shown (the next frame culls them again)
+    scene.updateMatrixWorld();
+    const prev = r.getRenderTarget();
+    _vpWarm.copy(rt.viewport); _scWarm.copy(rt.scissor);
+    const scT = rt.scissorTest;
+    rt.viewport.set(0, 0, 1, 1); rt.scissor.set(0, 0, 1, 1); rt.scissorTest = true;
+    r.setRenderTarget(rt);
+    r.shadowMap.needsUpdate = true;
+    for (const [yaw, pitch] of WARM_VIEWS) {
+      cam.rotation.set(pitch, yaw, 0, 'YXZ');
+      cam.updateMatrixWorld();
+      r.render(scene, cam);
+    }
+    rt.viewport.copy(_vpWarm); rt.scissor.copy(_scWarm); rt.scissorTest = scT;
+    r.setRenderTarget(prev);
+  }
+  /** Compile and then draw once (prewarm): nothing in the scene, lit as it is now, builds a shader or pipeline in play. */
+  warmScene(scene, camera) { this.compileTarget(scene, camera); this.prewarm(scene, camera); }
+  /**
+   * warmScene with every hidden object under root shown for the moment, except the subtrees in skip, so what a mission
+   * shows later (a floor, a helicopter's crew, a body) is warmed too. Lights keep their state: a light under a hidden
+   * group stays out, so the scene is warmed for the light set it has now.
+   */
+  warmHidden(scene, camera, root, skip = null) {
+    const lit = new Set();
+    scene.traverseVisible((o) => { if (o.isLight) lit.add(o); });
+    const shown = [], dark = [];
+    const walk = (o) => {
+      if (skip && skip.has(o)) return;
+      if (!o.visible && !o.isLight) { o.visible = true; shown.push(o); }
+      for (const c of o.children) walk(c);
+    };
+    walk(root);
+    scene.traverseVisible((o) => { if (o.isLight && !lit.has(o)) { o.visible = false; dark.push(o); } });
+    this.warmScene(scene, camera);
+    for (const o of shown) o.visible = false;
+    for (const o of dark) o.visible = true;
   }
 
   setLetterbox(on) { this.letterbox = on; this.applyLetterbox(); }
@@ -237,22 +345,33 @@ export class Renderer {
   }
   setExposure(v) { this.r.toneMappingExposure = v; }
 
-  // Dynamic resolution: average frame time every 2 s.
+  // Dynamic resolution: every second, compare the frame rate with the display's. When frames are late and the time is
+  // going to the GPU (the game's own JavaScript is well under the frame), scale the resolution down in proportion to the
+  // shortfall; after a few seconds of full-rate frames, step it back up. A CPU-bound frame keeps its resolution.
   updateDynamic(realDt) {
     const d = this.dyn;
-    d.acc += realDt; d.frames++;
+    // the game's own CPU time last frame: everything but the draw submission (which can stall on a busy GPU)
+    d.acc += realDt; d.frames++; d.js += Math.max(0, (G.debug.frameMs || 0) - (this.prevRenderMs || 0));
+    this.prevRenderMs = this.renderMs;
     if (d.acc < R.DYN_RES_CHECK) return;
-    const fps = d.frames / d.acc;
-    d.acc = 0; d.frames = 0;
+    const fps = d.frames / d.acc, jsMs = d.js / d.frames, frameMs = 1000 * d.acc / d.frames;
+    d.acc = 0; d.frames = 0; d.js = 0;
     if (document.hidden) return;
-    const maxPr = Math.min(this.prCap, window.devicePixelRatio || 1);
-    if (fps < R.DYN_RES_LOW_FPS && this.pixelRatio > R.DYN_RES_MIN + 0.001) {
-      this.pixelRatio = Math.max(R.DYN_RES_MIN, this.pixelRatio - R.DYN_RES_STEP);
+    // the display's rate: 60 Hz, or 120 Hz on ProMotion screens (frames as fast as 9 ms seen recently)
+    d.hz = fps > 75 ? 120 : Math.max(d.hz || 60, fps > 62 ? 120 : 60);
+    // keep at least a steady 60 (52 measured); on a 120 Hz screen, only climb back once frames come well above 60
+    const target = R.DYN_RES_LOW_FPS, up = d.hz === 120 ? 100 : R.DYN_RES_HIGH_FPS;
+    const gpuBound = jsMs < frameMs * 0.6;
+    const maxPr = this.maxRatio();
+    if (fps < target && gpuBound && this.pixelRatio > R.DYN_RES_MIN + 0.001) {
+      // pixels scale with the square of the ratio: aim just above 60
+      const k = clamp(Math.sqrt(fps / 62), 0.7, 0.95);
+      this.pixelRatio = Math.max(R.DYN_RES_MIN, this.pixelRatio * k);
       d.highTime = 0;
       this.resize();
-    } else if (fps > R.DYN_RES_HIGH_FPS) {
+    } else if (fps > up && this.pixelRatio < maxPr - 0.001) {
       d.highTime += R.DYN_RES_CHECK;
-      if (d.highTime >= R.DYN_RES_HIGH_TIME && this.pixelRatio < maxPr - 0.001) {
+      if (d.highTime >= R.DYN_RES_HIGH_TIME) {
         this.pixelRatio = Math.min(maxPr, this.pixelRatio + R.DYN_RES_STEP);
         d.highTime = 0;
         this.resize();
@@ -261,16 +380,38 @@ export class Renderer {
   }
 
   render(realDt) {
+    const t0 = performance.now();
     this.lens.time.value = G.realTime;
     this.nvg.time.value = G.realTime;
     this.r.info.reset();
-    updateSoldiers();
+    updateSoldiers(this.camera);           // skins out of view are neither posed nor drawn
+    this.r.shadowMap.needsUpdate = (++this.frameNo % this.shadowEvery) === 0;
+    scenePass(this.scene);
     for (const f of this.preRender) f(this.r, this.camera);
     this.composer.render(realDt);
     G.debug.drawCalls = this.r.info.render.calls;
     G.debug.tris = this.r.info.render.triangles;
+    this.renderMs = performance.now() - t0;
     this.updateDynamic(realDt);
   }
+}
+
+/**
+ * The Auto quality preset: by the graphics chip the browser reports. Software renderers get Low; iPad, Intel and other
+ * integrated or mobile chips, and Macs that only say "Apple GPU" (Safari), get Medium; discrete cards and the larger
+ * Apple chips get High. Dynamic resolution then fine-tunes the frame rate either way.
+ */
+export function autoQuality(renderer) {
+  let name = '';
+  try {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+  } catch (e) { name = ''; }
+  if (/SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(name)) return 'low';
+  if (G.isIPad || G.isTouch) return 'medium';
+  if (/NVIDIA|GeForce|RTX|Quadro|Radeon|AMD|Apple M\d+ (Pro|Max|Ultra)/i.test(name)) return 'high';
+  return 'medium';
 }
 
 export function clampPixelRatio(v) { return clamp(v, R.DYN_RES_MIN, 2); }

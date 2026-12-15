@@ -94,8 +94,10 @@ export class Hijacker {
   get hostile() { return this.alive && (this.state === 'active' || this.state === 'wounded'); }
   get downed() { return !this.alive || this.state === 'unconscious' || this.state === 'cuffed'; }
   /** Chest and head in AF (for aim assist, AI sight lines and the HUD). */
-  chestAF(out) { this.c.joints.chest.updateMatrixWorld(true); return G.world.airliner.toLocal(_w.set(0, 0.14, 0).applyMatrix4(this.c.joints.chest.matrixWorld), out); }
-  headAF(out) { this.c.joints.head.updateMatrixWorld(true); return G.world.airliner.toLocal(_w.set(0, 0.1, 0).applyMatrix4(this.c.joints.head.matrixWorld), out); }
+  // (the joint's own world matrix and its parents': updateMatrixWorld(true) would also redo every mesh, the arms
+  // and the head hung below it, for each hostile at every step of the aim assist)
+  chestAF(out) { this.c.joints.chest.updateWorldMatrix(true, false); return G.world.airliner.toLocal(_w.set(0, 0.14, 0).applyMatrix4(this.c.joints.chest.matrixWorld), out); }
+  headAF(out) { this.c.joints.head.updateWorldMatrix(true, false); return G.world.airliner.toLocal(_w.set(0, 0.1, 0).applyMatrix4(this.c.joints.head.matrixWorld), out); }
   forward(out) { return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
 
   place() { this.c.root.position.copy(this.pos); this.c.root.rotation.set(0, this.yaw, 0); }

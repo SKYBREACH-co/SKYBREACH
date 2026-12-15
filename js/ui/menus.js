@@ -17,6 +17,7 @@ import { codeGlyph } from '../input.js';
 import { registerStates } from '../entities/player.js';
 import { Net, onlineConfigured as netConfigured, MAX_PLAYERS } from '../net.js';
 import { Replay } from '../replay.js';
+import { autoQuality } from '../render.js';
 import { MISSIONS, MISSION_ORDER, HEROES, switchMission, missionRecords, bestRatingOf } from '../missions/index.js';
 
 const RATING_ORDER = ['D', 'C', 'B', 'A', 'S'];
@@ -53,6 +54,7 @@ const SETTINGS = [
   { k: 'aimAssist', t: 'Aim assist', o: [['off', 'Off'], ['low', 'Low'], ['high', 'High']], d: 'Slows and pulls your aim onto hostiles near the crosshair. Never onto civilians.' },
   { k: 'towAssist', t: 'Tow and crawl assist', toggle: true, d: 'Recruit and Operator only: steadier kiting on the line and an easier roof crawl.' },
   { k: 'guide', t: 'Objective marker', toggle: true, d: 'Operation Highwire: a diamond on the way to the next objective (by the stairs when it is on another floor), and the last two hostiles of a floor.' },
+  { k: 'towAssist', t: 'Tow and crawl assist', toggle: true, d: 'Recruit and Operator only: steadier kiting on the line, a winch that reels you in by itself and an easier roof crawl.' },
   { k: 'adsToggle', t: 'Aim down sights', o: [[false, 'Hold'], [true, 'Toggle']] },
   { k: 'briefing', t: 'Briefing', o: [['full', 'Full'], ['short', 'Short']], d: 'Short starts the cutscene at the ramp opening.' },
   { k: 'gore', t: 'Gore', o: [['full', 'Full'], ['reduced', 'Reduced'], ['off', 'Off']], d: 'Reduced: no dismemberment, darker blood. Off: no blood, enemies collapse.' },
@@ -63,7 +65,7 @@ const SETTINGS = [
   { k: 'invertY', t: 'Invert look up and down', toggle: true },
   { bindings: true },
   ['VIDEO'],
-  { k: 'quality', t: 'Quality', o: [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], apply: (v) => applyQuality(v), d: 'Auto picks Medium on iPad and High elsewhere.' },
+  { k: 'quality', t: 'Quality', o: [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], apply: (v) => applyQuality(v), d: 'Auto picks by your graphics chip; the resolution then adjusts itself to hold the frame rate.' },
   { k: 'fov', t: 'Field of view', min: 60, max: 100, step: 5, fmt: (v) => v + '°' },
   { k: 'speedStreaks', t: 'Speed streaks', toggle: true },
   { k: 'shake', t: 'Camera shake', min: 0, max: 1, step: 0.1, fmt: PCT },
@@ -80,7 +82,7 @@ const SETTINGS = [
   { k: 'leftHanded', t: 'Left-handed touch layout', toggle: true, apply: () => G.touch.refresh() }
 ];
 function applyQuality(v) {
-  const q = !v || v === 'auto' ? (G.isIPad ? 'medium' : 'high') : v;
+  const q = !v || v === 'auto' ? autoQuality(G.render.r) : v;
   G.render.setQuality(q);
 }
 /** Settings that act outside the code that reads them every frame: run once at boot and after changes. */

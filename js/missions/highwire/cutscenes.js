@@ -288,7 +288,7 @@ export class HighwireCine {
   cleanup() {
     for (const a of this.actors) a.dispose();
     this.actors.length = 0;
-    for (const p of this.props) { if (p.dispose) p.dispose(); else disposeObj(p); }
+    for (const p of this.props) { if (p.isLight) p.removeFromParent(); if (p.dispose) p.dispose(); else disposeObj(p); }
     this.props.length = 0;
     for (const un of this.unsubs) un();
     this.unsubs.length = 0;
@@ -660,7 +660,7 @@ export class HighwireCine {
     const gala = this.buildGala();
     this.coatDrips(gala.rook);
     this.stepHooks.push((dt) => gala.glasses.step(dt * this.slow));
-    G.render.r.compile(G.world.scene, G.rig.camera);
+    G.render.compileTarget(G.world.scene, G.rig.camera);
     // ---- 1. 0-6 s: black, the typewriter title; a string quartet's waltz, muffled as if through glass; distant thunder
     a.musicMode('gala'); a.cue('muffle', { freq: 650, tc: 0.01 });
     a.sfx('hwThunder', { far: true, gain: 0.5 });
@@ -912,7 +912,7 @@ export class HighwireCine {
     w2.m.cabinLight.intensity = C.CABIN_RED;
     w.station.group.visible = true;
     a.musicMode('off');
-    G.render.r.compile(G.world.scene, G.rig.camera);
+    G.render.compileTarget(G.world.scene, G.rig.camera);
     // ---- 1. 0-10 s: the apron; Wraith 1 lifts off and dips its nose; a low camera under it; Wraith 2 follows
     const lowCam = stationPoint(-5, 0.45, -15, V(0, 0, 0));
     this.shot({ dur: 10, fov: 54, ease: 'linear', handheld: 0.4, pos: (k, t, out) => out.copy(lowCam).add(_v3.set(0, k * 1.2, 0)),

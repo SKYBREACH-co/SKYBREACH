@@ -61,7 +61,7 @@ export class ViewModel {
     // lights follow the cabin's mood
     this.hemi = new THREE.HemisphereLight('#8890B8', '#2A2630', 1.2);
     this.key = new THREE.DirectionalLight('#FFFFFF', 1.4); this.key.position.set(0.4, 1, 0.3);
-    this.envMode = null; this.envRT = null; this.pmrem = null; this.envScene = null;
+    this.envMode = null; this.envRTs = {}; this.pmrem = null; this.envScene = null;
     this.flash = new THREE.PointLight('#FFC98A', 0, 1.2, 2);
     this.scene.add(this.hemi, this.key, this.flash);
     // bloody gear: specks injected into the glove and weapon materials
@@ -200,6 +200,14 @@ export class ViewModel {
     this.shield = primary === 'shield' ? this.prepare(buildShield()) : null;
     if (this.shield) { this.root.add(this.shield); this.shield.visible = false; }
     this.current = null;
+    // compile their shaders now (the loadout is set before play), not on the first frame each is drawn
+    if (this.render && this.render.compileTarget) {
+      if (this.envMode === null) this.buildEnv('silent');
+      const ms = Object.values(this.models);
+      for (const w of ms) this.gunRoot.add(w);
+      this.render.compileTarget(this.render.vmScene, this.render.vmCamera);
+      for (const w of ms) this.gunRoot.remove(w);
+    }
   }
   discard(obj) {
     if (obj.parent) obj.parent.remove(obj);
@@ -504,7 +512,9 @@ export class ViewModel {
    * once per lighting mode. Without it the metallic finishes have nothing to reflect and read as flat black. */
   buildEnv(mode) {
     this.envMode = mode;
-    const L = VM_LIGHT[mode] || VM_LIGHT.silent;
+    const key = VM_LIGHT[mode] ? mode : 'silent';      // a mode without its own light (Mission 2's 'lit') shares silent's
+    if (this.envRTs[key]) { this.scene.environment = this.envRTs[key].texture; return; }
+    const L = VM_LIGHT[key];
     if (!this.envScene) {
       const sc = new THREE.Scene();
       const geo = new THREE.SphereGeometry(5, 24, 12);
@@ -525,9 +535,14 @@ export class ViewModel {
     stripMat.color.set(L.strip).multiplyScalar(L.stripI);
     if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.render.r);
     const rt = this.pmrem.fromScene(sc, 0.03, 0.1, 20);
-    if (this.envRT) this.envRT.dispose();
-    this.envRT = rt;
+    this.envRTs[key] = rt;
     this.scene.environment = rt.texture;
+  }
+  /** Every lighting mode's reflections, built while loading: each is a prefilter pass, a stall of its own in play. */
+  warmEnvs() {
+    const cur = this.envMode;
+    for (const m of Object.keys(VM_LIGHT)) this.buildEnv(m);
+    this.buildEnv(cur === null ? 'silent' : cur);
   }
 
   clear() {

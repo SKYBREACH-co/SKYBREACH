@@ -107,6 +107,15 @@ export class Link {
     for (let i = 1; i < this.pts.length; i++) { const L = Math.hypot(this.pts[i].x - this.pts[i - 1].x, this.pts[i].z - this.pts[i - 1].z); this.lens.push(L); this.len += L; }
     this.blocked = o.blocked || null;      // a reason the way is shut (the rigged stairs below floor 60)
     this.kind = o.kind || 'stairs';
+    // the plan box (widened by half the walking width) and the lowest point: floorAt skips a link the point is
+    // outside of before projecting onto it
+    const h = width / 2;
+    this.box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, y0: Infinity };
+    for (const p of this.pts) {
+      const b = this.box;
+      b.x0 = Math.min(b.x0, p.x - h); b.x1 = Math.max(b.x1, p.x + h); b.z0 = Math.min(b.z0, p.z - h); b.z1 = Math.max(b.z1, p.z + h);
+      b.y0 = Math.min(b.y0, p.y);
+    }
   }
   /** Closest point on the plan polyline: { s (distance along), lat (sideways), y, dir (plan, unit) }. */
   project(x, z, out = {}) {
@@ -200,6 +209,8 @@ export class TowerSpace {
       break;
     }
     for (const l of this.links) {
+      const b = l.box;
+      if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1 || b.y0 > y + 0.6) continue;
       const pr = l.project(x, z, _lp);
       if (pr.d < l.w / 2 && pr.y <= y + 0.6 && pr.y > best) best = pr.y;
     }

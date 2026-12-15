@@ -164,6 +164,46 @@ export function sweepVsAirliner(airliner, a, b, clawRadius = 0.6) {
   return null;
 }
 
+const GR = CONFIG.grapple;
+const _sp = new THREE.Vector3(), _sb = new THREE.Vector3();
+/** The grip point nearest pLocal within r metres: the crown (any roof point in the anchor zone) or a claw point. */
+function nearestGrip(airliner, pLocal, r, out) {
+  let best = r * r, claw = -2;
+  const z = clamp(pLocal.z, AL.ROOF_ANCHOR_Z[0], AL.ROOF_ANCHOR_Z[1]);
+  _sp.set(0, roofY(airliner, z), z);
+  let d2 = _sp.distanceToSquared(pLocal);
+  if (d2 < best) { best = d2; claw = -1; _sb.copy(_sp); }
+  for (let i = 0; i < airliner.claws.length; i++) {
+    d2 = airliner.claws[i].pos.distanceToSquared(pLocal);
+    if (d2 < best) { best = d2; claw = i; _sb.copy(airliner.claws[i].pos); }
+  }
+  if (claw < -1) return false;
+  out.claw = claw;
+  out.grip = claw < 0 ? 'vacuum' : 'claw';
+  out.part = claw < 0 ? 'fuselage' : claw < 3 ? 'antenna' : 'fin';
+  out.local.copy(_sb); out.normal.set(0, 1, 0);
+  airliner.toWorld(out.local, out.world);
+  return true;
+}
+/**
+ * The forgiving hook: a strike on the hull (the side, a wing root, the tailplane, glass) within r metres of a grip point
+ * slides there and holds. Rewrites the sweep result sw as that grip and returns true; false leaves it a bounce.
+ */
+export function snapGrip(airliner, sw, r = GR.SNAP_R) {
+  if (sw.grip) return true;
+  return nearestGrip(airliner, sw.local, r, sw);
+}
+/**
+ * A hook in flight that skims over the crown (or past a claw point) without touching it is pulled down onto it.
+ * worldPos: the hook now. Returns null or a sweep-shaped result ({ part, grip, local, normal, world, claw }).
+ */
+const _near = { t: 1, part: '', grip: null, local: new THREE.Vector3(), normal: new THREE.Vector3(), world: new THREE.Vector3(), claw: -1 };
+export function nearGrip(airliner, worldPos, r = GR.NEAR_ROOF) {
+  airliner.toLocal(worldPos, _hitLocal);
+  if (_hitLocal.y < roofY(airliner, clamp(_hitLocal.z, -30, 30)) - 1.5) return null;   // below the crown: the side, not the top
+  return nearestGrip(airliner, _hitLocal, r, _near) ? _near : null;
+}
+
 // ---------------------------------------------------------------- hazard volumes (airliner-local)
 const HZ = CONFIG.hazards;
 /** Engine intake cone: returns null or { engine, axial, radial, dist (to the intake centre) }. */

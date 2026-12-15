@@ -150,6 +150,12 @@ export class Fleet {
   frame(dt, camera) {
     const nvg = !!(G.render && G.render.nvgPass.enabled);
     for (const h of this.all) h.frame(dt, nvg);
+    // one red cabin light between the two Wraiths (a 4.5 m light is only ever seen in the cabin you are near): the lit
+    // one nearer the camera keeps it, so the scene carries one light, not two, and the count never changes
+    const a1 = this.w1.m.cabinLight, a2 = this.w2.m.cabinLight;
+    const s1 = (this.w1.visible ? 0 : 1e12) + (a1.intensity > 0 ? 0 : 1e6) + camera.position.distanceToSquared(this.w1.pos);
+    const s2 = (this.w2.visible ? 0 : 1e12) + (a2.intensity > 0 ? 0 : 1e6) + camera.position.distanceToSquared(this.w2.pos);
+    a1.visible = s1 <= s2; a2.visible = !a1.visible;
     // rotor sounds: each helicopter is a positioned loop; the one you ride in is heard through the headset
     const a = G.audio;
     if (!a) return;

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { G } from '../state.js';
 import { clamp, damp, lerp, nanGuard } from '../utils.js';
-import { sweepVsAirliner, inIntake, inBlast, inVortex, roofY } from './collision.js';
+import { sweepVsAirliner, snapGrip, nearGrip, inIntake, inBlast, inVortex, roofY } from './collision.js';
 
 const P = CONFIG.physics, GR = CONFIG.grapple, FF = CONFIG.freefall, HZ = CONFIG.hazards, AL = CONFIG.airliner;
 const _vAir = new THREE.Vector3(), _f = new THREE.Vector3(), _right = new THREE.Vector3(), _l = new THREE.Vector3(), _t = new THREE.Vector3();
@@ -134,8 +134,9 @@ export function predictHookArc(start, bodyVel, aimDir, airliner, points, maxPoin
     _v.addScaledVector(_vAir, -GR.HOOK_DRAG * s * dt);
     _v.y -= P.GRAVITY * dt;
     _b.copy(_a).addScaledVector(_v, dt);
-    const sw = sweepVsAirliner(airliner, _a, _b);
+    const sw = sweepVsAirliner(airliner, _a, _b, GR.CLAW_R) || nearGrip(airliner, _b);
     if (sw) {
+      snapGrip(airliner, sw);
       points[count++].copy(sw.world);
       _hit.part = sw.part; _hit.grip = sw.grip; _hit.local.copy(sw.local); _hit.normal.copy(sw.normal); _hit.world.copy(sw.world);
       _hit.dist = sw.world.distanceTo(start);

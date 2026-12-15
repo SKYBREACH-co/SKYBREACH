@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { JOINTS, JOINT_INDEX, BIND } from '../models/skeleton.js';
 import { getClip, sampleTrack, sampleScalar, sampleIK, slerpArr } from './clips.js';
-import { solveTwoBone, holdTransform, SLING, LOW_READY } from './ik.js';
+import { solveTwoBone, holdTransform, SLING, LOW_READY, selfWorld, chainWorld } from './ik.js';
 import { noise } from '../utils.js';
 
 const NJ = JOINTS.length;
@@ -53,6 +53,12 @@ function entry(clip, opts = {}) {
   return { clip, time: opts.time || 0, speed: opts.speed ?? (opts.duration ? clip.duration / opts.duration : 1), loop: opts.loop ?? clip.loop,
     hold: opts.hold ?? clip.hold, onEnd: opts.onEnd || null, ended: false, weight: opts.weight ?? 1, loco: false };
 }
+
+/**
+ * Distance detail: characters further than sqrt(far2) metres from the camera (cam, world space; set once a frame by
+ * the world) pose at half rate. 0 turns it off.
+ */
+export const ANIM_LOD = { cam: new THREE.Vector3(), far2: 0 };
 
 export class Animator {
   constructor(character, opts = {}) {
@@ -150,8 +156,23 @@ export class Animator {
     if (!this.enabled || dt <= 0) return;
     const c = this.c;
     if (c.lod >= 2) return;
+    if (ANIM_LOD.far2 > 0) {
+      const e = c.root.matrixWorld.elements, dx = e[12] - ANIM_LOD.cam.x, dy = e[13] - ANIM_LOD.cam.y, dz = e[14] - ANIM_LOD.cam.z;
+      c.lod = dx * dx + dy * dy + dz * dz > ANIM_LOD.far2 ? 1 : 0;
+    } else if (c.lod === 1) c.lod = 0;
     // reduced update rate for mid-distance characters
-    if (c.lod === 1) { this.accum += dt; if ((this.skip = (this.skip + 1) % 2) !== 0) return; dt = this.accum; this.accum = 0; }
+    if (c.lod === 1) {
+      this.accum += dt;
+      if ((this.skip = (this.skip + 1) % 2) !== 0) {
+        // the pose holds, but the body may have moved: its joints and kit follow (hits read their world matrices)
+        this._jointMatrices();
+        if (this.weapon) selfWorld(this.weapon);
+        if (this.shield) selfWorld(this.shield);
+        return;
+      }
+      dt = this.accum; this.accum = 0;
+    }
+    else if (this.accum) { dt += this.accum; this.accum = 0; }
     this.time += dt;
     const P = this.pose;
 
@@ -264,6 +285,7 @@ export class Animator {
     pelvis.position.set(BIND.pelvis[0], BIND.pelvis[1] + P.rootY, BIND.pelvis[2] + P.rootZ);
     if (c.afterPose) c.afterPose(P);
     c.root.updateMatrixWorld(true);
+    this._jointMatrices();
 
     // ---- weapon placement and hand IK
     if (this.weapon) this._weaponIK(hold, held, ue, dt);
@@ -450,6 +472,20 @@ export class Animator {
   }
 
   // ---------------------------------------------------------------- weapon + IK
+  /**
+   * World matrices for the root, its scale group and the 19 joints (parents first): all the hand IK, the weapon
+   * placement, hit capsules and anchor reads need. The hundred-odd meshes riding the joints are left to the frame's
+   * scene pass, which updates everything before it draws (a whole-rig update here cost seven times as much).
+   */
+  _jointMatrices() {
+    const root = this.c.root, j = this.j;
+    root.updateMatrix();
+    if (root.parent) root.matrixWorld.multiplyMatrices(root.parent.matrixWorld, root.matrix); else root.matrixWorld.copy(root.matrix);
+    const sr = j[0].parent;
+    if (sr && sr !== root) { sr.updateMatrix(); sr.matrixWorld.multiplyMatrices(root.matrixWorld, sr.matrix); }
+    for (let i = 0; i < j.length; i++) { const o = j[i]; o.updateMatrix(); o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix); }
+  }
+
   _weaponIK(hold, held, ue, dt) {
     const c = this.c, W = this.weapon, S = W.userData.sockets;
     const chest = this.j[J.chest];
@@ -488,7 +524,7 @@ export class Animator {
     _m2.copy(c.root.matrixWorld).invert().multiply(_m);
     _m2.decompose(W.position, W.quaternion, W.scale);
     W.scale.set(1, 1, 1);
-    W.updateMatrixWorld(true);
+    selfWorld(W);                          // the hand targets and sockets need only the weapon's own matrix
 
     // shield on the left forearm
     if (this.shield && hold.shieldPos) {
@@ -497,7 +533,7 @@ export class Animator {
       _m2.copy(c.root.matrixWorld).invert().multiply(_m);
       _m2.decompose(this.shield.position, this.shield.quaternion, this.shield.scale);
       this.shield.scale.set(1, 1, 1);
-      this.shield.updateMatrixWorld(true);
+      selfWorld(this.shield);
     }
 
     // hand targets
@@ -559,7 +595,7 @@ function smooth(t) { return t * t * (3 - 2 * t); }
 const _sA = new THREE.Vector3(), _sB = new THREE.Vector3(), _sC = new THREE.Vector3(), _sq = new THREE.Quaternion(), _se = new THREE.Euler();
 function reachShoulder(shoulder, upper, fore, hand, target, side, weight) {
   shoulder.quaternion.set(0, 0, 0, 1);
-  shoulder.updateMatrixWorld(true);
+  chainWorld(shoulder, upper, fore, hand);
   _sA.setFromMatrixPosition(upper.matrixWorld);
   _sB.setFromMatrixPosition(fore.matrixWorld);
   _sC.setFromMatrixPosition(hand.matrixWorld);
@@ -570,7 +606,7 @@ function reachShoulder(shoulder, upper, fore, hand, target, side, weight) {
   const a = Math.min(0.8, (d - reach) / Math.max(0.05, arm)) * weight;
   _sq.setFromEuler(_se.set(0, side * a, side * a * 0.35, 'XYZ'));
   shoulder.quaternion.copy(_sq);
-  shoulder.updateMatrixWorld(true);
+  chainWorld(shoulder, upper, fore, hand);
 }
 
 // Sample every track of a clip (identity for joints without one) into a pose.

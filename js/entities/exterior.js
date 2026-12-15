@@ -138,9 +138,10 @@ function aimAndFire(p, dt, allowFire) {
   p.aiming = ads;
   G.rig.lookDir(_aim);
   _start.copy(p.body.pos).addScaledVector(_aim, 0.6);
-  // Recruit: bend the arc onto the nearest valid anchor
+  // aim assist: bend the arc onto the best anchor near the aim (a wide cone on Recruit, a narrow one on Tier One)
   let assisted = false;
-  if (p.diff.aimAssistArc && bestAnchorTarget(_start, _aim, al, FF.AIM_ASSIST_DEG, _tgt)) { solveLaunch(_start, p.body.vel, _tgt, al, _aim); assisted = true; }
+  const assistDeg = p.diff.aimAssistDeg ?? FF.AIM_ASSIST_DEG;
+  if (assistDeg > 0 && bestAnchorTarget(_start, _aim, al, assistDeg, _tgt)) { solveLaunch(_start, p.body.vel, _tgt, al, _aim); assisted = true; }
   if (ads) {
     const r = predictHookArc(_start, p.body.vel, _aim, al, F.arcPts, 40);
     const pos = F.arc.geometry.attributes.position.array, col = F.arc.geometry.attributes.color.array;
@@ -187,7 +188,7 @@ function aimAndFire(p, dt, allowFire) {
 function stepHook(p, dt) {
   if (p.hook.state === 'stowed') return null;
   p.muzzleWorld(_v3);
-  const ev = p.hook.step(dt, G.world.airliner, _v3);
+  const ev = p.hook.step(dt, G.world.airliner, _v3, p.diff.hookSeek || 0);
   if (p.hook.state === 'flying') audio().loop('whistle', { gain: 0.6, pos: p.hook.pos, pitch: clamp(p.hook.vel.length() / 120, 0, 1.4) });
   else audio().loop('whistle', { gain: 0 });
   if (ev === 'lock') {
@@ -439,8 +440,10 @@ registerStates({
         p.toast('LINE CUT', '#FF4D4D'); G.bus.emit('line:cut', { id: p.id, reason: 'manual' });
         p.setState('freefall', {}); return;
       }
-      const ev = stepTow(b, line, { x: mv.x, y: mv.y, stream: !stunned && G.input.held('run'), reel: !stunned && G.input.held('reload'), payout: !stunned && G.input.held('action') }, dt,
-        { airliner: al, assist: p.assist, winch: p.diff.winch });
+      // with the assist the winch reels in by itself once the brake holds (paying out overrides it)
+      const autoReel = p.assist && p.diff.autoReel && line.brakeLocked && !line.snatching;
+      const ev = stepTow(b, line, { x: mv.x, y: mv.y, stream: !stunned && G.input.held('run'), reel: !stunned && (G.input.held('reload') || autoReel), payout: !stunned && G.input.held('action') }, dt,
+        { airliner: al, assist: p.assist, winch: p.diff.winch, slipT: p.diff.slipT, slipTime: p.diff.slipTime });
       if (ev === 'snatch') {
         p.a.play('snatch', { fade: 0.05 });
         audio().sfx('brake', { pos: b.pos });
@@ -460,7 +463,9 @@ registerStates({
         audio().say('tow_mercer_cut', { now: true });
         G.bus.emit('line:cut', { id: p.id, reason: ev === 'cutIntake' ? 'intake' : 'chafe' });
         line.reset(); p.hook.stow();
-        p.goOut(ev === 'cutIntake' ? 'lineIntake' : 'lineChafe');
+        // with the assist, a cut line is one grapple head gone, not the end: fall free and fire again
+        if (p.assist && p.heads > 0) { p.toast('LINE CUT — RE-GRAPPLE', '#FFB547'); p.setState('freefall', {}); }
+        else p.goOut(ev === 'cutIntake' ? 'lineIntake' : 'lineChafe');
         return;
       } else if (ev === 'arrive') { p.setState('roof', { fromTow: true }); return; }
       // surfaces on the swing or the reel-in make a rough catch

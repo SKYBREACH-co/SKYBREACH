@@ -370,7 +370,7 @@ function scalp(ux, uy, uz, fem, out) {
 }
 const _s = new THREE.Vector3();
 function skullGeometry(fem, lo = false) {
-  const g = new THREE.SphereGeometry(1, lo ? 16 : 34, lo ? 12 : 26), p = g.attributes.position;
+  const g = new THREE.SphereGeometry(1, lo === 2 ? 12 : lo ? 16 : 34, lo === 2 ? 9 : lo ? 12 : 26), p = g.attributes.position;
   const col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
     const ux = p.getX(i), uy = p.getY(i), uz = p.getZ(i);
@@ -402,6 +402,7 @@ export function headGeometry(fem = 0, lo = false) {
   const face = (g, part, col) => b.geo(g, { w: W, a: [-1, -1, -1, part], a2: [0, 0, 0, 0], col });
   const q = lo ? 0.55 : 1, sg = (v) => Math.max(4, Math.round(v * q));
   face(skullGeometry(fem, lo), PART.FACE);
+  if (lo === 2) return distantFace(b, face, fem);
   if (lo) return farFace(b, face, fem);
   for (const s of [-1, 1]) {
     const ex = s * 0.0295, ey = 0.0125, ez = -0.0742;
@@ -454,6 +455,14 @@ function farFace(b, face, fem) {
   face(ellipsoid(1, at(0, -0.051, -0.0855), [0.02, 0.0085 * (1 + 0.25 * fem), 0.009], 8, 4), PART.LIP);
   return b.build(false);
 }
+/** The crowd's most distant face: dark eyes, a nose and a mouth, a few dozen triangles. */
+function distantFace(b, face, fem) {
+  for (const s of [-1, 1]) face(ellipsoid(1, at(s * 0.0295, 0.0135, -0.0795), [0.011, 0.0065, 0.004], 5, 3), PART.FIXED, [0.16, 0.13, 0.12]);
+  const nk = 1 - 0.15 * fem;
+  face(ellipsoid(1, at(0, -0.016, -0.093), [0.011 * nk, 0.022 * nk, 0.011 * nk], 5, 3, { rot: [0.35, 0, 0] }), PART.FACE, [1, 0.95, 0.94]);
+  face(ellipsoid(1, at(0, -0.051, -0.0855), [0.02, 0.0085 * (1 + 0.25 * fem), 0.009], 6, 3), PART.LIP);
+  return b.build(false);
+}
 function xform(g, pos, rot) { g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...at(...pos)), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(1, 1, 1))); return g; }
 
 // ---------------------------------------------------------------- hair and accessories
@@ -475,7 +484,7 @@ const HL_FEMALE = { front: 0.56, temple: 0.01, burn: -0.12, ear: 0.18, behind: -
 export function hairGeometry(style, fem = 0, lo = false) {
   const b = new Builder();
   const W = { head: 1 };
-  const q = lo ? 0.45 : 1;
+  const q = lo === 2 ? 0.25 : lo ? 0.45 : 1;
   // grow a shell over the scalp: fn gives { on 0..1, t thickness (fraction of the head's size), drop, back }
   const grow = (fn, ws = 40, hs = 30, fabric = false) => {
     const g = new THREE.SphereGeometry(1, Math.round(ws * q), Math.round(hs * q)), p = g.attributes.position;
@@ -968,9 +977,9 @@ export function phoneGeometry() {
 }
 
 /** A blanket over the lap, in pelvis-joint space for the seated pose: over the thighs, rolled over the knees, hanging to mid-shin. */
-export function blanketGeometry() {
+export function blanketGeometry(q = 1) {
   const b = new Builder();
-  const cols = 22, rows = 26, base = b.n;
+  const cols = Math.max(6, Math.round(22 * q)), rows = Math.max(8, Math.round(26 * q)), base = b.n;
   for (let i = 0; i <= rows; i++) {
     const t = i / rows;
     for (let j = 0; j <= cols; j++) {

@@ -30,8 +30,10 @@ The mission runs in this order:
 1. **Briefing.** Captain Mercer briefs the squad in the transport's cargo bay (full or short; skip by holding Space).
 2. **Ramp.** At the green light, run off the ramp.
 3. **Freefall.** Fly into the airliner's path and fire the grapple at her crown as she passes underneath. You have three
-   grapple heads.
-4. **Tow.** Ride the line in the slipstream and reel yourself in.
+   grapple heads. The head steers itself onto the nearest anchor ahead of it, a strike anywhere on the hull near the
+   roof slides up and holds, and the aim bends onto the anchors (wide on Recruit, narrow on Tier One).
+4. **Tow.** Ride the line in the slipstream and reel yourself in. With the tow assist on (Recruit and Operator) the
+   winch reels in by itself and the line streamlines you when it strains; only Tier One's grip slips under a hard pull.
 5. **Roof.** Crawl forward against the wind on vacuum pads to the service hatch and override it.
 6. **Cabin.** Rope down into the crew rest, then clear the cabin zone by zone (Aft Economy, Mid Economy, Forward Economy,
    Business, the forward galley). Every round you fire has a passenger behind it.
@@ -548,29 +550,63 @@ rooms/{CODE}/meta             host, createdAt, version, phase, phaseAt, seed, we
 - **Authority.** The host runs the hijackers and the mission. Everyone else plays their own operator, and their shots and
   actions travel as events. If the host leaves, the oldest remaining player takes over.
 
-## Optional voice pack and music
+## Voices and music
 
-The game speaks every line with the browser's speech synthesis, with subtitles. You can swap in recorded or AI-generated
-voices instead:
+### Voices
 
-1. [`audio/voice/script.csv`](audio/voice/script.csv) lists every voice line. Its columns are `lineId`, `speaker`, a
-   `delivery note` for the performance, and the `text`.
-2. Generate each line with any text-to-speech tool and save it as `audio/voice/<lineId>.mp3`.
-3. List the files you have in `audio/voice/manifest.json`:
+Every line is voiced: [`audio/voice/`](audio/voice/) holds a recording of each of the 153 lines in
+[`audio/voice/script.csv`](audio/voice/script.csv) (columns `lineId`, `speaker`, `delivery note`, `text`), listed in
+`audio/voice/manifest.json`:
 
-   ```json
-   { "lines": ["brief_mercer_01", "brief_mercer_02"], "music": ["briefing"] }
-   ```
+```json
+{ "lines": ["brief_mercer_01", "brief_mercer_02"], "music": [] }
+```
+
+The lines were made with [`tools/voices/generate.py`](tools/voices/generate.py). It uses
+[Chatterbox](https://github.com/resemble-ai/chatterbox), an open-source neural voice model with an emotion control,
+which runs offline and is free. Each character is played by a real person's voice from the CSTR VCTK Corpus, a set of
+recordings released for voice research: a deep Surrey voice for Captain Mercer, an Edinburgh voice for Voss, American
+voices for OVERLORD and the squad, and Australian, South African, Canadian and Scottish voices for the hijackers. Those
+are fetched by [`tools/voices/references.py`](tools/voices/references.py). The delivery note sets the performance:
+shouted and frightened lines get more emotion, calm and cold ones less and slower, quick ones faster. The cockpit's
+warning voice is meant to sound synthetic, so it alone uses the Kokoro voice model. Every take is checked by ear with
+the Whisper speech-recogniser. A take whose transcript doesn't match the script is performed again, and the closest
+match is kept. To regenerate, or to voice a changed line, see the instructions at the top of the script.
 
 Mission 2's lines start with `hw_` and add five speakers: `marsh` (Elena Marsh), `rook` and `rookPA` (Silas Rook, in the
 room and over the building's PA), `news` (the news anchor), `hawk` (the Overwatch sniper, on the radio) and `crew` (the
 crew chief).
 
-Listed lines play through Web Audio with the right space: cargo-bay reverb, or a radio filter for radio voices. Any line not
-listed falls back to speech synthesis, and nothing that isn't listed is ever requested.
+Lines play through Web Audio with the right space: cargo-bay reverb, the tower's PA, or a radio filter for radio voices.
+The music dips under them, and they drive the characters' lip-sync. You can replace any file with your own recording
+under the same name. A line missing from the manifest falls back to the browser's speech synthesis, and a file that isn't
+listed is never requested.
 
-Put `"briefing"` in `music` and add `audio/music/briefing.mp3` to replace the procedural briefing score. The shipped
-manifest is empty, so the game runs entirely on its generated audio.
+### Music
+
+The score is orchestral, rendered by [`tools/music/score.py`](tools/music/score.py) into
+[`audio/music/`](audio/music/). The music is original, written out as notes in the script and played with the GeneralUser
+GS SoundFont through FluidSynth, then mixed with a hall reverb and some cinematic sound design: sub hits, braams and
+reversed cymbals.
+
+- **Mission 1, "Skybreach":** D minor, 120 bpm, with a horn theme over spiccato strings and taiko.
+- **Mission 2, "Highwire":** E minor, 128 bpm, around a synth-bass ostinato and low brass.
+
+Each mission's music comes as four layers that loop in sync: the bed (low strings, basses and choir), the pulse
+(ostinato strings and synth bass), the percussion, and the power (brass theme, choir and high strings). The game fades the
+layers by situation and intensity. In stealth only the bed plays. As the alert rises the pulse comes in, then the drums,
+then the brass, so an alarm brings in the full orchestra.
+
+The briefings' timeline cues move the same layers, and the big moments use recorded hits: the green-light braam, slams,
+breach timpani and the riser. There are also a string quartet for the gala (which thins, cuts out and muffles with the
+story), the sunrise and the Highwire ending, a slow major-key resolution of each theme.
+
+`audio/music/score.json` describes the loops. Without it, or while a mission's music is still loading, the procedural
+synth score plays instead. Each file carries a second of overlap either side of its loop points, so the loops stay
+seamless whatever an MP3 decoder does at the file's start.
+
+To change the music, edit the notes in the script and run it:
+`python tools/music/score.py --sf2 GeneralUser-GS.sf2` (setup at the top of the script).
 
 ## Credits
 
@@ -578,11 +614,23 @@ manifest is empty, so the game runs entirely on its generated audio.
 (<https://sketchfab.com/3d-models/rigged-and-textured-mid-poly-soldier-29883983eddd4808a4f90aec5ca57f16>), licensed under
 [CC BY-SA 4.0](http://creativecommons.org/licenses/by-sa/4.0/). For SKYBREACH it was changed as follows:
 - textures packed into atlases and recoloured for the hijackers and Voss;
-- the mesh simplified and compressed;
+- the mesh simplified and compressed, with simpler versions for distant soldiers;
 - a jaw morph added for lip-sync.
 
 The adapted files are shared under the same licence; see [`assets/soldier/LICENCE.txt`](assets/soldier/LICENCE.txt). If the
 model can't load, the game falls back to its procedural characters.
+
+**Voices** ([`audio/voice/`](audio/voice/)): performed by [Chatterbox](https://github.com/resemble-ai/chatterbox)
+(MIT, by Resemble AI, whose inaudible watermark the files carry), in voices from the
+[CSTR VCTK Corpus](https://doi.org/10.7488/ds/2645) by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald,
+University of Edinburgh (CC BY 4.0); the cockpit warnings by [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
+(Apache 2.0) through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT). Takes were checked with Whisper
+(MIT) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0).
+
+**Music** ([`audio/music/`](audio/music/)): composed for SKYBREACH and rendered with the
+[GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) SoundFont by S. Christian Collins, which may be used
+"without restriction for your own music creation, private or commercial", played by
+[FluidSynth](https://www.fluidsynth.org/) (LGPL; used only to render, and not shipped).
 
 Three.js © the three.js authors (MIT). Firebase © Google (Apache 2.0).
 

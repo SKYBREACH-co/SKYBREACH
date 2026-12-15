@@ -1,11 +1,12 @@
 // World assembly: builds every system in order with loading progress, then hands over to the menus.
 import * as THREE from 'three';
 import { G } from './state.js';
-import { CONFIG } from './config.js';
+import { CONFIG, QUALITY } from './config.js';
 import { addSystem, toggleFps } from './main.js';
 import { yieldFrame } from './utils.js';
 import { initInput } from './input.js';
-import { Renderer } from './render.js';
+import { Renderer, autoQuality } from './render.js';
+import { CabinLight } from './models/cabinlight.js';
 import { CameraRig } from './camera.js';
 import { TouchControls } from './ui/touch.js';
 import { buildEnvironment } from './models/environment.js';
@@ -27,6 +28,7 @@ import { Gore } from './gore.js';
 import { Combat } from './combat.js';
 import { Hijacker } from './entities/hijacker.js';
 import { Ragdoll } from './anim/ragdoll.js';
+import { ANIM_LOD } from './anim/animator.js';
 import { PassengerSystem } from './entities/passengers.js';
 import { HijackerBrain, AIShared } from './ai/brain.js';
 import { initPerception, refreshOps } from './ai/perception.js';
@@ -55,7 +57,7 @@ export async function buildWorld(progress) {
   const render = new Renderer().init($('game'));
   G.render = render;
   let q = G.settings.quality;
-  if (!q || q === 'auto') q = G.isIPad ? 'medium' : 'high';
+  if (!q || q === 'auto') q = autoQuality(render.r);
   render.setQuality(q);
   G.world.scene = render.scene;
   G.world.vmScene = render.vmScene;
@@ -114,7 +116,7 @@ export async function buildWorld(progress) {
   applyAllSettings();
   G.combat = new Combat(render);
   G.bus.scope = 'nightjar';
-  G.bus.on('quality:change', (name) => env.setQuality(name));
+  G.bus.on('quality:change', (name) => { env.setQuality(name); cabin.setQuality(QUALITY[name] || G.qualityCfg); });
   G.phases = new PhaseMachine();
   installInteriorRestarters();
   // the people on board, the AI's shared data, scoring and the mission director
@@ -227,6 +229,9 @@ export async function buildWorld(progress) {
     frame(realDt) {
       G.rig.frame(realDt);
       render.render(realDt);
+      // next step's animation detail: half-rate posing beyond 14 m (24 m on High and Ultra)
+      ANIM_LOD.cam.setFromMatrixPosition(render.camera.matrixWorld);
+      ANIM_LOD.far2 = ((G.qualityCfg && G.qualityCfg.rigLod) >= 2 ? 24 : 14) ** 2;
       Audio.update(realDt, G.rig.camera);
       if (!G.replay) G.hud.update(realDt);
     }
@@ -285,12 +290,31 @@ export async function buildWorld(progress) {
       G.menus.open('title');
     });
   }
-  // Compile the interior lighting setup now, so the first step into the cabin doesn't stall on shader builds.
+  // Each lighting set (the cabin, the transport's lit bay, the open sky) needs its own shader variants: compile all three
+  // now, so stepping into the cabin or leaving the bay never stalls on shader builds. The briefing's props (the cockpit
+  // cast) are built first so their shaders are among them.
   progress(0.9, 'Warming up shaders…');
-  cabin.setActive(true);
-  render.r.compile(render.scene, render.camera);
-  cabin.setActive(false);
-  render.r.compile(render.scene, render.camera);
+  G.world.cine.ensureProps();
+  render.warmLighting = () => {
+    // compiled as drawn: into the composer's (linear, untone-mapped) target, not for the screen, or none would match
+    const warm = () => { render.warmScene(render.scene, render.camera); render.warmScene(render.vmScene, render.vmCamera); };
+    if (cabin.active) { warm(); return; }   // mid-mission: only the set in use
+    const lit = !!transport.state.bayLit;
+    cabin.setActive(true); warm();
+    cabin.setActive(false);
+    transport.setBayLit(!lit); warm();
+    transport.setBayLit(lit); warm();
+  };
+  render.warmLighting();
+  // the cabin's reflections for every lighting mode, so the alarm never stops the game to build one
+  for (const mode of Object.keys(CONFIG.cabin.MODES)) CabinLight.envFor(render.r, mode);
+  // and the first-person weapon's, for every mode either mission lights it in
+  G.combat.vm.warmEnvs();
+  // a new mission builds its people (and their materials): compile them for every lighting set before play starts
+  G.bus.withScope('nightjar', () => {
+    G.bus.on('mission:reset', () => render.warmLighting());
+    G.bus.on('mission:setup', () => render.warmLighting());
+  });
   progress(0.95, 'Finishing…');
   await yieldFrame();
 }
@@ -387,7 +411,9 @@ export function showSplash() {
     splash.removeEventListener('pointerdown', go);
     splash.classList.add('hidden');
     if (e && e.type === 'pointerdown' && e.pointerType === 'touch') G.input.setMode('touch');
-    requestFullscreen();
+    // full screen (and the audio, in audio.js) need a gesture: on a touch screen that is the end of the tap
+    if (e && e.type === 'pointerdown' && e.pointerType !== 'mouse') window.addEventListener('pointerup', requestFullscreen, { once: true, capture: true });
+    else requestFullscreen();
     G.bus.emit('splash:done');
   };
   window.addEventListener('keydown', go, true);

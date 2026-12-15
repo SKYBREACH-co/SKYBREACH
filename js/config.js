@@ -6,7 +6,7 @@ const D2R = Math.PI / 180;
 export const CONFIG = {
   VERSION: '1.0.0',
   DT: 1 / 60,
-  MAX_STEPS: 5,
+  MAX_STEPS: 4,          // a slow frame catches up at most this many steps (more would only make the next frame slower)
   DEG: D2R,
 
   physics: {
@@ -93,14 +93,19 @@ export const CONFIG = {
     FOV_MIN: 75, FOV_MAX: 90,
     FOV_SPEED_MIN: 20, FOV_SPEED_MAX: 85,
     AIM_PREVIEW_T: 0.8,
-    AIM_ASSIST_DEG: 14,
+    AIM_ASSIST_DEG: 14,       // the arc bends onto an anchor this close to the aim (degrees; each difficulty sets its own)
     FORMATION_DIST: 10,
     FORMATION_TIME: 3
   },
 
   grapple: {
     LAUNCH: 120,
-    RANGE: 60,
+    RANGE: 80,
+    HOOK_LIFE: 3.0,           // seconds a hook flies before it reels back
+    CLAW_R: 1.5,              // the antennas and the fin root catch a hook passing this close (metres)
+    SNAP_R: 7,                // a hook striking the hull this close to a grip point slides to it and holds
+    NEAR_ROOF: 3.5,           // a hook skimming this close over the crown is pulled down onto it
+    SEEK_CONE_DEG: 30,        // the hook's seeker looks for an anchor this far either side of its flight
     LINE_MAX: 100,
     HEADS: 3,
     HOOK_DRAG: 0.0015,       // light drag on the hook (per metre), so the arc bends gently
@@ -110,8 +115,7 @@ export const CONFIG = {
     BRAKE_T: 2300,
     PAYOUT_MAX: 80,
     SNATCH_END_RATE: 1.0,
-    WINCH: 2.0,
-    WINCH_TIER_ONE: 1.5,
+    WINCH: 2.0,               // m/s reel-in (each difficulty sets its own)
     WINCH_STALL: 3500,
     PAYOUT_SPEED: 3,
     SLIP_T: 4000,
@@ -123,7 +127,7 @@ export const CONFIG = {
     ASSIST_HEIGHT: 8,
     ASSIST_FIN_OFFSET: 2.5,   // sideways offset the assist holds when the anchor is ahead of the fin, so the line clears it
     ASSIST_ACCEL_UP: 22, ASSIST_ACCEL_DOWN: 8, ASSIST_ACCEL_X: 10, ASSIST_CARRY: 4,
-    ARRIVE_DIST: 1.5,
+    ARRIVE_DIST: 2.5,
     SNATCH_SLOWMO: 0.5,
     SNATCH_SLOWMO_TIME: 1.0,
     LINE_SEGMENTS: 24,
@@ -405,6 +409,11 @@ export const CONFIG = {
       gpws: { pitch: 0.6, rate: 1.05, colour: '#FFD24A', name: 'GPWS' }
     },
     VOICE_QUEUE: 3,          // pending radio lines kept before the oldest low-priority one is dropped
+    VOICE_DECODED: 12,       // voice-pack lines kept decoded (the compressed files are all kept)
+    SCORE_RATE: 32000,       // the rendered score is decoded at this sample rate where the browser allows (memory)
+    SCORE_GAIN: 0.75,        // the rendered score's level into the music bus (it is mastered to full scale)
+    SCORE_IDLE_STOP: 4,      // seconds a silent stem set keeps playing before it stops (it restarts at bar one)
+    VOICE_DUCK: 0.6,         // the music's level while someone speaks
     CHARS_PER_SEC: 14,       // speech-length estimate when no voice can be played
     WIND_REF: 90,            // airspeed (m/s) at which the wind reaches full level
     LOOP_IDLE_STOP: 3        // seconds at zero gain before a loop's oscillators are stopped
@@ -416,12 +425,12 @@ export const CONFIG = {
     BLOOM: { strength: 0.6, radius: 0.4, threshold: 0.85 },
     EXPOSURE_DAY: 1.0,
     EXPOSURE_NIGHT: 1.2,
-    DYN_RES_CHECK: 2,
-    DYN_RES_LOW_FPS: 50,
+    DYN_RES_CHECK: 1,
+    DYN_RES_LOW_FPS: 52,
     DYN_RES_HIGH_FPS: 58,
-    DYN_RES_HIGH_TIME: 6,
-    DYN_RES_STEP: 0.1,
-    DYN_RES_MIN: 0.7
+    DYN_RES_HIGH_TIME: 4,
+    DYN_RES_STEP: 0.08,
+    DYN_RES_MIN: 0.6
   },
 
   env: {
@@ -460,22 +469,26 @@ export const CONFIG = {
 };
 
 export const QUALITY = {
-  low: { name: 'Low', pixelRatio: 1.0, shadows: 0, bloom: false, cloudSteps: 7, cloudShadow: false, cloudDetail: false, cloudScale: 0.5, cityLights: 5000, livery: 2048, fx: 0, rigLod: 1, seaWaves: false },
-  medium: { name: 'Medium', pixelRatio: 1.5, shadows: 1024, bloom: true, cloudSteps: 12, cloudShadow: true, cloudDetail: true, cloudScale: 0.5, cityLights: 10000, livery: 2048, fx: 0, rigLod: 1, seaWaves: true },
-  high: { name: 'High', pixelRatio: 2.0, shadows: 2048, bloom: true, cloudSteps: 18, cloudShadow: true, cloudDetail: true, cloudScale: 0.75, cityLights: 20000, livery: 4096, fx: 1, rigLod: 2, seaWaves: true },
-  ultra: { name: 'Ultra', pixelRatio: 2.0, shadows: 4096, bloom: true, cloudSteps: 26, cloudShadow: true, cloudDetail: true, cloudScale: 1, cityLights: 20000, livery: 4096, fx: 2, rigLod: 2, seaWaves: true }
+  // maxPixels: the drawing-buffer budget (the pixel ratio is lowered to fit it on large windows); cloudPix: the most pixels
+  // the cloud march may use; cabinLights: point lights in the cabin's lattice (each is shaded on every lit pixel);
+  // towerLamps: Mission 2's shared lamps for the floor the camera is on (the nearest of the floor's lamps or chandeliers)
+  // rigLod: characters pose at half rate beyond 14 m (1) or 24 m (2)
+  low: { name: 'Low', pixelRatio: 1.0, maxPixels: 1.0e6, shadows: 0, bloom: false, cloudSteps: 7, cloudShadow: false, cloudDetail: false, cloudScale: 0.5, cloudPix: 1.6e5, cityLights: 5000, livery: 2048, fx: 0, rigLod: 1, seaWaves: false, cabinLights: 2, towerLamps: 3 },
+  medium: { name: 'Medium', pixelRatio: 1.5, maxPixels: 1.9e6, shadows: 1024, bloom: true, cloudSteps: 11, cloudShadow: true, cloudDetail: true, cloudScale: 0.5, cloudPix: 2.8e5, cityLights: 10000, livery: 2048, fx: 0, rigLod: 1, seaWaves: true, cabinLights: 4, towerLamps: 4 },
+  high: { name: 'High', pixelRatio: 2.0, maxPixels: 3.0e6, shadows: 2048, bloom: true, cloudSteps: 16, cloudShadow: true, cloudDetail: true, cloudScale: 0.6, cloudPix: 5.0e5, cityLights: 20000, livery: 4096, fx: 1, rigLod: 2, seaWaves: true, cabinLights: 6, towerLamps: 5 },
+  ultra: { name: 'Ultra', pixelRatio: 2.0, maxPixels: 5.2e6, shadows: 4096, bloom: true, cloudSteps: 26, cloudShadow: true, cloudDetail: true, cloudScale: 1, cloudPix: 1.2e6, cityLights: 20000, livery: 4096, fx: 2, rigLod: 2, seaWaves: true, cabinLights: 6, towerLamps: 5 }
 };
 
 export const DIFFICULTY = {
   recruit: { name: 'Recruit', hijackers: 6, slots: ['H1', 'H2', 'H4', 'H5', 'H6', 'H8'], reaction: 0.9, accuracy: 0.25,
     damageTaken: 0.6, towAssist: true, crawlAssist: true, ammoHud: true, civiliansAllowed: 4, civiliansFail: 5,
-    fakeSurrender: 0, aimAssistArc: true, winch: 2.0 },
+    fakeSurrender: 0, aimAssistDeg: 32, hookSeek: 2.0, slipT: Infinity, slipTime: 1, autoReel: true, winch: 4.0 },
   operator: { name: 'Operator', hijackers: 8, slots: ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7', 'H8'], reaction: 0.6, accuracy: 0.40,
     damageTaken: 1.0, towAssist: true, crawlAssist: true, ammoHud: true, civiliansAllowed: 2, civiliansFail: 3,
-    fakeSurrender: 0, aimAssistArc: false, winch: 2.0 },
+    fakeSurrender: 0, aimAssistDeg: 24, hookSeek: 1.4, slipT: 6500, slipTime: 2, autoReel: true, winch: 3.5 },
   tierOne: { name: 'Tier One', hijackers: 10, slots: ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7', 'H8', 'H9', 'H10'], reaction: 0.35, accuracy: 0.60,
     damageTaken: 1.4, towAssist: false, crawlAssist: false, ammoHud: false, civiliansAllowed: 2, civiliansFail: 3,
-    fakeSurrender: 0.15, aimAssistArc: false, winch: 1.5 }
+    fakeSurrender: 0.15, aimAssistDeg: 12, hookSeek: 0.6, slipT: 4000, slipTime: 1.5, autoReel: false, winch: 2.0 }
 };
 
 export const WEATHER = {
@@ -521,7 +534,7 @@ export const KEYMAP_PRESETS = {
 // Comms wheel: hold Z, press a key around K, release Z to send.
 export const COMMS = [
   { code: 'KeyU', id: 'stack', text: 'Stack up!' },
-  { code: 'KeyI', id: 'breach', text: 'Breaching!' },
+  { code: 'KeyI', id: 'breach', text: 'Breaching now!' },
   { code: 'KeyO', id: 'go', text: 'Go, go, go!' },
   { code: 'KeyJ', id: 'hold', text: 'Hold position.' },
   { code: 'KeyL', id: 'contact', text: 'Contact!' },
